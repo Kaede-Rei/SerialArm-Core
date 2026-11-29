@@ -47,8 +47,12 @@ app.whenReady().then(async()=>{
  };
  await waitFor(()=>js('document.hasFocus()'),'native window focus');
  win.setContentSize(1920,1200);await set('parameters-hardware');
- const tall=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]').getBoundingClientRect(),content=document.querySelector('.studio-page-body'),body=content.getBoundingClientRect();return {height:layout.height,gap:body.bottom-layout.bottom, padding:parseFloat(getComputedStyle(content).paddingBottom)||0};})()`);
- check(tall.height>820&&tall.gap<=tall.padding+24,'tall parameter workspace fills the available page height',tall);report.states.push({tall});
+ const tall=await js(`(()=>{const content=document.querySelector('.studio-page-body'),body=content.getBoundingClientRect(),style=getComputedStyle(content);return {height:body.height,remaining:innerHeight-body.bottom,paddingTop:parseFloat(style.paddingTop),paddingBottom:parseFloat(style.paddingBottom)};})()`);
+ check(tall.height>820&&Math.abs(tall.remaining)<2,'tall parameter scrollport reaches the bottom of the window',tall);
+ await js(`document.querySelector('[data-layout-action="model-focus"]').click();void 0`);
+ await waitFor(()=>js(`!document.querySelector('[data-layout-preview-moving]')`),'parameter reference expansion spring');
+ const large=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]'),preview=layout.querySelector('[data-workspace-preview]').getBoundingClientRect();return {expanded:layout.dataset.layoutExpanded==='true',taskHidden:!layout.querySelector('.studio-workspace-task').getClientRects().length,width:preview.width,layoutWidth:layout.clientWidth,height:preview.height};})()`);
+ check(large.expanded&&large.taskHidden&&Math.abs(large.width-large.layoutWidth)<2&&Math.abs(large.height-(tall.height-tall.paddingTop-tall.paddingBottom))<2,'expanded parameter model fills the usable scrollport',large);report.states.push({tall,large});
  win.setContentSize(1440,1100);
  const pane=async name=>{
   const axis=name==='referenceHeight'?'y':'x',sign=['inspector','referenceHeight'].includes(name)||(name==='reference'&&await js(`document.querySelector('[data-layout-ready]').dataset.layoutPosition==='right'`))?-1:1;
@@ -108,10 +112,26 @@ app.whenReady().then(async()=>{
  await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center"});void 0');await settle();
  check(await js('(()=>{const a=document.querySelector(".control-fine-control").getBoundingClientRect(),b=document.querySelector(".control-execution-panel").getBoundingClientRect(),v=document.querySelector("#workbench-speed").getBoundingClientRect();return a.bottom<=b.top&&v.top>=0&&v.bottom<=innerHeight;})()'),'fine adjustment and global execution occupy separate, reachable blocks');
  fs.writeFileSync(path.join(output,'global-execution-controls.png'),(await win.webContents.capturePage()).toPNG());
- for(const [width,height] of [[1440,900],[1100,800],[900,720]]){
+ await js('document.querySelector("#control-settings").open=true;void 0');
+ for(const [width,height] of [[1440,900],[1100,800],[1000,720],[900,720]]){
   win.setContentSize(width,height);await settle();await js(`document.querySelector('.studio-page-body').scrollTop=0;void 0`);await settle();
-  const measured=await js(`(()=>{const v=modelView.container.getBoundingClientRect(),p=document.querySelector('.workbench-task').getBoundingClientRect(),root=document.querySelector('[data-layout-ready]'),m=document.querySelector('[data-workspace-preview]').getBoundingClientRect();return {width:innerWidth,dock:root.dataset.layoutDock,modelWidth:v.width,canvasHeight:v.height,modelHeight:m.height,taskHeight:p.height,canvasContained:v.top>=document.querySelector('.workspace-preview-body').getBoundingClientRect().top-1&&v.bottom<=document.querySelector('.workspace-preview-body').getBoundingClientRect().bottom+1,modelVisible:m.top>=0&&m.bottom<=innerHeight+1,taskVisible:p.top>=0&&p.bottom<=innerHeight+1,separate:root.dataset.layoutDock==='bottom'?p.bottom<=m.top:m.right<=p.left||p.right<=m.left,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
-  check(measured.modelWidth>=200&&measured.modelHeight>=170&&measured.canvasHeight>=180&&measured.canvasContained&&measured.taskHeight>=200&&measured.modelVisible&&measured.taskVisible&&measured.separate&&!measured.overflow,'usable model and task layout at '+width,measured);
+  const task=await js(`(()=>{const scroller=document.querySelector('.studio-page-body'),s=scroller.getBoundingClientRect(),p=document.querySelector('.workbench-task').getBoundingClientRect();return {height:p.height,visible:Math.min(p.bottom,s.bottom)-Math.max(p.top,s.top),startsInView:p.top>=s.top-1,canScroll:scroller.scrollHeight>scroller.clientHeight};})()`);
+  await js(`document.querySelector('[data-workspace-preview]').scrollIntoView({block:'nearest',behavior:'instant'});void 0`);await settle();
+  const measured=await js(`(()=>{const v=modelView.container.getBoundingClientRect(),p=document.querySelector('.workbench-task').getBoundingClientRect(),s=document.querySelector('.studio-page-body').getBoundingClientRect(),root=document.querySelector('[data-layout-ready]'),m=document.querySelector('[data-workspace-preview]').getBoundingClientRect();return {width:innerWidth,dock:root.dataset.layoutDock,modelWidth:v.width,canvasHeight:v.height,modelHeight:m.height,canvasContained:v.top>=document.querySelector('.workspace-preview-body').getBoundingClientRect().top-1&&v.bottom<=document.querySelector('.workspace-preview-body').getBoundingClientRect().bottom+1,modelVisible:m.top>=s.top-1&&m.bottom<=s.bottom+1,separate:root.dataset.layoutDock==='bottom'?p.bottom<=m.top:m.right<=p.left||p.right<=m.left,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
+  check(task.height>=200&&task.visible>=180&&task.startsInView&&(task.visible>=task.height-1||task.canScroll),'task starts in the viewport and remains reachable at '+width,task);
+  check(measured.modelWidth>=200&&measured.modelHeight>=170&&measured.canvasHeight>=180&&measured.canvasContained&&measured.modelVisible&&measured.separate&&!measured.overflow,'model reaches the viewport with its canvas contained at '+width,measured);
+  if (width===1440) {
+   const follow=await js(`(()=>{
+    const scroll=document.querySelector('.studio-page-body'),panel=document.querySelector('[data-workspace-preview]'),task=document.querySelector('.workbench-task');
+    const bounds=scroll.getBoundingClientRect();scroll.scrollTop=0;
+    const start=panel.getBoundingClientRect(),taskTop=task.getBoundingClientRect().top;
+    scroll.scrollTop=Math.min(240,scroll.scrollHeight-scroll.clientHeight);
+    const current=panel.getBoundingClientRect();
+    return {dock:panel.parentElement.dataset.layoutDock,scroll:scroll.scrollTop,taskTravel:taskTop-task.getBoundingClientRect().top,start:start.top,current:current.top,within:current.top>=bounds.top&&current.bottom<=bounds.bottom,rendererPreserved:modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas};
+   })()`);
+   check(follow.dock==='side'&&follow.scroll>60&&follow.taskTravel>60&&Math.abs(follow.current-follow.start)<2&&follow.within&&follow.rendererPreserved,'side-docked model stays visible while the task scrolls',follow);
+   report.states.push({follow});
+  }
   fs.writeFileSync(path.join(output,'workbench-'+width+'.png'),(await win.webContents.capturePage()).toPNG());report.states.push(measured);
  }
  report.inputEvents=await js('window.layoutInputLog');

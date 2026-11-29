@@ -49,10 +49,10 @@ function setScene(scene,theme,language='zh-CN'){
   state.idimReport={physical_pass:true};
  }
  if(scene==='start'||scene==='library')state.config.profile='';
- const directories={'geometry-index':'geometry','geometry-fixed':'geometry-fixed','hardware-index':'hardware',models:'models',motion:'motion',observation:'observation',integration:'integration',parking:'parking',native:'native',delivery:'delivery'};
+ const directories={'geometry-index':'geometry','hardware-index':'hardware',models:'models',motion:'motion',observation:'observation',integration:'integration',parking:'parking',native:'native',delivery:'delivery'};
  if(directories[scene]){state.page='studio_directory';state.studioDirectory=directories[scene];}
  state.geometryTab=scene==='geometry-repeat'?'repeat':'fixed';
- if(scene==='geometry'){state.geometryFrame=data.editor.core.model.tool_frame;state.geometryState={active:false,suggested_frame:state.geometryFrame,frame_options:[state.geometryFrame]};}
+ if(scene==='geometry'||scene==='geometry-fixed'){state.page='geometry';state.geometryFrame=data.editor.core.model.tool_frame;state.geometryState={active:false,suggested_frame:state.geometryFrame,frame_options:[state.geometryFrame]};}
  if(scene==='geometry-repeat')state.page='geometry';
  state.studioHardwareSection=scene==='hardware-mapping'?'mapping':'driver';
  state.studioHardwareObject='driver';
@@ -79,8 +79,21 @@ function setScene(scene,theme,language='zh-CN'){
 }
 function snapshot(){
  const page=document.querySelector('#page'),texts=[...page.querySelectorAll('h2,h3,h4,summary')].map(n=>n.textContent.trim());
+ const frame=page.closest('.content-wrap,.onboarding-body').getBoundingClientRect();
+ const lane=node=>{
+  const style=getComputedStyle(node),left=node.getBoundingClientRect().left+node.clientLeft;
+  return [left+parseFloat(style.paddingLeft)-frame.left,frame.right-left-node.clientWidth+parseFloat(style.paddingRight)];
+ };
+ const body=page.querySelector(':scope > .studio-page-body');
+ const frameInsets={body:lane(body||page)};
+ if(body)frameInsets.header=lane(page.querySelector(':scope > .page-head'));
+ const breadcrumb=document.querySelector('.studio-shell-context');
+ if(breadcrumb)frameInsets.breadcrumb=lane(breadcrumb);
  const visibleText=[...page.querySelectorAll('*')].filter(n=>{const r=n.getBoundingClientRect(),style=getComputedStyle(n);return r.width&&r.height&&r.top<innerHeight&&r.bottom>0&&style.visibility!=='hidden'&&([...n.childNodes].some(child=>child.nodeType===3&&child.textContent.trim())||n.matches('input:not([type=checkbox]):not([type=radio]),textarea,select'));});
- const sizes=[...new Set(visibleText.map(n=>getComputedStyle(n).fontSize))];
+ const sizes=[...new Set(visibleText.flatMap(node=>{
+  const size=getComputedStyle(node).fontSize;
+  return node.matches('.start-hero .home-brand-title h1')&&size==='32px'?[]:[size];
+ }))];
  const outer=[...document.querySelectorAll('.content,.studio-page-body')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>({class:n.className,width:n.clientWidth,scroll:n.scrollWidth}));
  const navigationLabelOverflow=[...page.querySelectorAll('.workspace-subpage-nav .calibration-entry-title')].filter(node=>node.getBoundingClientRect().left+node.scrollWidth>node.closest('button').getBoundingClientRect().right+2).map(node=>({text:node.textContent.trim(),width:node.clientWidth,scroll:node.scrollWidth,buttonWidth:node.closest('button').getBoundingClientRect().width}));
  const buttons=[...page.querySelectorAll('.button.primary')].filter(n=>n.getClientRects().length).map(n=>({id:n.id,text:n.textContent.trim(),disabled:n.disabled,color:getComputedStyle(n).color,background:getComputedStyle(n).backgroundColor}));
@@ -97,7 +110,7 @@ function snapshot(){
   const style=getComputedStyle(node),foreground=blend(parse(style.color),background),lum=[luminance(foreground),luminance(background)].sort((a,b)=>b-a);
   return {tag:node.tagName,class:node.className,text:node.innerText.trim().slice(0,60),size:style.fontSize,color:style.color,ratio:Math.round((lum[0]+.05)/(lum[1]+.05)*100)/100};
  });
- return {title:texts,fonts:sizes,smallText:unusualFonts,contrast,unusualFonts,outerOverflow:outer,navigationLabelOverflow,pageWidth:page.getBoundingClientRect().width,viewport:innerWidth,devicePixelRatio,bodyWidth:document.documentElement.scrollWidth,buttons,primaryPalette,middleDots:/\s·\s/.test(page.innerText),parameterKeys:page.querySelectorAll('.parameter-key').length};
+ return {title:texts,fonts:sizes,smallText:unusualFonts,contrast,unusualFonts,outerOverflow:outer,navigationLabelOverflow,frameInsets,pageWidth:page.getBoundingClientRect().width,viewport:innerWidth,devicePixelRatio,bodyWidth:document.documentElement.scrollWidth,buttons,primaryPalette,middleDots:/\s·\s/.test(page.innerText),parameterKeys:page.querySelectorAll('.parameter-key').length};
 }
 function testParameters(){
  const checks=[],assert=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);};
@@ -421,6 +434,8 @@ app.whenReady().then(async()=>{
   console.log('STUDIO_SCENE '+JSON.stringify({scene,width,height,theme,language}));
   const dom=await win.webContents.executeJavaScript('window.studioFixtureSnapshot()');
   if(dom.bodyWidth>width||dom.outerOverflow.length)finding('Outer overflow',{scene,width,height,theme,language,dom});
+  const expectedInset=Math.max(16,Math.min(32,width*.022));
+  if(Object.values(dom.frameInsets).flat().some(value=>Math.abs(value-expectedInset)>1.5))finding('Page frame alignment',{scene,width,height,theme,language,insets:dom.frameInsets,expectedInset});
   if(dom.navigationLabelOverflow.length)finding('Subpage label overflow',{scene,width,height,theme,language,labels:dom.navigationLabelOverflow});
   if(dom.buttons.some(b=>!b.disabled&&(b.color!==dom.primaryPalette.color||b.background!==dom.primaryPalette.background)))finding('Primary button palette',{scene,width,height,theme,language,buttons:dom.buttons,expected:dom.primaryPalette});
   const tree=await win.webContents.debugger.sendCommand('DOM.getDocument');const fontNode=await win.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:tree.root.nodeId,selector:'#page .page-title,#page h1,#page h2,#page h3'});const platformFonts=fontNode.nodeId?(await win.webContents.debugger.sendCommand('CSS.getPlatformFontsForNode',{nodeId:fontNode.nodeId})).fonts:[];

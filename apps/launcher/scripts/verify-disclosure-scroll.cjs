@@ -6,7 +6,7 @@ const {app,BrowserWindow}=require('electron');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const directory=fs.mkdtempSync(path.join(os.tmpdir(),'serialarm-disclosure-scroll-'));
 const output=process.argv.includes('--out')?path.resolve(process.argv[process.argv.indexOf('--out')+1]):directory;
-const fixture=buildFixture(path.join(directory,'fixture'));
+const fixture=buildFixture(path.join(directory,'fixture'),{model:true});
 const renderSource=fs.readFileSync(path.join(__dirname,'render-studio-ui.cjs'),'utf8');
 const scene=renderSource.slice(renderSource.indexOf('function setScene('),renderSource.indexOf('function snapshot('));
 app.setPath('userData',path.join(directory,'electron-userdata'));
@@ -103,7 +103,7 @@ app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1280,height:900,show:false,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
  const deadline=setTimeout(()=>{console.error('Disclosure checks exceeded 60 seconds');app.exit(1);},60000);
  await win.loadFile(fixture.index);win.showInactive();
- await win.webContents.executeJavaScript(`term?.dispose();term=null;fit=null;window.Terminal=undefined;window.disclosureScrollScene=${scene};void 0`);
+ await win.webContents.executeJavaScript(`term?.dispose();term=null;fit=null;window.Terminal=undefined;window.studioFixtureRescue=true;window.disclosureScrollScene=${scene};void 0`);
  const report={source:'Production renderer, CSS and motion; device-rejecting offline fixture',runtime:process.versions.electron,viewports:[]};
  for(const width of [1280,680]){
   win.setContentSize(width,900);

@@ -46,10 +46,10 @@ function studioTaskStagesHtml(tool, record, panels, initial) {
     return `<div class="task-stage-host" data-task-view="${esc(identity)}">
         <div class="task-stage-layout">
             <nav class="task-stage-navigation" aria-label="${busyText('任务阶段','Task stages')}">${stages.map(([key,zh,en])=>
-                `<button type="button" class="task-stage-button ${key===selected?'selected':''}" data-task-stage="${key}" aria-controls="${id(key)}" ${key===selected?'aria-current="step"':''}>${busyText(zh,en)}</button>`).join('')}</nav>
-            <div class="task-stage-content">${stages.map(([key,zh,en])=>
-                `<section class="task-stage-panel" id="${id(key)}" data-task-panel="${key}" ${key===selected?'':'hidden'}>
-                    <h3 tabindex="-1">${busyText(zh,en)}</h3>${panels[key]||''}
+                `<button type="button" class="task-stage-button ${key===selected?'selected':''}" id="${id(key)}-button" data-task-stage="${key}" aria-controls="${id(key)}" ${key===selected?'aria-current="step"':''}>${busyText(zh,en)}</button>`).join('')}</nav>
+            <div class="task-stage-content">${stages.map(([key])=>
+                `<section class="task-stage-panel" id="${id(key)}" data-task-panel="${key}" aria-labelledby="${id(key)}-button" ${key===selected?'':'hidden'}>
+                    ${panels[key]||''}
                 </section>`).join('')}</div>
         </div>
     </div>`;
@@ -116,8 +116,10 @@ function bindStudioTeachDetails(root) {
     detail.append(heading);if(selectedPath)detail.append(selectedPath);detail.append(detailActions);detail.append(playback);panel.append(detail);
     const preview=document.createElement('section');preview.className='teach-record-preview';
     const previewTitle=document.createElement('h3');previewTitle.textContent=selected?.name||busyText('轨迹预览','Trajectory preview');preview.append(previewTitle);
-    const previewInfo=document.createElement('p');previewInfo.className='hint';previewInfo.textContent=selected?`${Number(selected.duration_s).toFixed(1)} s · ${selected.samples} ${busyText('点','samples')}`:busyText('选择记录后查看轨迹与回放设置','Select a record to preview its trajectory and playback settings');preview.append(previewInfo);
-    const split=document.createElement('div');split.className='teach-record-browser';list.before(split);split.append(list,preview);
+    const previewInfo=document.createElement('p');previewInfo.className='hint';previewInfo.textContent=selected?`${Number(selected.duration_s).toFixed(1)} s · ${selected.samples} ${busyText('点','samples')}`:busyText('选择轨迹可离线预览，连接工作台后可载入回放','Select a trajectory to preview it offline, then connect the workspace to load it for playback');preview.append(previewInfo);
+    if(list.querySelector('[data-teach-select]')){
+        const split=document.createElement('div');split.className='teach-record-browser';list.before(split);split.append(list,preview);
+    }
     const identity=studioTaskViewKey('teach-detail'), selectionKey=identity+':selected';
     if(selected&&studioTaskViewState.get(selectionKey)!==selected.id)studioTaskViewState.set(identity,false);
     studioTaskViewState.set(selectionKey,selected?.id||'');
@@ -149,7 +151,7 @@ function bindStudioCalibrationRecords(root) {
     const back=document.createElement('button');back.type='button';back.className='button';back.textContent=busyText('返回当前任务','Back to current task');
     const context=document.createElement('div');context.className='task-record-active-context';
     const selected=state.calibrationToolSelected[kind];
-    if(selected){const label=document.createElement('span');label.className='hint';label.textContent=busyText('当前记录　','Current record　')+(selected.task_id||selected.directory);context.append(label);}
+    if(selected){const label=document.createElement('span');label.className='hint';label.textContent=busyText('当前记录　','Current record　')+(selected.task_id||studioFileName(selected.directory||''));context.append(label);}
     toolbar.append(open,back,context);panel.prepend(toolbar);
     const candidates=history.querySelector(':scope > .candidate-rounds');if(candidates)panel.append(candidates);
     const taskNodes=[...panel.children].filter(node=>node!==toolbar&&node!==history);

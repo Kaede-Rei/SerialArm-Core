@@ -373,8 +373,8 @@
   line-height: 1.5;
 }
 :root details.control-motion-limits > summary::before { margin: 0; }
-.control-motion-limits > summary:hover { border-color: var(--control-border-hover); background: var(--hover); }
-.control-motion-limits > summary:active { background: var(--selected); transition-duration: 0s; }
+.control-motion-limits > summary:hover { border-color:var(--control-border-hover); }
+.control-motion-limits > summary:active { transition-duration:0s; }
 .control-motion-limits[open] > summary {
   border-color: var(--brand-border);
   background: var(--nav-active-bg);

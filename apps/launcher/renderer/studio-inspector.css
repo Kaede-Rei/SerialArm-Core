@@ -22,7 +22,7 @@
 .readiness-main-grid { display: grid; grid-template-columns: minmax(0,1fr); gap: 28px; padding-top: 8px; }
 .readiness-workspace .readiness-sections { gap: 0; margin-top: 0; }
 .readiness-workspace .readiness-fold { margin: 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; box-shadow: none; }
-.readiness-workspace .readiness-fold > summary { padding: 18px 0; }
+.readiness-workspace .readiness-fold > summary { padding:12px; }
 .readiness-workspace .readiness-fold[open] > summary { border-bottom: 0; }
 .readiness-workspace .readiness-fold-body { padding: 0 0 20px 26px; }
 .readiness-workspace .lifecycle-step { align-items: flex-start; padding: 16px 0; }
@@ -94,18 +94,26 @@
 .setup-editor-head .section-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.5; }
 .setup-editor-head .parameter-guidance { margin:8px 0 0; padding:0; border:0; background:none; color:var(--muted); font-size:12px; line-height:1.65; }
 .setup-main.parameter-card > .card-body { padding: 0; }
-.setup-main :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) { min-width:0; margin:0; padding:0; border:1px solid var(--line-strong); border-radius:10px; background:var(--card); }
-.setup-main :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) > summary { margin:0; padding:12px 16px; border-radius:9px; font-size:14px; line-height:1.6; font-weight:550; }
-.setup-main :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review)[open] > summary { margin-bottom:16px; border-bottom:1px solid var(--line); border-radius:9px 9px 0 0; }
-.setup-main :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) > :not(summary) { margin:0 16px 16px; }
+:is(.setup-main,.studio-device-editor) :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) {
+  min-width:0; margin:0; padding:0; border:1px solid var(--line-strong); border-radius:10px; background:var(--card);
+}
+:is(.setup-main,.studio-device-editor) :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) > summary {
+  margin:0; padding:12px 16px; border-radius:9px; font-size:14px; line-height:1.6; font-weight:550;
+}
+:is(.setup-main,.studio-device-editor) :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review)[open] > summary {
+  margin-block-end:16px; border-block-end:1px solid var(--line); border-radius:9px 9px 0 0;
+}
+:is(.setup-main,.studio-device-editor) :is(details.parameter-subgroup,details.calibration-locks,details.profile-gain-purpose,details.profile-limit-review) > :not(summary) {
+  margin:0 16px 16px;
+}
 .setup-main fieldset.parameter-subgroup { min-width:0; margin:0; padding:16px; border:1px solid var(--line-strong); border-radius:10px; background:var(--card); }
 .setup-main fieldset.parameter-subgroup > legend { padding:0 6px; font-size:14px; font-weight:550; line-height:1.6; }
 .setup-main fieldset.parameter-subgroup > .parameter-fields { margin-top:8px; }
-.setup-main details :is(details.parameter-subgroup,details.calibration-locks,fieldset.parameter-subgroup) { border:0; border-top:1px solid var(--line); border-radius:0; background:transparent; }
-.setup-main details :is(details.parameter-subgroup,details.calibration-locks) > summary { padding:10px 0; border-radius:0; }
-.setup-main details :is(details.parameter-subgroup,details.calibration-locks)[open] > summary { border-radius:0; }
-.setup-main details :is(details.parameter-subgroup,details.calibration-locks) > :not(summary) { margin-inline:0; }
-.setup-main .parameter-subgroup > summary small { color:var(--muted); font-size:12px; font-weight:400; }
+:is(.setup-main,.studio-device-editor) details :is(details.parameter-subgroup,details.calibration-locks,fieldset.parameter-subgroup) { border:0; border-block-start:1px solid var(--line); border-radius:0; background:transparent; }
+:is(.setup-main,.studio-device-editor) details :is(details.parameter-subgroup,details.calibration-locks) > summary { padding:10px; border-radius:8px; }
+:is(.setup-main,.studio-device-editor) details :is(details.parameter-subgroup,details.calibration-locks)[open] > summary { border-radius:8px 8px 0 0; }
+:is(.setup-main,.studio-device-editor) details :is(details.parameter-subgroup,details.calibration-locks) > :not(summary) { margin-inline:0; }
+:is(.setup-main,.studio-device-editor) .parameter-subgroup > summary small { color:var(--muted); font-size:12px; font-weight:400; }
 
 .setup-group-compact { display:none; min-width:0; align-items:center; gap:12px; }
 .setup-group-compact > label { flex:none; font-size:12px; color:var(--muted); }
@@ -309,14 +317,13 @@
 .readiness-fold-description { grid-column:2 / -1; }
 .commissioning-group .readiness-fold-body > .readiness-fold { border-radius:0; border-bottom:1px solid var(--line); }
 .commissioning-group .readiness-fold-body > .readiness-fold:last-child { border-bottom:0; }
-.readiness-workspace .commissioning-group .readiness-fold-body > .readiness-fold > summary { padding:18px 0; }
+.readiness-workspace .commissioning-group .readiness-fold-body > .readiness-fold > summary { padding:12px; }
 .readiness-workspace .commissioning-group .readiness-fold-body > .readiness-fold > .readiness-fold-body { padding:0 0 20px 26px; }
 .commissioning-group .readiness-status-dot { margin-top:7px; }
 .commissioning-group .readiness-fold-status .readiness-status-dot { margin-top:0; }
 .commissioning-group .readiness-fold-body > .workspace-actions { margin-top:16px; }
-.commission-artifact { display:block; overflow-wrap:anywhere; word-break:break-word; color:var(--muted); font-size:12px; line-height:1.6; }
 .readiness-record .hint { margin:6px 0; }
-.tuning-parameters > summary { font-weight:550; }
+.tuning-parameters > summary { width:fit-content; font-weight:550; }
 .tuning-parameters-body { min-width:0; padding-top:16px; }
 .tuning-parameters .calibration-step:first-child { margin-top:0; }
 .tuning-parameters .profile-motion-control { gap:20px; }

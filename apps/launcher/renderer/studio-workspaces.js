@@ -5,15 +5,14 @@ const studioPages = {
     lifecycle: {label:['接入流程','Commissioning'], icon:'readiness', layout:'overview', section:true},
     profile_setup: {label:['参数配置','Parameters'], icon:'parameters', layout:'editor', section:true},
     models: {label:['模型与标定','Models & calibration'], icon:'model', layout:'directory', section:true},
+    observation: {label:['观测与诊断','Observation & diagnostics'], icon:'diagnostics', layout:'directory', section:true},
     hardware: {label:['硬件与执行','Hardware & execution'], icon:'hardware', layout:'directory', section:true},
     motion: {label:['运动与控制','Motion & control'], icon:'workbench', layout:'directory', section:true},
-    observation: {label:['观测与诊断','Observation & diagnostics'], icon:'diagnostics', layout:'directory', section:true},
     integration: {label:['上层集成','Integration'], icon:'adapter', layout:'directory', section:true},
     model: {label:['模型查看','Model viewer'], parent:'models', layout:'model'},
     geometry: {label:['几何与定位','Geometry & positioning'], parent:'models', layout:'directory'},
-    'geometry-fixed': {label:['固定点几何标定','Fixed-point calibration'], parent:'geometry', layout:'directory'},
-    'geometry:fixed': {label:['当前实验','Current experiment'], heading:['固定点几何标定','Fixed-point calibration'], parent:'geometry-fixed', layout:'task'},
-    'geometry:record': {label:['实验记录','Experiment record'], heading:['固定点几何标定','Fixed-point calibration'], parent:'geometry-fixed', layout:'task', direct:true},
+    'geometry:fixed': {label:['固定点几何标定','Fixed-point calibration'], parent:'geometry', layout:'task'},
+    'geometry:record': {label:['实验记录','Experiment record'], parent:'geometry:fixed', layout:'task', direct:true},
     'geometry:repeat': {label:['重复到位测试','Repeat positioning'], parent:'geometry', layout:'task'},
     'calibration:teaching': {label:['标定数据采集','Calibration data acquisition'], parent:'models', layout:'task'},
     'calibration:gravity': {label:['重力模型校正','Gravity model correction'], parent:'models', layout:'task'},
@@ -80,7 +79,6 @@ function studioRouteButton(route, classes='button', label=studioPageLabel(route)
     return `<button type="button" class="${classes}" data-studio-route="${route}" ${accessibleLabel===label?'':`aria-label="${esc(accessibleLabel)}"`} ${studioNavigationLocked(route)?'disabled':''}>${esc(label)}</button>`;
 }
 function studioParentButton(parent) {
-    if(parent!=='integration'&&parent!=='native')return studioRouteButton(parent,'button studio-parent');
     const label=busyText('返回上一级','Back to parent');
     return studioRouteButton(parent,'button studio-parent',label,`${label} · ${studioPageLabel(parent)}`);
 }
@@ -100,6 +98,7 @@ function studioNavigationHtml() {
 let studioRouteGeneration = 0;
 async function studioNavigate(route, {record=null}={}) {
     if(route==='run')route='integration';
+    if(route==='geometry-fixed')route='geometry:fixed';
     const csp=studioControlPath()==='CSP';
     if(route==='calibration:gravity_verify'&&csp)route='calibration:gravity_consistency';
     if(route==='calibration:gravity_consistency'&&!csp)route='calibration:gravity_verify';
@@ -109,6 +108,7 @@ async function studioNavigate(route, {record=null}={}) {
         return false;
     }
     if(!studioPages[route]||studioNavigationLocked(route))return false;
+    if(route==='geometry:record'&&!record)return false;
     if(studioRouteKey()===route&&$('page')?.dataset.studioRoute===route&&route!=='geometry:record')return true;
     const generation=++studioRouteGeneration;
     const [prefix,subpage]=route.split(':');
@@ -120,10 +120,17 @@ async function studioNavigate(route, {record=null}={}) {
     if(page==='workbench')state.workbenchTab=subpage;
     if(page==='calibration')state.calibrationEntry=subpage==='gravity_consistency'?'gravity_verify':subpage;
     if(page==='geometry'){
-        const refresh=!!state.geometryRecordId||record!==null;
+        const refresh=!!state.geometryRecordId||subpage!=='repeat';
         state.geometryRecordId=record;
         state.geometryTab=subpage==='record'?'fixed':subpage;
-        if(refresh&&state.page===page)await refreshGeometryState();
+        if(refresh&&state.page===page){
+            try{await refreshGeometryState();}
+            catch(error){
+                if(generation!==studioRouteGeneration)return false;
+                Object.assign(state,previous);
+                throw error;
+            }
+        }
     }
     if(page==='hardware'){
         state.studioHardwareSection=subpage;
@@ -132,10 +139,7 @@ async function studioNavigate(route, {record=null}={}) {
     if(page==='run')state.mode=subpage;
     if(generation!==studioRouteGeneration)return false;
     if(page!==state.page)await navigate(page);
-    else {
-        if(route==='geometry-fixed')await refreshGeometryState({list_records:true});
-        render();
-    }
+    else render();
     if(generation!==studioRouteGeneration)return false;
     if(state.page!==page){Object.assign(state,previous);return false;}
     if(page==='workbench'&&subpage==='replay'){await refreshTeachTrajectories();if(state.page===page&&state.workbenchTab===subpage)render();}
@@ -178,28 +182,31 @@ function studioDirectoryPage() {
         && (csp?!['calibration:gain','calibration:gravity_verify'].includes(key):!['calibration:gravity_consistency','calibration:response'].includes(key)));
     const parent=studioAncestors(route).at(-1);
     const action=parent?studioParentButton(parent):'';
+    const workspace=studioModelHardwareDirectoryHtml(route,children)
+        || studioRuntimeDirectoryHtml(route,children) || studioIntegrationContent(route);
+    if(workspace)return pageHead(studioPageLabel(),'',action)+workspace;
     const entries=children.map(([key])=>`<li>${studioRouteButton(key,'studio-directory-link')}${icon('arrow')}</li>`).join('');
     const list=entries?`<ul class="studio-directory-list">${entries}</ul>`:'';
     const content=studioDirectoryContent(route);
     return pageHead(studioPageLabel(),'',action)+`<section class="studio-directory">${content}${list}</section>`;
 }
 function studioDirectoryContent(route) {
-    if(route==='geometry-fixed'){
-        const fixed=state.geometryState;
-        const records=(fixed?.records||[]).map(item=>{
-            const date=Number.isFinite(item.created_at)?new Date(item.created_at*1000).toLocaleString():'';
-            const title=item.purpose==='tcp'?busyText('TCP 位置标定','TCP position calibration'):busyText('固定点一致性检查','Fixed-point consistency');
-            return `<li><button type="button" class="studio-directory-link" data-studio-geometry-record="${esc(item.id)}">${esc(title)} <small>${esc(item.parent_frame)} ${esc(date)}</small></button></li>`;
-        }).join('');
-        return `<div class="studio-tool-summary"><p>${busyText('使用多组姿态接触同一固定点，拟合针尖偏移并用独立姿态验证','Touch a fixed point from multiple poses to fit the tip offset, then validate on independent poses')}</p>${fixed?.active?`<dl><div><dt>${busyText('训练采样','Training poses')}</dt><dd>${fixed.train||0}</dd></div><div><dt>${busyText('验证采样','Validation poses')}</dt><dd>${fixed.validation||0}</dd></div></dl>`:''}</div>${records?`<section><h2>${busyText('已有实验','Saved experiments')}</h2><ul class="studio-directory-list">${records}</ul></section>`:''}`;
-    }
     if(route==='parking'){
         return `<div class="workspace-actions">${setupActionHtml({page:'profile_setup',group:'shutdown'},busyText('停放配置','Parking parameters'))}<button type="button" class="button" data-studio-commissioning="parking_validation">${busyText('停放检查','Parking check')}</button></div><p class="hint">${busyText('使用机械臂操作区执行停放并失能','Use the robot controls to park and disable the arm')}</p>`;
     }
-    return studioIntegrationContent(route);
+    return '';
+}
+function studioGeometryRecordsHtml(records) {
+    if(!records?.length)return '';
+    const rows=records.map(item=>{
+        const date=Number.isFinite(item.created_at)?new Date(item.created_at*1000).toLocaleString(state.language,{dateStyle:'medium',timeStyle:'short'}):'';
+        const title=item.purpose==='tcp'?busyText('TCP 位置标定','TCP position calibration'):busyText('固定点一致性检查','Fixed-point consistency');
+        return `<li><button type="button" data-studio-geometry-record="${esc(item.id)}"><span><strong>${esc(title)}</strong><small>${esc(item.parent_frame)} ${esc(date)}</small></span>${icon('arrow')}</button></li>`;
+    }).join('');
+    return `<details id="geometry-saved-experiments" class="geometry-saved-experiments"><summary>${busyText('已保存实验','Saved experiments')} <small>${records.length}</small></summary><ul>${rows}</ul></details>`;
 }
 function studioContextWorkspaceHtml(content,kind) {
-    return `<div class="studio-workspace studio-context-workspace" data-context-workspace="${esc(kind)}">${kind==='hardware'?workspaceControlsHtml():''}<div class="workbench-layout studio-workspace-layout"><details class="workspace-preview-disclosure" data-workspace-preview><summary><span>${busyText('模型对照','Model reference')}</span></summary><div class="workspace-preview-body"><section class="workbench-model studio-workspace-preview"><div id="workbench-viewport">${state.modelData?'':`<div class="empty-state">${t('modelNotLoaded')}</div>`}</div><div class="workbench-model-note">${workspaceModelNoteHtml()}</div></section><div class="workspace-preview-tools"></div></div></details><section class="workbench-task studio-workspace-task">${content}</section></div></div>`;
+    return workspaceLayoutHtml(content,{context:kind});
 }
 async function studioReviewScope(scope) {
     await openSetupTarget({page:'profile_setup',field:scope[0]});
@@ -215,7 +222,7 @@ function bindStudioWorkspaces(){
     document.querySelectorAll('[data-studio-hardware-object]').forEach(button=>button.onclick=()=>{for(const field of document.querySelectorAll('[data-profile-field]'))try{readProfileInput(field);}catch{}state.studioHardwareObject=button.dataset.studioHardwareObject;if(state.studioHardwareSection==='mapping')state.studioMappingObject=state.studioHardwareObject;else state.studioDriverObject=state.studioHardwareObject;render();});
     document.querySelectorAll('[data-studio-review-scope]').forEach(button=>button.onclick=()=>operation(async()=>{const scope=JSON.parse(button.dataset.studioReviewScope);await studioReviewScope(scope);}));
     studioSyncNavigation();
-    document.querySelectorAll('[data-studio-route]').forEach(node=>node.onclick=()=>operation(async()=>{
+    document.querySelectorAll('button[data-studio-route]').forEach(node=>node.onclick=()=>operation(async()=>{
         const from=studioRouteKey(),to=node.dataset.studioRoute;
         const crosslink=node.closest('.studio-page-body')&&!studioAncestors(from).includes(to)&&!studioAncestors(to).includes(from)&&from!==to;
         const context=crosslink?{from,to,profile:studioTaskViewKey('route'),view:capturePageView()}:null;
@@ -228,12 +235,10 @@ function bindStudioWorkspaces(){
         state.studioRouteReturn=null;
         if(await studioNavigate(context.from))restorePageView(context.view);
     }));
-    document.querySelectorAll('[data-studio-geometry-record]').forEach(node=>node.onclick=()=>operation(()=>studioNavigate('geometry:record',{record:node.dataset.studioGeometryRecord})));
-    document.querySelectorAll('[data-studio-reveal]').forEach(node=>node.onclick=()=>operation(()=>api.revealFile(node.dataset.studioReveal)));
     document.querySelectorAll('[data-studio-commissioning]').forEach(node=>node.onclick=()=>operation(async()=>{
         if(await studioNavigate('lifecycle'))onboardingOpenTask(node.dataset.studioCommissioning);
     }));
-    document.querySelectorAll('[data-studio-event]').forEach(node=>node.onclick=()=>{state.studioEventId=node.dataset.studioEvent;refreshStudioEvents();});
+    document.querySelectorAll('[data-studio-event]').forEach(node=>node.onclick=()=>selectStudioEvent(node.dataset.studioEvent));
     if($('studio-event-filter'))$('studio-event-filter').onchange=e=>{state.studioEventFilter=e.target.value;refreshStudioEvents();};
     if($('studio-observed-joint'))$('studio-observed-joint').onchange=e=>{state.studioObservedJoint=e.target.value;studioDrawObservationChart();};
     if($('studio-observed-signal'))$('studio-observed-signal').onchange=e=>{state.studioObservedSignal=e.target.value;studioDrawObservationChart();};

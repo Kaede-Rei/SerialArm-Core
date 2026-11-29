@@ -98,15 +98,6 @@
 .studio-shell-install-help .hint { font-size:12px; }
 .studio-shell-install-help h3 { font-size:14px; font-weight:500; margin:0 0 10px; }
 .studio-shell-install-help .install-command { margin:0; }
-.studio-shell-settings { align-items:start; gap:20px; }
-.studio-shell-settings .graphics-settings { grid-column:1/-1; }
-.studio-shell-setting-section .card-head { padding:20px 20px 0; border-bottom:0; align-items:center; }
-.studio-shell-setting-section .section-title { font-size:16px; line-height:1.5; margin:0; }
-.studio-shell-setting-section .card-body { padding:18px 20px 20px; }
-.studio-shell-setting-section .segmented { width:100%; }
-.studio-shell-setting-section .segmented button { min-width:0; white-space:normal; }
-.studio-shell-setting-section .graphics-diagnostics-row { flex-wrap:wrap; gap:16px; }
-.studio-shell-settings-note { color:var(--muted); font-size:12px; line-height:1.6; margin:18px 0 0; }
 @media(min-width:761px) {
   .app.atil-shell .studio-shell-sidebar .project-picker-trigger { display:grid; grid-template-columns:30px minmax(0,1fr) 12px; min-height:64px; height:64px; padding:10px 8px; gap:8px; }
   .app.atil-shell .studio-shell-sidebar .studio-shell-profile { display:flex; flex-direction:column; gap:2px; white-space:normal; }

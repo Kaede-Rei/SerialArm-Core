@@ -72,6 +72,7 @@ const paths = {
     calibration: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
     adapter: '<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>',
     sidebar: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.75 8h.5M5.75 12h.5"/>',
+    file: '<path d="M13 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9z"/><path d="M13 3v6h6M9 13h6M9 17h6"/>',
 };
 Object.assign(paths, { plus: '<path d="M12 5v14M5 12h14"/>', search: '<circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01"/>', chevron: '<path d="m5 9 7 7 7-7"/>', arrow: '<path d="m9 5 7 7-7 7"/>', trash: '<path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/>' });
 const robotArtwork = () => '<img class="association-icon" src="brand/arm.png" alt="" aria-hidden="true">';
@@ -209,10 +210,13 @@ function acknowledgePriorityError() {
     showNextPriorityError();
     if (!priorityErrorOpen) updateModelCalibrationTaskOverlay();
 }
-function toast(message, error = false) {
+function toast(message, error = false, file = '') {
     if (error) { showPriorityError(message); return; }
     const node = document.createElement('div'); node.className = 'toast'; node.textContent = message;
-    $('toasts').append(node); window.serialArmStudio?.enterSurface(node); setTimeout(() => node.remove(), 8000);
+    if(file)node.insertAdjacentHTML('beforeend',studioFilePathHtml(file));
+    $('toasts').append(node); window.serialArmStudio?.enterSurface(node);
+    const expire=()=>file&&node.matches(':hover,:focus-within')?setTimeout(expire,1000):node.remove();
+    setTimeout(expire,8000);
 }
 function describeRuntimeFault(snapshot) {
     const f = snapshot?.fault || {};
@@ -386,7 +390,11 @@ function shell() {
     const onboarding = ['start', 'library', 'description'].includes(state.page) || (state.page === 'settings' && !state.config.profile);
     const quickTheme = `<button id="theme-quick" class="title-button" aria-label="${t('appearance')}">${icon('sun')}</button>`;
     const titlebar = `<header class="titlebar"><div class="brand-mini">${associationArtwork()}<strong>SerialArm Studio</strong></div><div class="title-center">${esc(state.config.profile || t('workspace'))}<span class="title-connection" id="title-connection"></span></div><div class="title-actions">${quickTheme}<button id="settings-quick" class="title-button" aria-label="${t('settings')}">${icon('settings')}</button><div class="window-controls"><button id="win-min" class="title-button" aria-label="${busyText('最小化', 'Minimize')}">${icon('minus')}</button><button id="win-max" class="title-button" aria-label="${busyText('最大化或还原', 'Maximize or restore')}">${icon('max')}</button><button id="win-close" class="title-button close" aria-label="${busyText('关闭窗口', 'Close window')}">${icon('close')}</button></div></div></header>`;
-    const runtimePanel = `<section id="runtime-panel" class="card terminal-card is-hidden" aria-labelledby="runtime-panel-title"><div class="terminal-head">${icon('terminal')}<b id="runtime-panel-title">${t('logs')}</b><span class="terminal-state" id="terminal-state"></span>${button('copy-log', 'copyAll', '')}${button('paste-log', 'paste', '')}${button('clear-log', 'clear', '')}${button('stop-runtime', 'stop', 'stop')}${button('force-runtime', 'force', '', 'danger')}</div><div id="terminal"></div><div class="terminal-note">${t('terminalHint')}</div></section>`;
+    const runtimePanel = `<section id="runtime-panel" class="card terminal-card is-hidden" aria-labelledby="runtime-panel-title">
+        <div class="terminal-head">${icon('terminal')}<b id="runtime-panel-title">${t('logs')}</b><span class="terminal-state" id="terminal-state"></span>
+            <div class="terminal-actions">${button('copy-log', 'copyAll', '')}${button('paste-log', 'paste', '')}${button('clear-log', 'clear', '')}${button('stop-runtime', 'stop', 'stop')}${button('force-runtime', 'force', '', 'danger')}</div>
+        </div><div id="terminal"></div><div class="terminal-note">${t('terminalHint')}</div>
+    </section>`;
     const overlays = `<div id="toasts" aria-live="polite"></div><dialog id="confirm-dialog" class="studio-dialog"></dialog><dialog id="profile-picker" class="project-sheet" aria-label="${t('manageProfiles')}"></dialog><dialog id="priority-error-overlay" class="priority-error-overlay" role="alertdialog" aria-modal="true" aria-labelledby="priority-error-title" aria-hidden="true"><div class="priority-error-card"><div id="priority-error-kicker" class="priority-error-kicker">SERIALARM　ERROR</div><h3 id="priority-error-title"></h3><pre id="priority-error-detail"></pre><div id="priority-error-evidence" hidden></div><details id="priority-error-technical" class="error-technical"><summary>${state.language === 'en' ? 'Raw diagnostic details' : '展开原始技术诊断'}</summary><pre id="priority-error-raw"></pre></details><p id="priority-error-guidance"></p><div class="actions"><button type="button" id="priority-error-action" class="button" hidden></button><button type="button" id="priority-error-copy" class="button">${state.language === 'en' ? 'Copy diagnostics' : '复制诊断信息'}</button><button id="priority-error-ack" class="button danger">${state.language === 'en' ? 'Understood (no recovery)' : '我已知晓（不恢复运行）'}</button></div></div></dialog><div id="operation-overlay" class="operation-overlay" hidden aria-hidden="true"><div class="operation-progress" role="status" aria-live="assertive" aria-busy="true"><span class="operation-spinner" aria-hidden="true"></span><div><div class="operation-kicker">SERIALARM</div><div id="operation-message" class="operation-message">${t('processing')}</div><div id="operation-safety-actions" class="workspace-actions" hidden><button id="operation-hold" class="button">${t('holdRobot')}</button><button id="operation-disable" class="button danger">${t('deactivateRobot')}</button><button id="operation-force-disconnect" class="button danger">${state.language === 'en' ? 'Force disconnect' : '强制断开'}</button></div></div></div></div><div id="model-calibration-overlay" class="model-calibration-overlay" hidden aria-hidden="true"><div class="model-calibration-task-window" role="dialog" aria-modal="true" aria-labelledby="model-calibration-task-title"><div class="task-window-head"><span class="operation-spinner" aria-hidden="true"></span><div><div id="model-calibration-task-kicker" class="operation-kicker">${state.language === 'en' ? 'Calibration task' : '标定任务'}</div><h2 id="model-calibration-task-title" class="operation-message">${t('modelCalibration')}</h2></div></div><p id="model-calibration-task-conclusion" class="task-window-conclusion" role="status" hidden></p><div id="model-calibration-task-preview" class="task-preview-slot" hidden></div><div class="task-window-content"><div class="task-progress-track" role="progressbar" aria-label="${esc(busyText('标定任务进度', 'Calibration task progress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="model-calibration-task-progress-bar"></span></div><div class="task-live-grid"><span id="model-calibration-task-progress">0%</span><span id="model-calibration-task-samples">${t('validStaticSamples')} —</span><span id="model-calibration-task-feedback">${t('feedbackAge')} —</span><span id="model-calibration-task-id">${t('taskIdentifier')} —</span></div><details class="calibration-locks task-joint-values" open><summary>${state.language === 'en' ? 'Joint targets and differences' : '关节目标与偏差'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>${t('actual')}</th><th>${t('target')}</th><th>${state.language === 'en' ? 'Target − actual' : '目标 − 当前'}</th></tr></thead><tbody id="model-calibration-task-joints"></tbody></table></div></details>${gainProbeStatusHtml({}, 'gain-task-probe')}</div><div class="task-window-actions" role="group" aria-label="${esc(busyText('标定任务操作', 'Calibration task actions'))}"><button id="model-calibration-task-gains" class="button">${state.language === 'en' ? 'Live gains in separate window' : '独立窗口查看实时增益'}</button><button id="model-calibration-task-stop-teach" class="button primary">${t('stopTeaching')}</button><button id="model-calibration-task-pause" class="button">${t('pauseTask')}</button><button id="model-calibration-task-resume" class="button">${t('resumeTask')}</button><button id="model-calibration-task-hold" class="button">${t('holdRobot')}</button><button id="model-calibration-task-cancel" class="button danger">${t('cancelTask')}</button><button id="model-calibration-task-disable" class="button danger">${t('deactivateRobot')}</button><button id="model-calibration-task-close" class="button primary" hidden>${state.language === 'en' ? 'Close results' : '关闭结果'}</button></div><div id="model-calibration-task-error" class="workspace-error" role="alert"></div></div></div>`;
     const navigation = studioNavigationHtml();
     const body = onboarding
@@ -487,8 +495,7 @@ function statusUI() {
     const connected=workbenchConnected();
     if($('start-workbench'))$('start-workbench').hidden=connected;
     if($('stop-workbench'))$('stop-workbench').hidden=!connected;
-    const device=document.querySelector('.studio-connection-details > summary');
-    if(device){device.textContent=workspaceConnectionDevice();device.title=device.textContent;}
+    if($('workspace-serial-port'))refreshConnectionPortControls();
     const process=$('studio-open-process');
     if(process){process.hidden=!['terminal','hardware','moveit'].includes(state.session?.mode)||!active();}
     if($('studio-run-status'))$('studio-run-status').innerHTML=studioAdapterStatus(state.mode);
@@ -524,19 +531,49 @@ function profileManager(picker = false) {
     const prefix = picker ? 'picker' : 'library';
     const filter = picker ? 'all' : state.libraryFilter || 'all';
     const title = pageLabel('library');
-    const heading = picker ? 'h2' : 'h1';
+    const showBrand = !picker && state.page === 'start';
+    const heading = picker || showBrand ? 'h2' : 'h1';
+    const brand = showBrand ? `<header class="start-hero">
+      <div class="home-brand-lockup">
+        <span aria-hidden="true">${associationArtwork('home-association-mark')}</span>
+        <div class="home-brand-title">
+          <h1>SerialArm Studio</h1>
+          <p class="home-brand-subtitle">${busyText('配置机械臂 · 标定模型 · 验证运动 · 监测运行 · 接入上层应用','Configure manipulators · Calibrate models · Validate motion · Monitor operation · Integrate applications')}</p>
+        </div>
+      </div>
+    </header>` : '';
     const rows = state.library.map(item => {
         const ready = item.readiness?.control_available === true;
         const current = state.activeLibraryId === item.id;
         const source = item.source === 'builtin' ? t('builtin') : item.profile_file;
-        return `<li class="robot-manager-row ${current ? 'is-current' : ''}" data-library-row data-ready="${ready}" data-search="${esc((item.profile + ' ' + (source || '')).toLowerCase())}"><button type="button" class="robot-row-open" data-library-open="${esc(item.id)}" ${profileSelectionLocked() && !current ? 'disabled' : ''}><span class="robot-row-avatar">${robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong><small title="${esc(source)}">${esc(source)}</small></span><span class="readiness-chip ${libraryStateClass(item.readiness?.state)}">${readinessStateText(item.readiness?.state)}</span><span class="robot-switch-label">${current ? busyText('使用中', 'Current') : ready ? t('useProfile') : t('continueAction')}${icon('arrow')}</span></button><button type="button" class="robot-row-more" data-library-menu="${esc(item.id)}" title="${busyText('更多操作', 'More actions')}" aria-label="${esc(item.profile)}　${busyText('更多操作', 'More actions')}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></li>`;
+        const external = item.source !== 'builtin' && !!source;
+        return `<li class="robot-manager-row ${current ? 'is-current' : ''}${external ? ' has-file-reference' : ''}" data-library-row data-ready="${ready}" data-search="${esc((item.profile + ' ' + (source || '')).toLowerCase())}">
+            <button type="button" class="robot-row-open" data-library-open="${esc(item.id)}" ${profileSelectionLocked() && !current ? 'disabled' : ''}>
+                <span class="robot-row-avatar">${robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong>${external?'':`<small>${esc(source)}</small>`}</span>
+                <span class="readiness-chip ${libraryStateClass(item.readiness?.state)}">${readinessStateText(item.readiness?.state)}</span><span class="robot-switch-label">${current ? busyText('使用中', 'Current') : ready ? t('useProfile') : t('continueAction')}${icon('arrow')}</span>
+            </button>
+            <button type="button" class="robot-row-more" data-library-menu="${esc(item.id)}" title="${busyText('更多操作', 'More actions')}" aria-label="${esc(item.profile)}　${busyText('更多操作', 'More actions')}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>
+            ${external?studioFilePathHtml(source):''}
+        </li>`;
     }).join('');
-    const actions = !picker ? `<div class="studio-shell-library-actions"><button type="button" id="library-import-dir" class="button">${icon('folder')}${busyText('打开 Profile', 'Open Profile')}</button><button type="button" class="button primary" data-start-intent="description">${icon('plus')}${t('newDescription')}</button></div>` : '';
-    return `<section class="robot-manager studio-shell-manager ${picker ? 'studio-shell-manager-picker' : ''}" data-manager-filter="${filter}"><header class="robot-manager-heading"><div><${heading} class="studio-shell-library-title">${title}</${heading}><span class="robot-manager-count" title="${busyText('已登记机械臂数量','Registered manipulators')}">${state.library.length}</span></div>${picker ? `<button type="button" class="robot-manager-close" data-picker-close aria-label="${busyText('关闭 Profile 管理', 'Close Profile manager')}">${icon('close')}</button>` : state.page === 'start' ? '' : `<button type="button" id="library-home" class="button">${icon('folder')}${t('backHome')}</button>`}</header>
-      <div class="robot-manager-toolbar"><label class="robot-manager-search">${icon('search')}<input id="${prefix}-search" type="search" aria-label="${busyText('搜索机械臂', 'Search manipulators')}" placeholder="${busyText('搜索名称或路径', 'Search names or paths')}" value="${esc(picker ? '' : state.libraryQuery)}"></label>${actions}</div>
-      <div class="manager-filters" role="group" aria-label="${busyText('Profile 状态', 'Profile status')}">${[['all', busyText('全部', 'All')], ['configuring', t('continueLibrary')], ['ready', t('readyLibrary')]].map(([key, label]) => `<button type="button" data-library-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}</div>
-      <ul class="robot-manager-list" aria-label="${t('profileLibrary')}">${rows}<li class="robot-manager-empty" data-library-empty hidden>${robotArtwork()}<strong>${busyText('没有找到机械臂', 'No manipulators found')}</strong><p>${busyText('更换搜索条件，或打开已有 Profile', 'Change the search or open an existing Profile')}</p></li></ul>
-      ${!picker ? `<footer class="robot-manager-footer"><button type="button" id="library-import-file" class="button">${busyText('选择 Profile 文件', 'Choose Profile file')}<span class="studio-shell-file-type">YAML</span></button></footer>` : `<p class="robot-switch-note">${profileSelectionLocked() ? busyText('当前会话运行中，停止后可以切换机械臂', 'Stop the active session before switching manipulators') : t('profileManagedHint')}</p>`}
+    const actions = !picker ? `<aside class="robot-manager-add" aria-label="${busyText('添加机械臂','Add a manipulator')}">
+        <h2>${busyText('添加机械臂','Add a manipulator')}</h2>
+        <button type="button" class="button primary" data-start-intent="description">${icon('plus')}${t('newDescription')}</button>
+        <button type="button" id="library-import-dir" class="button">${icon('folder')}${busyText('打开 Profile 目录','Open Profile directory')}</button>
+        <button type="button" id="library-import-file" class="button">${icon('file')}${busyText('打开 Profile 文件','Open Profile file')}</button>
+    </aside>` : '';
+    return `<section class="robot-manager studio-shell-manager ${picker ? 'studio-shell-manager-picker' : 'robot-manager-page'}" data-manager-filter="${filter}">
+      ${brand}
+      <header class="robot-manager-heading"><div><${heading} class="studio-shell-library-title">${title}</${heading}><span class="robot-manager-count" title="${busyText('已登记机械臂数量','Registered manipulators')}">${state.library.length}</span></div>${picker ? `<button type="button" class="robot-manager-close" data-picker-close aria-label="${busyText('关闭 Profile 管理', 'Close Profile manager')}">${icon('close')}</button>` : state.page === 'start' ? '' : `<button type="button" id="library-home" class="button">${t('backHome')}</button>`}</header>
+      <div class="robot-manager-workspace">
+        ${actions}
+        <div class="robot-manager-browser">
+          <div class="robot-manager-toolbar"><label class="robot-manager-search">${icon('search')}<input id="${prefix}-search" type="search" aria-label="${busyText('搜索机械臂', 'Search manipulators')}" placeholder="${busyText('搜索名称或路径', 'Search names or paths')}" value="${esc(picker ? '' : state.libraryQuery)}"></label></div>
+          <div class="manager-filters" data-studio-subpage-nav="${prefix}-filters" role="group" aria-label="${busyText('Profile 状态', 'Profile status')}">${[['all', busyText('全部', 'All')], ['configuring', t('continueLibrary')], ['ready', t('readyLibrary')]].map(([key, label]) => `<button type="button" data-library-filter="${key}" aria-pressed="${filter === key}">${label}</button>`).join('')}</div>
+          <ul class="robot-manager-list" aria-label="${t('profileLibrary')}">${rows}<li class="robot-manager-empty" data-library-empty hidden>${robotArtwork()}<strong>${busyText('没有找到机械臂', 'No manipulators found')}</strong><p>${busyText('更换搜索条件，或打开已有 Profile', 'Change the search or open an existing Profile')}</p></li></ul>
+        </div>
+      </div>
+      ${picker ? `<p class="robot-switch-note">${profileSelectionLocked() ? busyText('当前会话运行中，停止后可以切换机械臂', 'Stop the active session before switching manipulators') : t('profileManagedHint')}</p>` : ''}
       <div id="${prefix}-menu" class="studio-popover robot-row-menu" popover="auto" role="menu"><button type="button" data-library-remove="" role="menuitem" class="robot-menu-delete">${icon('trash')}${t('removeFromLibrary')}</button></div></section>`;
 }
 function startPage() { return profileManager(); }
@@ -625,16 +662,22 @@ function syncDescriptionChain() {
 }
 function descriptionStepper(step = state.descriptionStep) {
     const stages = ['newModelCheck', 'controlChain', 'createProfile', 'profileSetup'];
-    return `<nav class="studio-shell-stepper" aria-label="${state.language === 'en' ? 'Creation steps' : '新建机械臂步骤'}"><ol class="setup-stepper setup-stepper-four">${stages.map((key, i) => `<li class="${i + 1 === step ? 'active' : i + 1 < step ? 'complete' : ''}" ${i + 1 === step ? 'aria-current="step"' : ''}><span class="studio-shell-step-number">${i + 1}</span><span>${t(key)}</span></li>`).join('')}</ol></nav>`;
+    return `<nav class="studio-shell-stepper" aria-label="${state.language === 'en' ? 'Creation steps' : '新建机械臂步骤'}"><ol class="setup-stepper setup-stepper-four" data-studio-subpage-nav="description-steps">${stages.map((key, i) => `<li data-studio-nav-item="${key}" class="${i + 1 === step ? 'active' : i + 1 < step ? 'complete' : ''}" ${i + 1 === step ? 'aria-current="step"' : ''}><span class="studio-shell-step-number">${i + 1}</span><span>${t(key)}</span></li>`).join('')}</ol></nav>`;
 }
 function descriptionPage() {
     const d = state.descriptionDraft, a = state.descriptionAnalysis;
     const step = a ? state.descriptionStep : 1;
     const pageTitle = pageHead('newDescription', 'newDescriptionDesc', `<div class="actions description-head-actions"><button id="description-home" class="button">${t('backHome')}</button>${a ? `<button id="description-reset" class="button">${state.language === 'en' ? 'Choose another Description' : '重新选择模型'}</button>` : ''}</div>`);
-    const upload = `<div class="description-empty card studio-shell-description-source"><div class="card-body"><div class="field"><label for="description-source">${t('descriptionSource')}</label><div class="input-row"><input id="description-source" value="${esc(d.source)}" placeholder=".zip / .urdf / .xacro"><button id="description-browse" class="button">${t('selectDescription')}</button><button id="description-browse-dir" class="button">${state.language === 'en' ? 'Choose directory' : '选择目录'}</button></div></div><div class="actions"><button id="description-analyze" class="button primary">${t('analyzeDescription')}</button></div><p class="hint">${t('newModelHint')}</p></div></div>`;
-    if (!a) return pageTitle + descriptionStepper(1) + upload;
-    if (a.model_choices) return pageTitle + descriptionStepper(1) + upload +
-        `<div class="card"><div class="card-body"><label for="description-model">${state.language === 'en' ? 'Choose the robot model' : '选择机器人模型'}</label><select id="description-model"><option value="">${state.language === 'en' ? 'Select a model' : '请选择模型'}</option>${a.model_choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</select></div></div>`;
+    const wizard = (active, content) => pageTitle + `<div class="description-wizard">${descriptionStepper(active)}${content}</div>`;
+    const upload = `<section class="card studio-shell-description-source"><div class="card-body">
+        <div class="field"><label for="description-source">${t('descriptionSource')}</label>
+            <div class="input-row"><input id="description-source" value="${esc(d.source)}" placeholder=".zip / .urdf / .xacro"><div class="description-source-choices"><button id="description-browse" class="button">${icon('file')}${t('selectDescription')}</button><button id="description-browse-dir" class="button">${icon('folder')}${busyText('选择目录','Choose directory')}</button></div></div>
+        </div>
+        <div class="description-source-footer"><p class="hint">${t('newModelHint')}</p><button id="description-analyze" class="button primary">${t('analyzeDescription')}${icon('arrow')}</button></div>
+    </div></section>`;
+    if (!a) return wizard(1, upload);
+    if (a.model_choices) return wizard(1, upload +
+        `<section class="card description-model-choice"><div class="card-body field"><label for="description-model">${busyText('选择机器人模型','Choose the robot model')}</label><select id="description-model"><option value="">${busyText('请选择模型','Select a model')}</option>${a.model_choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</select></div></section>`);
     syncDescriptionChain();
     const movable = a.joints.filter(j => j.type !== 'fixed' && !j.mimic);
     const basicOk = !!(a.links.length && a.roots?.length && movable.length && a.model_valid !== false);
@@ -643,7 +686,7 @@ function descriptionPage() {
     const chain = computeChain(d.base_frame, d.tool_frame, a.joints);
     const jointSummary = chain.map(j => `<span class="chain-joint ${j.type === 'fixed' ? 'fixed' : ''}">${esc(j.name)}<small>${esc(j.type)}</small></span>`).join('') || `<span class="warning-text">${state.language === 'en' ? 'Base and Tool are not on one connected chain' : 'Base 与 Tool 不构成连续控制链'}</span>`;
     const stats = `<div class="description-facts"><span>${a.links.length} Links</span><span>${a.joints.length} Joints</span><span>${movable.length} ${state.language === 'en' ? 'Movable' : '可动关节'}</span></div>`;
-    const preview = `<section class="card description-preview studio-shell-description-preview"><div class="card-head">${icon('model')}<div><h2 class="section-title">${esc(a.package_name || busyText('模型预览','Model preview'))}</h2><details class="parameter-source"><summary>${t('description')}</summary><code>${esc(a.urdf)}</code></details></div></div><div id="description-viewport"></div>${stats}</section>`;
+    const preview = `<section class="card description-preview studio-shell-description-preview"><div class="card-head">${icon('model')}<div><h2 class="section-title">${esc(a.package_name || busyText('模型预览','Model preview'))}</h2>${studioFilePathHtml(a.urdf,t('description'))}</div></div><div id="description-viewport"></div>${stats}</section>`;
     let form = '';
     if (step === 1) {
         form = `<h2 class="section-title">${t('newModelCheck')}</h2><p class="parameter-guidance">${t('newModelHint')}</p><div class="wizard-check ${basicOk ? 'passed' : 'warning'}"><span>${basicOk ? '✓' : '!'}</span><div><b>${basicOk ? (state.language === 'en' ? 'Basic model check passed' : '模型基础检查通过') : (state.language === 'en' ? 'Resolve the model issues below' : '请修正下方模型问题')}</b><small>${state.language === 'en' ? 'URDF parsed and model topology loaded' : 'URDF 已解析，模型结构已读取'}</small></div></div><dl class="kv"><dt>Base</dt><dd>${esc(a.roots?.[0] || '—')}</dd><dt>Tool</dt><dd>${esc(d.tool_frame || '—')}</dd><dt>${t('controlledJoints')}</dt><dd>${movable.length}</dd></dl><div class="wizard-actions"><button id="description-next-chain" class="button primary" ${basicOk ? '' : 'disabled'}>${t('wizardNext')} →</button></div>`;
@@ -652,8 +695,8 @@ function descriptionPage() {
     } else {
         form = `<h2 class="section-title">${t('createProfile')}</h2><p class="parameter-guidance">${t('newHardwareHint')}</p><div class="wizard-summary"><div><small>Base → Tool</small><b>${esc(d.base_frame)} → ${esc(d.tool_frame)}</b></div><div><small>${t('controlledJoints')}</small><b>${d.joint_names.map(esc).join('　')}</b></div></div><div class="field"><label for="draft-profile">${t('profileId')}</label><input id="draft-profile" value="${esc(d.profile)}"></div><div class="field"><label for="draft-destination">${t('destination')}</label><div class="input-row"><input id="draft-destination" value="${esc(d.destination)}"><button id="draft-destination-browse" class="button">${t('chooseDirectory')}</button></div></div><div class="wizard-actions"><button id="description-back" class="button">← ${t('wizardBack')}</button><button id="draft-create" class="button primary">${t('createProfile')} →</button></div>`;
     }
-    const modelIssues = (a.model_issues || []).map(issue=>`<p class="parameter-error">${esc(issue.message)}${issue.path ? `<code>${esc(issue.path)}</code>` : ''}</p>`).join('');
-    return pageTitle + descriptionStepper(step) + `<div class="description-layout studio-shell-description-layout"><section class="card setup-form studio-shell-wizard-form"><div class="card-body">${modelIssues}${form}</div></section>${preview}</div>`;
+    const modelIssues = (a.model_issues || []).map(issue=>`<div class="parameter-error"><p>${esc(issue.message)}</p>${studioFilePathHtml(issue.path)}</div>`).join('');
+    return wizard(step, `<div class="description-layout studio-shell-description-layout"><section class="card setup-form studio-shell-wizard-form"><div class="card-body">${modelIssues}${form}</div></section>${preview}</div>`);
 }
 const readinessReviews = {
     model_check: { title: '模型检查', keys: [['chain', '受控链、关节与坐标系一致'], ['limits', '运动范围和安全限位已核对'], ['inertial', '惯性参数与模型结构已检查']] },
@@ -919,7 +962,7 @@ function commissioningMeasurementHtml(step) {
         const axes=step[key] || summary[key] || condition[key];
         if(Array.isArray(axes)&&axes.length)results.push(`<p class="hint">${busyText(zh,en)}　${esc(axes.join('、'))}</p>`);
     }
-    if(measurement.artifact_path)results.push(`<code class="commission-artifact">${esc(measurement.artifact_path)}</code>`);
+    if(measurement.artifact_path)results.push(studioFilePathHtml(measurement.artifact_path));
     return results.join('');
 }
 function commissioningTaskHtml(step, path) {
@@ -929,7 +972,8 @@ function commissioningTaskHtml(step, path) {
     const manual=review?.keys?.length&&!step.view_only;
     const remainingBlockers=(blockers || []).filter(item=>!manual || !/^(尚有\s*\d+\s*项人工检查|\d+\s+operator checks)/.test(commissioningText(item)));
     const result=state.commissioningResults?.[commissioningTaskKey(step,path)];
-    return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}"><section class="commission-task-section"><h4>${busyText('怎么做','Procedure')}</h4>${instructions?.length?`<ol class="commission-instructions">${instructions.map(item=>`<li>${esc(commissioningText(item))}</li>`).join('')}</ol>`:`<p class="hint">${esc(en?step.description_en || step.description:step.description || '')}</p>`}</section><section class="commission-task-section"><h4>${busyText('完成条件','Completion conditions')}</h4>${commissioningConditionsHtml(step)}</section><section class="commission-task-section"><h4>${busyText('操作与结果','Actions and results')}</h4>${step.view_only?`<p class="hint">${busyText('当前仅查看；配置此执行路径后再进行检查与试验','View only; configure this execution path before testing or recording')}</p>`:`<div class="workspace-actions">${actions.filter(action=>action.page).map(action=>setupActionHtml({...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('')}</div>`}${manual?`<label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span><textarea rows="2" maxlength="600" data-commissioning-note placeholder="${busyText('记录观察结果或日志位置','Observations or log location')}">${esc(draft.note || '')}</textarea></label><button type="button" class="button primary" data-commissioning-save="${esc(step.record_stage || step.id)}">${busyText('保存检查结果','Save inspection results')}</button><p class="hint" data-commissioning-remaining></p>`:''}${result?`<p class="commission-result" role="status">${esc(result)}</p>`:''}${commissioningMeasurementHtml(step)}${remainingBlockers.length?`<ul class="commission-blockers">${remainingBlockers.map(item=>`<li>${busyText('待完成：','Required: ')}${esc(commissioningText(item))}</li>`).join('')}</ul>`:''}</section></div>`;
+    const taskActions=step.view_only?`<p class="hint">${busyText('当前仅查看；配置此执行路径后再进行检查与试验','View only; configure this execution path before testing or recording')}</p>`:`<div class="workspace-actions">${actions.filter(action=>action.page).map(action=>setupActionHtml({...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('')}</div>`;
+    return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}"><section class="commission-task-section"><h4>${busyText('怎么做','Procedure')}</h4>${instructions?.length?`<ol class="commission-instructions">${instructions.map(item=>`<li>${esc(commissioningText(item))}</li>`).join('')}</ol>`:`<p class="hint">${esc(en?step.description_en || step.description:step.description || '')}</p>`}${taskActions}</section><section class="commission-task-section"><h4>${busyText('完成条件','Completion conditions')}</h4>${commissioningConditionsHtml(step)}</section><section class="commission-task-section"><h4>${busyText('记录与结果','Record and results')}</h4>${manual?`<label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span><textarea rows="2" maxlength="600" data-commissioning-note placeholder="${busyText('记录观察结果或日志位置','Observations or log location')}">${esc(draft.note || '')}</textarea></label><button type="button" class="button primary" data-commissioning-save="${esc(step.record_stage || step.id)}">${busyText('保存检查结果','Save inspection results')}</button><p class="hint" data-commissioning-remaining></p>`:''}${result?`<p class="commission-result" role="status">${esc(result)}</p>`:''}${commissioningMeasurementHtml(step)}${remainingBlockers.length?`<ul class="commission-blockers">${remainingBlockers.map(item=>`<li>${busyText('待完成：','Required: ')}${esc(commissioningText(item))}</li>`).join('')}</ul>`:''}</section></div>`;
 }
 function commissioningContextHtml() {
     const context=state.commissioningContext;
@@ -994,7 +1038,12 @@ function bindCommissioningTasks() {
 }
 function commissioningPathHtml(commissioning,viewedPath) {
     const current=commissioning.selected_path;
-    return `<div class="commissioning-path-selection"><div class="segmented" role="group" aria-label="${busyText('查看控制路径步骤','View control-path steps')}">${['MIT','CSP'].map(path=>`<button type="button" data-commissioning-path="${path}" aria-pressed="${path===viewedPath}" class="${path===viewedPath?'active':''}">${esc(profileOptionLabel(path))}${path===current?`<small>${busyText('当前配置','Configured')}</small>`:''}</button>`).join('')}</div><div class="commissioning-path-context"><span class="hint">${busyText('当前配置：','Configured path: ')}${esc(profileOptionLabel(current))}</span>${setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'))}</div>${viewedPath!==current?`<p class="hint">${busyText('正在查看另一条路径的步骤；配置该路径后再进行专项调试','Viewing another path; configure that path before commissioning it')}</p>`:''}</div>`;
+    const tabs = ['MIT','CSP'].map(path=>`<button type="button" data-commissioning-path="${path}" aria-pressed="${path===viewedPath}" class="${path===viewedPath?'active':''}">${esc(profileOptionLabel(path))}${path===current?`<small>${busyText('当前配置','Configured')}</small>`:''}</button>`).join('');
+    return `<div class="commissioning-path-selection">
+        <nav class="commissioning-path-tabs" data-studio-subpage-nav="commissioning-path" aria-label="${busyText('查看控制路径步骤','View control-path steps')}">${tabs}</nav>
+        <div class="commissioning-path-context">${setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'))}</div>
+        ${viewedPath!==current?`<p class="hint">${busyText('配置此执行路径后即可调试其中的任务','Configure this path to commission its tasks')}</p>`:''}
+    </div>`;
 }
 function commissioningTaskStatusHtml(step) {
     if(step.completed===true)return readinessStatusHtml(busyText('已完成','Complete'),'ready');
@@ -1017,7 +1066,7 @@ function onboardingSteps(path = state.commissioningViewedPath || state.readiness
 }
 function onboardingOpenTask(task, path = state.readiness?.commissioning?.selected_path) {
     const view=onboardingState();
-    if(view.view==='overview')view.scroll=document.querySelector('.content')?.scrollTop || 0;
+    if(view.view==='overview')view.scroll=document.querySelector('#page > .studio-page-body')?.scrollTop || 0;
     state.commissioningViewedPath=path;
     view.view='task';view.task=task;
     render({resetScroll:true});
@@ -1056,7 +1105,7 @@ function onboardingOverviewHtml() {
             <div class="onboarding-progress" role="progressbar" aria-label="${busyText('接入检查进度','Commissioning checks')}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${complete}"><span style="width:${required.length?100*complete/required.length:0}%"></span></div>
             <ol class="onboarding-phase-list">${phases.map(([id,zh,en,items,done])=>{
                 const status=items.length?done?busyText('已完成','Complete'):phase[0]===id?busyText('当前阶段','Current phase'):busyText('待完成','Pending'):busyText('查看接入状态','View integration status');
-                return `<li data-onboarding-phase="${id}"><strong>${busyText(zh,en)}</strong><span>${status}</span></li>`;
+                return `<li data-onboarding-phase="${id}" ${phase[0]===id?'aria-current="step"':''}><strong>${busyText(zh,en)}</strong><span>${status}</span></li>`;
             }).join('')}</ol>
         </section>
         <section class="onboarding-current-tasks" data-commissioning-group="path"><h2>${busyText('当前阶段事项','Current phase tasks')}</h2>
@@ -1069,13 +1118,14 @@ function onboardingOverviewHtml() {
     </div>`;
 }
 function onboardingGoalsHtml() {
-    const steps=onboardingSteps(),groups=[
+    const path=state.readiness.commissioning.selected_path;
+    const steps=onboardingSteps(path),groups=[
         [busyText('定位与几何','Positioning and geometry'),busyText('核对 TCP、重复到位与外部参考','Check TCP, repeated positioning and external references'),['geometry_calibration','position_repeatability','absolute_accuracy']],
-        [busyText('控制与响应','Control and response'),busyText('按当前执行路径检查跟踪、交互与释放响应','Inspect tracking, interaction and release response for the selected path'),state.readiness.commissioning.selected_path==='CSP'?['observation_validation','admittance_response','csp_interaction']:['mit_tracking_validation','mit_interaction']],
+        [busyText('控制与响应','Control and response'),busyText('按当前执行路径检查跟踪、交互与释放响应','Inspect tracking, interaction and release response for the selected path'),path==='CSP'?['observation_validation','admittance_response','csp_interaction']:['mit_tracking_validation','mit_interaction']],
         [busyText('模型与补偿','Models and compensation'),busyText('使用采样、候选比较和独立验证改进模型','Improve the model with samples, candidate comparisons and independent validation'),['gravity_correction','dynamics_calibration']],
         [busyText('停放与退出','Parking and exit'),busyText('核对停放路径、到位与退出条件','Review parking paths, arrival and exit conditions'),['parking_validation']]
     ],all=[...steps.optional,...steps.path];
-    return `<div class="onboarding-goals"><p class="parameter-guidance">${busyText('按实际问题选择任务；优化记录与基础接入记录分别保留','Choose a task for the issue at hand; optimization and foundation records remain separate')}</p>${groups.map(([title,description,ids])=>`<section class="onboarding-goal-group"><header><h2>${title}</h2><p class="hint">${description}</p></header><div>${ids.map(id=>all.find(step=>step.id===id)).filter(Boolean).map(step=>onboardingTaskButton(step,{compact:true})).join('')}</div></section>`).join('')}</div>`;
+    return `<div class="onboarding-goals">${groups.map(([title,description,ids])=>`<section class="onboarding-goal-group"><header><h2>${title}</h2><p class="hint">${description}</p></header><div>${ids.map(id=>all.find(step=>step.id===id)).filter(Boolean).map(step=>onboardingTaskButton(step,{compact:true})).join('')}</div></section>`).join('')}</div>`;
 }
 function onboardingTaskContextHtml(step) {
     const info=state.info || {},model=state.profileEditor?.core?.model || state.capabilityProfile?.core?.model || {};
@@ -1090,7 +1140,7 @@ function onboardingTaskPageHtml() {
     const optional=steps.optional.some(item=>item.id===step.id),pathTask=steps.path.some(item=>item.id===step.id),items=optional?steps.optional:[...steps.foundation,...steps.path];
     const index=items.findIndex(item=>item.id===step.id),next=items[index+1];
     const picker=`<label class="onboarding-step-picker"><span>${busyText('当前任务','Current task')}</span><select data-onboarding-task-select>${items.map(item=>`<option value="${esc(item.id)}" data-path="${esc(item.control_path || path)}" ${item.id===step.id?'selected':''}>${esc(onboardingLabel(item))}${item.completed?busyText('（已完成）',' (Complete)'):''}</option>`).join('')}</select></label>`;
-    const taskNavigation=optional?steps.optional.map(item=>onboardingTaskButton(item,{compact:true})).join(''):steps.foundation.map((item,i)=>onboardingTaskButton(item,{index:String(i+1).padStart(2,'0'),compact:true})).join('')+`<div class="onboarding-step-group-label">05　${busyText('路径专项','Control-path tasks')}</div>`+steps.path.map(item=>onboardingTaskButton(item,{compact:true})).join('');
+    const taskNavigation=optional?steps.optional.map(item=>onboardingTaskButton(item,{compact:true})).join(''):steps.foundation.map(item=>onboardingTaskButton(item,{compact:true})).join('')+`<div class="onboarding-step-group-label">${busyText('路径专项','Control-path tasks')}</div>`+steps.path.map(item=>onboardingTaskButton(item,{compact:true})).join('');
     const content=`<div class="onboarding-step-layout"><aside class="onboarding-step-navigation">${picker}<div class="onboarding-section-heading"><h2>${optional?busyText('优化任务','Optimization tasks'):busyText('基础接入','Foundation commissioning')}</h2></div><nav aria-label="${busyText('接入任务步骤','Commissioning task steps')}">${taskNavigation}</nav><p class="hint">${busyText('步骤可以往返；查看与编辑不以运动检查完成为前提','Steps can be revisited; viewing and editing do not require completed motion checks')}</p></aside><section class="onboarding-step-editor"><header class="onboarding-task-heading" tabindex="-1"><div><span class="eyebrow">${optional?busyText('优化任务','Optimization task'):pathTask?`${esc(path)} ${busyText('路径专项','path task')}`:busyText(`基础接入 ${index+1} / ${steps.foundation.length+1}`,`Foundation ${index+1} / ${steps.foundation.length+1}`)}</span><h2>${esc(onboardingLabel(step))}</h2></div>${commissioningTaskStatusHtml(step)}</header>${pathTask?commissioningPathHtml(commissioning,path):''}${onboardingTaskContextHtml(step)}${commissioningTaskHtml(step,step.control_path || path)}<footer class="onboarding-task-footer"><button type="button" class="button" data-onboarding-view="${optional?'goals':'overview'}">${busyText(optional?'返回优化目标':'返回接入总览',optional?'Back to goals':'Back to overview')}</button>${next?`<button type="button" class="button" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(path)}">${busyText('下一任务','Next task')}${icon('arrow')}</button>`:''}</footer></section></div>`;
     return typeof studioContextWorkspaceHtml==='function'?studioContextWorkspaceHtml(content,'lifecycle'):content;
 }
@@ -1121,7 +1171,7 @@ function bindOnboardingNavigation() {
     const picker=document.querySelector('[data-onboarding-task-select]');if(picker)picker.onchange=()=>onboardingOpenTask(picker.value,picker.selectedOptions[0]?.dataset.path);
     document.querySelectorAll('[data-onboarding-view]').forEach(button=>button.onclick=()=>{
         view.view=button.dataset.onboardingView;render({resetScroll:true});
-        if(view.view==='overview')document.querySelector('.content')?.scrollTo({top:view.scroll,behavior:'instant'});
+        if(view.view==='overview')document.querySelector('#page > .studio-page-body')?.scrollTo({top:view.scroll,behavior:'instant'});
     });
 }
 function refreshLifecycleBringup() {
@@ -1458,7 +1508,7 @@ function profileTree(value, path, depth = 0) {
             return `<fieldset class="parameter-subgroup parameter-fieldset"><legend>${esc(paramLabel(path.at(-1)))}</legend><div class="parameter-fields">${children}</div></fieldset>`;
         const hasFieldError = isHardware && state.profileError?.includes(path.join('.'));
         const expanded = hasFieldError || (state.page !== 'profile_setup' && (!isHardware || depth <= 1));
-        return `<details class="parameter-subgroup parameter-disclosure ${isHardware ? 'hardware-subgroup' : ''}" ${expanded ? 'open' : ''}><summary>${esc(paramLabel(path.at(-1)))}${isHardware ? `<small>${leaves} ${state.language === 'en' ? 'items' : '项'}</small>` : ''}</summary><div class="parameter-fields">${children}</div></details>`;
+        return `<details class="parameter-subgroup parameter-disclosure ${isHardware ? 'hardware-subgroup' : ''}" ${expanded ? 'open' : ''}><summary><span>${esc(paramLabel(path.at(-1)))}</span>${isHardware ? `<small>${leaves} ${state.language === 'en' ? 'items' : '项'}</small>` : ''}</summary><div class="parameter-fields">${children}</div></details>`;
     }
     return profileField(path, value);
 }
@@ -1930,7 +1980,7 @@ function gravityValidationNoticeHtml(result, preview = false) {
 function runtimeSavePreviewHtml() {
     const en = state.language === 'en', preview = state.savePreview;
     if (!preview) return `<p class="hint">${busyText('仅保存勾选的导纳字段；草稿保存不会自动应用到会话','Only selected admittance fields are saved; saving a draft does not apply it to the session')}</p>`;
-    return `<p class="hint">${preview.source==='actual'?busyText('来源：当前会话运行值','Source: actual session values'):busyText('来源：草稿；保存不会自动应用到运行会话','Source: draft; saving does not apply it to the session')} · ${esc((preview.selected_fields || []).join('，'))}</p>${gravityValidationNoticeHtml(preview,true)}<div class="task-directory"><code>${esc(preview.path || '')}</code></div><div class="diff-box">${(preview.changes || []).map(change => `<div>${change.before ? `<del>${esc(change.before)}</del>` : ''}${change.after ? `<ins>${esc(change.after)}</ins>` : ''}</div>`).join('') || `<p>${en ? 'No saved defaults would change' : '持久化默认没有变化'}</p>`}</div>`;
+    return `<p class="hint">${preview.source==='actual'?busyText('来源：当前会话运行值','Source: actual session values'):busyText('来源：草稿；保存不会自动应用到运行会话','Source: draft; saving does not apply it to the session')} · ${esc((preview.selected_fields || []).join('，'))}</p>${gravityValidationNoticeHtml(preview,true)}${studioFilePathHtml(preview.path)}<div class="diff-box">${(preview.changes || []).map(change => `<div>${change.before ? `<del>${esc(change.before)}</del>` : ''}${change.after ? `<ins>${esc(change.after)}</ins>` : ''}</div>`).join('') || `<p>${en ? 'No saved defaults would change' : '持久化默认没有变化'}</p>`}</div>`;
 }
 function runtimeExecutionSettingsHtml() {
     const en = state.language === 'en', runtime = workbenchConnected() ? state.admittance : null;
@@ -2009,11 +2059,11 @@ function recordingContextText(phase) {
 }
 function profileHardwareToolsHtml(editor, driverField = '') {
     const en=state.language==='en', inspection=state.driverInspection;
-    const result=inspection && inspection.plugin===editor.profile_entry?.hardware?.plugin ? `<div class="calibration-muted-note" role="status">${inspection.installed ? busyText('已找到驱动文件','Driver file found') : busyText('未找到驱动文件，请安装所选驱动','Driver file missing; install the selected driver')}<code class="teach-file-path">${esc(inspection.path || inspection.message || '')}</code></div>` : '';
+    const result=inspection && inspection.plugin===editor.profile_entry?.hardware?.plugin ? `<div class="calibration-muted-note"><p role="status">${inspection.installed ? busyText('已找到驱动文件','Driver file found') : busyText('未找到驱动文件，请安装所选驱动','Driver file missing; install the selected driver')}</p>${inspection.path ? studioFilePathHtml(inspection.path) : esc(inspection.message)}</div>` : '';
     const actions=`<div class="workspace-actions"><button type="button" id="profile-driver-check" class="button">${en?'Check driver file':'检查驱动文件'}</button><button type="button" id="profile-import-hardware" class="button">${en?'Import Hardware YAML':'导入硬件配置 YAML'}</button></div>`;
     const hint=`<p class="hint">${busyText('修改或导入配置后，按所选驱动的说明核对参数','After editing or importing the configuration, check it against the selected driver’s requirements')}</p>`;
     const controls=driverField ? `<div class="profile-driver-toolbar"><div class="profile-driver-choice parameter-fields">${driverField}</div>${actions}</div>${hint}` : hint + actions;
-    return `<section class="hardware-tools" data-damiao-driver="${profileUsesDamiao(editor)}">${controls}${result}${editor.hardware_imported ? `<p class="hint">${en?'Imported into the draft, save and reconnect to apply':'已导入草稿，保存并重新连接后生效'}　${esc(editor.hardware_import_source || '')}</p>` : ''}</section>`;
+    return `<section class="hardware-tools" data-damiao-driver="${profileUsesDamiao(editor)}">${controls}${result}${editor.hardware_imported ? `<p class="hint">${en?'Imported into the draft, save and reconnect to apply':'已导入草稿，保存并重新连接后生效'}</p>${studioFilePathHtml(editor.hardware_import_source)}` : ''}</section>`;
 }
 function refreshProfileDriverSelection() {
     const tools = document.querySelector('[data-damiao-driver]');
@@ -2192,6 +2242,9 @@ function profileSearchResultsHtml(query) {
     for(const key of ['core','hardware','profile_entry'])walk(state.profileEditor[key],[key]);
     return `<p class="hint">${results.length} ${busyText('个匹配字段','matching fields')}</p><div class="profile-search-list">${results.map(item=>`<button type="button" class="profile-search-result" data-profile-search-target="${esc(item.id)}"><span><span class="profile-search-caption"><strong>${esc(profileFieldTitle(item.path))}</strong><small>${esc(profileGroupTitle(item.group))}</small></span><code>${esc(item.id)}</code></span><code>${esc(profileValueText(item.value))}</code></button>`).join('')}</div>`;
 }
+function profileConfigurationSourcesHtml(editor, hardware) {
+    return (hardware ? studioFilePathHtml(editor.hardware_path,'Hardware') : '') + studioFilePathHtml(editor.core_path,'Core');
+}
 function profileSetupPage() {
     const e=state.profileEditor;
     if(!e)return pageHead('profileSetup','profileSetupSubtitle')+`<div class="empty-state">${busyText('正在加载机械臂参数','Loading configuration')}</div>`;
@@ -2199,13 +2252,12 @@ function profileSetupPage() {
     profileSavedValues();
     if(state.profileGroup==='mapping')state.profileHardwareSection='mapping';
     const key=canonicalProfileGroup(state.profileGroup),changes=profileChanges(),review=state.profileCenterView==='review';
-    const source=key==='hardware'?`${e.hardware_path || ''}\n${e.core_path || ''}`:e.core_path;
     const query=state.profileSearchQuery || '';
     const heading=(state.createdProfileWizard?descriptionStepper(4):'')+`<header class="page-head profile-page-head">
         <div class="page-heading"><h1 class="page-title">${t('profileSetup')} <span class="profile-heading-name">/ ${esc(state.config.profile || e.profile || 'Profile')}</span></h1></div>
         <div class="page-head-actions profile-header-actions">
             <button type="button" data-profile-review class="button primary">${busyText('审阅与保存','Review and save')} <span data-profile-change-count>${changes.length}</span></button>
-            <button type="button" data-profile-toggle-model class="button">${busyText('收起模型','Hide model')}</button>
+            <button type="button" data-profile-toggle-model data-layout-action="preview-toggle" class="button">${busyText('显示模型','Show model')}</button>
         </div>
     </header>`;
     const toolbar=`<section class="setup-save-context">
@@ -2225,7 +2277,7 @@ function profileSetupPage() {
         <div id="profile-guide-container">${profileGuidanceHtml(e)}</div>
         <div class="setup-reference-notes">
             ${profileUnitsNoticeHtml(e)}
-            <details class="parameter-source" id="profile-configuration-source"><summary class="profile-native-summary">${busyText('配置来源','Configuration source')}</summary><code data-profile-source-path>${esc(source)}</code></details>
+            <details class="parameter-source" id="profile-configuration-source"><summary class="profile-native-summary">${busyText('配置来源','Configuration source')}</summary><div class="profile-source-files" data-profile-source-path="${key==='hardware'}">${profileConfigurationSourcesHtml(e,key==='hardware')}</div></details>
         </div>
     </section>`;
     const isConstraintGroup=([id])=>id==='safety'||id==='shutdown';
@@ -2311,9 +2363,6 @@ function bindProfileCenter() {
     if(!state.profileEditor)return;
     profileSavedValues();
     document.querySelectorAll('[data-profile-review]').forEach(button=>button.onclick=()=>openProfileReview());
-    document.querySelectorAll('[data-profile-toggle-model]').forEach(button=>{
-        button.onclick=event=>window.serialArmLayout?.toggleWorkspacePreview(event);
-    });
     document.querySelectorAll('[data-profile-save-group]').forEach(button=>button.onclick=()=>openProfileReview(canonicalProfileGroup(state.profileGroup)));
     document.querySelectorAll('[data-profile-review-close]').forEach(button=>button.onclick=()=>{state.profileCenterView='edit';render();});
     document.querySelectorAll('[data-profile-review-field]').forEach(input=>input.onchange=()=>{
@@ -2382,7 +2431,10 @@ function switchProfileGroup(group, refresh = false) {
     const groupSelect = document.querySelector('[data-profile-group-select]');
     if (groupSelect) groupSelect.value = group;
     const source = document.querySelector('[data-profile-source-path]');
-    if (source) source.textContent = group === 'hardware' ? state.profileEditor.hardware_path : state.profileEditor.core_path;
+    if (source && source.dataset.profileSourcePath!==String(group==='hardware')) {
+        source.dataset.profileSourcePath=String(group==='hardware');
+        source.innerHTML=profileConfigurationSourcesHtml(state.profileEditor,group==='hardware');
+    }
     renderedPageViewKey = pageViewKey();
     bindPage(); window.serialArmStudio?.enhanceSelects(); restoreProfileFields();
     // Group details are independent; preserve scrolling and navigation focus only.
@@ -2472,12 +2524,12 @@ function inspectorMatrixHtml(title, values) {
 function modelInspectorHtml() {
     const data = state.modelData; if (!data) return `<div class="empty-state">${t('noModel')}</div>`;
     const link = data.model.links.find(x => x.name === state.modelSelection); const joint = data.model.joints.find(x => x.name === state.modelSelection);
-    const sourceButton = `<button class="button inspector-source-button" data-urdf-source>${busyText('定位 URDF 源文件','Show URDF source file')}</button>`;
+    const sourcePath = studioFilePathHtml(data.urdf,'URDF');
     if (link) {
         const inertial = link.inertial; const childJoint = data.model.joints.find(j => j.child === link.name && j.controlled); const effective = data.native.info.effective_inertias.find(x => x.joint_name === childJoint?.name);
         const urdf = inertial ? `${inspectorSection(t('urdfInertial'),[[busyText('质量','Mass'),`<span class="inspector-scalar">${inspectorNumber(inertial.mass)} <span>kg</span></span>`],[busyText('校验','Validation'),inertial.valid?t('pass'):esc(inertial.reason||'—')]])}${inspectorVectorHtml('origin xyz',inertial.origin?.xyz,'m')}${inspectorVectorHtml('origin rpy',inertial.origin?.rpy,'rad',['R','P','Y'])}${inspectorMatrixHtml(busyText('惯性矩阵','Inertia matrix'),inertial.inertia)}` : inspectorSection(t('urdfInertial'),[[busyText('状态','State'),'URDF '+busyText('未定义','has no')+' &lt;inertial&gt;']]);
         const reduced = effective ? `${inspectorSection(t('coreReducedInertia'),[[busyText('关联关节','Controlled joint'),esc(effective.joint_name)],[busyText('参考坐标系','Reference frame'),esc(link.name)+' / '+esc(effective.joint_name)],[busyText('质量','Mass'),`<span class="inspector-scalar">${inspectorNumber(effective.mass)} <span>kg</span></span>`]])}${inspectorVectorHtml(busyText('质心','Center of mass'),effective.center_of_mass,'m')}${inspectorMatrixHtml(busyText('约简惯性矩阵','Reduced inertia matrix'),effective.inertia)}` : inspectorSection(t('coreReducedInertia'),[[busyText('状态','State'),busyText('当前 Link 无对应 Core 约简惯性','No Core reduced inertia for this link')]]);
-        return `<header class="inspector-object-heading"><div class="summary-caption">LINK</div><div class="summary-name">${esc(link.name)}</div>${sourceButton}</header>${urdf}<p class="inertia-description">${busyText('质量与惯量属于连杆；Core 显示受控关节对应约简刚体的等效惯性','Inertia belongs to the link; Core values describe the reduced body associated with its controlled joint')}</p>${reduced}`;
+        return `<header class="inspector-object-heading"><div class="summary-caption">LINK</div><div class="summary-name">${esc(link.name)}</div>${sourcePath}</header>${urdf}<p class="inertia-description">${busyText('质量与惯量属于连杆；Core 显示受控关节对应约简刚体的等效惯性','Inertia belongs to the link; Core values describe the reduced body associated with its controlled joint')}</p>${reduced}`;
     }
     if (joint) {
         const lim = joint.limit || {}, origin = joint.origin || {}, linear = joint.type === 'prismatic';
@@ -2488,9 +2540,9 @@ function modelInspectorHtml() {
             limitRows.push([key,`<span class="inspector-scalar">${inspectorNumber(lim[key],7)} <span>${unit}</span></span>`]);
         }
         const mimicRows = joint.mimic ? [[busyText('从属关节','Mimic joint'),esc(joint.mimic.joint)],['multiplier',inspectorNumber(joint.mimic.multiplier,7)],['offset',`<span class="inspector-scalar">${inspectorNumber(joint.mimic.offset,7)} <span>${linear?'m':'rad'}</span></span>`]] : [];
-        return `<header class="inspector-object-heading"><div class="summary-caption">JOINT</div><div class="summary-name">${esc(joint.name)}</div>${sourceButton}</header>${inspectorSection('URDF &lt;joint&gt;',rows)}${inspectorVectorHtml('origin xyz',origin.xyz,'m')}${inspectorVectorHtml('origin rpy',origin.rpy,'rad',['R','P','Y'])}${inspectorVectorHtml('axis xyz',joint.axis,busyText('无量纲','dimensionless'))}${limitRows.length?inspectorSection(busyText('运动边界','Joint limits'),limitRows):''}${mimicRows.length?inspectorSection('Mimic',mimicRows):''}${inspectorSection('Core mapping',[['controlled',joint.controlled?t('enabled'):t('disabled')],['preview_status',esc(joint.preview_status||'—')]])}`;
+        return `<header class="inspector-object-heading"><div class="summary-caption">JOINT</div><div class="summary-name">${esc(joint.name)}</div>${sourcePath}</header>${inspectorSection('URDF &lt;joint&gt;',rows)}${inspectorVectorHtml('origin xyz',origin.xyz,'m')}${inspectorVectorHtml('origin rpy',origin.rpy,'rad',['R','P','Y'])}${inspectorVectorHtml('axis xyz',joint.axis,busyText('无量纲','dimensionless'))}${limitRows.length?inspectorSection(busyText('运动边界','Joint limits'),limitRows):''}${mimicRows.length?inspectorSection('Mimic',mimicRows):''}${inspectorSection('Core mapping',[['controlled',joint.controlled?t('enabled'):t('disabled')],['preview_status',esc(joint.preview_status||'—')]])}`;
     }
-    const native = data.native; return `<div class="summary-caption">CORE MODEL</div><div class="summary-name">${esc(data.model.robot_name || data.profile)}</div><dl class="kv"><dt>URDF</dt><dd class="path-chip">${esc(data.urdf)}</dd><dt>base_frame</dt><dd>${esc(native.config.base_frame)}</dd><dt>tool_frame</dt><dd>${esc(native.config.tool_frame)}</dd><dt>joints_count</dt><dd>${native.info.joints_count}</dd><dt>URDF total_mass</dt><dd><span class="inspector-scalar">${Number(native.info.total_mass).toFixed(4)} <span>kg</span></span></dd><dt>Core reduced_total_mass</dt><dd><span class="inspector-scalar">${Number(native.info.reduced_total_mass).toFixed(4)} <span>kg</span></span></dd><dt>${t('effectiveInertia')}</dt><dd>${native.info.effective_inertias.length}</dd></dl>${data.description_mismatch ? `<div class="callout">Core URDF 与 description 资源不同，当前以 Core URDF 为准</div>` : ''}`;
+    const native = data.native; return `<div class="summary-caption">CORE MODEL</div><div class="summary-name">${esc(data.model.robot_name || data.profile)}</div>${sourcePath}<dl class="kv"><dt>base_frame</dt><dd>${esc(native.config.base_frame)}</dd><dt>tool_frame</dt><dd>${esc(native.config.tool_frame)}</dd><dt>joints_count</dt><dd>${native.info.joints_count}</dd><dt>URDF total_mass</dt><dd><span class="inspector-scalar">${Number(native.info.total_mass).toFixed(4)} <span>kg</span></span></dd><dt>Core reduced_total_mass</dt><dd><span class="inspector-scalar">${Number(native.info.reduced_total_mass).toFixed(4)} <span>kg</span></span></dd><dt>${t('effectiveInertia')}</dt><dd>${native.info.effective_inertias.length}</dd></dl>${data.description_mismatch ? `<div class="callout">Core URDF 与 description 资源不同，当前以 Core URDF 为准</div>` : ''}`;
 }
 function modelObjectVisible(kind, name) { return state.modelVisibility[kind]?.[name] !== false; }
 function modelTreeHtml() {
@@ -2568,7 +2620,7 @@ function modelJointHtml() {
 function modelPage() {
     const available = state.info?.available?.model; const action = `${button('model-reload', state.modelData ? 'modelReload' : 'modelLoad', 'refresh', 'primary')}`;
     const empty = !state.modelData ? `<div class="model-empty"><div>${icon('model')}</div><h3>${available ? t('noModel') : t('modelUnavailable')}</h3><p>${t('offlinePreview')}</p></div>` : '';
-    return pageHead('modelTitle', 'modelPageDesc', action) + `<section class="model-review"><div class="model-tools"><div class="model-toolbar" aria-label="${busyText('模型图层','Model layers')}"><label><input type="checkbox" data-model-layer="visual" ${state.modelLayers.visual ? 'checked' : ''}>${t('visualLayer')}</label><label><input type="checkbox" data-model-layer="collision" ${state.modelLayers.collision ? 'checked' : ''}>${t('collisionLayer')}</label><label><input type="checkbox" data-model-layer="linkFrames" ${state.modelLayers.linkFrames ? 'checked' : ''}>${t('linkFrameLayer')}</label><label><input type="checkbox" data-model-layer="jointAxes" ${state.modelLayers.jointAxes ? 'checked' : ''}>${t('jointAxisLayer')}</label><label><input type="checkbox" data-model-layer="com" ${state.modelLayers.com ? 'checked' : ''}>${t('comLayer')}</label><label><input type="checkbox" data-model-layer="inertia" ${state.modelLayers.inertia ? 'checked' : ''}>${t('inertiaLayer')}</label><label><input type="checkbox" data-model-layer="labels" ${state.modelLayers.labels ? 'checked' : ''}>${t('labelsLayer')}</label><div class="layer-actions"><button id="model-layers-all" class="tree-action">${t('allLayers')}</button><button id="model-layers-none" class="tree-action">${t('noLayers')}</button></div></div><details class="model-display-options"><summary>${busyText('显示与惯性','Display and inertia')}</summary><div class="model-display-options-body"><span class="inertia-source-options" role="group" aria-label="${state.language === 'en' ? 'Inertia data source' : '惯性数据来源'}"><span>${state.language === 'en' ? 'Inertia source' : '惯性来源'}</span><label><input type="radio" name="model-inertia-source" value="urdf" data-model-inertia-source ${state.modelInertiaSource === 'urdf' ? 'checked' : ''}>${state.language === 'en' ? 'Link / URDF' : 'Link 原始'}</label><label><input type="radio" name="model-inertia-source" value="core" data-model-inertia-source ${state.modelInertiaSource === 'core' ? 'checked' : ''}>${state.language === 'en' ? 'Core reduced' : 'Core 约简'}</label></span><span class="model-legend"><i class="legend-frame"></i>XYZ <i class="legend-axis"></i>Axis <span id="model-com-legend"><i class="${state.modelInertiaSource === 'core' ? 'legend-effective' : 'legend-com'}"></i>${state.modelInertiaSource === 'core' ? 'Core COM' : 'Link COM'}</span><i class="legend-total-com"></i>Total COM</span></div></details></div><div class="model-workspace"><aside class="model-tree" aria-label="${busyText('模型对象','Model objects')}">${modelTreeHtml()}</aside><section class="model-center"><div id="model-viewport">${empty}</div></section><aside class="model-inspector" aria-label="${busyText('检视器','Inspector')}">${modelInspectorHtml()}</aside></div><details class="joint-preview model-pose-controls" id="model-pose-preview"><summary class="joint-preview-head"><b>${t('jointPreview')}</b><span>${busyText('仅用于模型预览','Model preview only')}</span></summary><div class="model-pose-body"><div class="model-pose-actions"><button id="model-zero" class="button">${busyText('预览零位','Preview zero')}</button></div><div class="model-pose-joints">${modelJointHtml()}</div></div></details></section>`;
+    return pageHead('modelTitle', '', action) + `<section class="model-review"><div class="model-tools"><div class="model-toolbar" aria-label="${busyText('模型图层','Model layers')}"><label><input type="checkbox" data-model-layer="visual" ${state.modelLayers.visual ? 'checked' : ''}>${t('visualLayer')}</label><label><input type="checkbox" data-model-layer="collision" ${state.modelLayers.collision ? 'checked' : ''}>${t('collisionLayer')}</label><label><input type="checkbox" data-model-layer="linkFrames" ${state.modelLayers.linkFrames ? 'checked' : ''}>${t('linkFrameLayer')}</label><label><input type="checkbox" data-model-layer="jointAxes" ${state.modelLayers.jointAxes ? 'checked' : ''}>${t('jointAxisLayer')}</label><label><input type="checkbox" data-model-layer="com" ${state.modelLayers.com ? 'checked' : ''}>${t('comLayer')}</label><label><input type="checkbox" data-model-layer="inertia" ${state.modelLayers.inertia ? 'checked' : ''}>${t('inertiaLayer')}</label><label><input type="checkbox" data-model-layer="labels" ${state.modelLayers.labels ? 'checked' : ''}>${t('labelsLayer')}</label></div><details class="model-display-options"><summary>${busyText('显示与惯性','Display and inertia')}</summary><div class="model-display-options-body"><div class="layer-actions"><button id="model-layers-all" class="tree-action">${t('allLayers')}</button><button id="model-layers-none" class="tree-action">${t('noLayers')}</button></div><span class="inertia-source-options" role="group" aria-label="${state.language === 'en' ? 'Inertia data source' : '惯性数据来源'}"><span>${state.language === 'en' ? 'Inertia source' : '惯性来源'}</span><label><input type="radio" name="model-inertia-source" value="urdf" data-model-inertia-source ${state.modelInertiaSource === 'urdf' ? 'checked' : ''}>${state.language === 'en' ? 'Link / URDF' : 'Link 原始'}</label><label><input type="radio" name="model-inertia-source" value="core" data-model-inertia-source ${state.modelInertiaSource === 'core' ? 'checked' : ''}>${state.language === 'en' ? 'Core reduced' : 'Core 约简'}</label></span><span class="model-legend"><i class="legend-frame"></i>XYZ <i class="legend-axis"></i>Axis <span id="model-com-legend"><i class="${state.modelInertiaSource === 'core' ? 'legend-effective' : 'legend-com'}"></i>${state.modelInertiaSource === 'core' ? 'Core COM' : 'Link COM'}</span><i class="legend-total-com"></i>Total COM</span></div></details></div><div class="model-workspace"><aside class="model-tree" aria-label="${busyText('模型对象','Model objects')}">${modelTreeHtml()}</aside><section class="model-center"><div id="model-viewport">${empty}</div></section><aside class="model-inspector" aria-label="${busyText('检视器','Inspector')}">${modelInspectorHtml()}</aside></div><details class="joint-preview model-pose-controls" id="model-pose-preview"><summary class="joint-preview-head"><b>${t('jointPreview')}</b><span>${busyText('仅用于模型预览','Model preview only')}</span></summary><div class="model-pose-body"><div class="model-pose-actions"><button id="model-zero" class="button">${busyText('预览零位','Preview zero')}</button></div><div class="model-pose-joints">${modelJointHtml()}</div></div></details></section>`;
 }
 let modelLoadGeneration = 0;
 function modelSourceKey() {
@@ -2934,7 +2986,7 @@ function graphicsDiagnosticsHtml(status = {}) {
     });
     html += section(busyText('Chromium 图形功能', 'Chromium graphics features'), featureRows.length ? table([busyText('功能', 'Feature'), busyText('状态', 'Status'), busyText('状态代码', 'Status code')], featureRows) : empty(unknown), true);
     const resources = d.softwareRuntime || [];
-    html += section(busyText('兼容模式运行库', 'Software 3D runtime'), resources.length ? table([busyText('文件', 'File'), busyText('状态', 'Status'), busyText('位置', 'Location')], resources.map(file => [cell(file.name), file.present === true ? badge(busyText('存在', 'Present'), 'ok') : file.present === false ? badge(busyText('缺失', 'Missing'), 'error') : badge(unknown), cell(file.path)])) : empty(unknown), true);
+    html += section(busyText('兼容模式运行库', 'Software 3D runtime'), resources.length ? table([busyText('文件', 'File'), busyText('状态', 'Status'), busyText('位置', 'Location')], resources.map(file => [cell(file.name), file.present === true ? badge(busyText('存在', 'Present'), 'ok') : file.present === false ? badge(busyText('缺失', 'Missing'), 'error') : badge(unknown), studioFilePathHtml(file.path, '', file.present!==false) || empty(unknown)])) : empty(unknown), true);
     const switches = Object.entries(d.chromiumSwitches || {}), environment = Object.entries(d.environment || {});
     html += section(busyText('应用与启动环境', 'Application and startup'), kv([
         [busyText('操作系统', 'Operating system'), [d.platform, d.arch].filter(Boolean).join('　')],
@@ -3529,13 +3581,13 @@ function observerEffortTableHtml(snapshot=state.telemetry || {}) {
     return `<div class="table-scroll"><table class="workspace-table observer-effort-table"><thead><tr><th>${t('joint')}</th><th>${busyText('模型残差','Model residual')}</th><th>${busyText('外力估计（死区前）','External estimate (before deadband)')}</th><th>${busyText('导纳输入（死区后）','Admittance input (after deadband)')}</th></tr></thead><tbody>${(snapshot.joint_names || []).map((name,index)=>`<tr><th>${esc(name)}</th>${keys.map(key=>`<td data-observer-signal="${key}">${jointNativeValue(usable?snapshot.joint?.[key]?.[index]:null,name,'effort')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
-function capabilityObservationHtml() {
+function capabilityObservationHtml(showEmptyTable = true) {
     const en = state.language === 'en', x = workbenchConnected() ? state.telemetry || {} : {};
     const validity = !telemetryFresh(x) && x.valid === true ? (en ? 'Feedback expired' : '反馈已过期') : x.observer_valid === true ? (en ? 'Computing' : '观测可计算') : x.observer_valid === false ? (en ? 'Invalid / suspended' : '无效 / 已挂起') : '—';
     const affected = flags => Array.isArray(flags) ? flags.flatMap((flag, i) => flag ? [x.joint_names?.[i] || String(i + 1)] : []).join(', ') : '';
     const referenceLimits = affected(x.reference_limited), torqueLimits = affected(x.torque_limited);
     const reasons = [referenceLimits ? `${en ? 'Reference limited' : '参考受限'}: ${referenceLimits}` : '', torqueLimits ? `${en ? 'Total torque budget limited' : '总力矩预算受限'}: ${torqueLimits}` : ''].filter(Boolean);
-    return `<div class="model-calibration-summary capability-observer-summary"><div><span>${en ? 'Observer status' : '观测器状态'}</span><b>${validity}</b></div><div><span>${en ? 'Measurement age' : '距最近反馈'}</span><b>${capabilityNumber(telemetryAgeMs(x), 2)} ms</b></div><div><span>${en ? 'Measurement interval' : '测量时间间隔'}</span><b>${capabilityNumber(typeof x.measurement_dt === 'number' ? x.measurement_dt * 1000 : null, 2)} ms</b></div><div><span>${en ? 'Joint timing skew' : '关节反馈时差'}</span><b>${capabilityNumber(x.feedback_skew_ms, 2)} ms</b></div><div><span>${en ? 'Current cycle measurement' : '本周期测量'}</span><b>${x.new_measurement === true ? (en ? 'New feedback' : '新反馈') : x.new_measurement === false ? (en ? 'No new feedback' : '无新反馈') : '—'}</b></div><div><span>${en ? 'Limits' : '限幅状态与原因'}</span><b>${reasons.length ? esc(reasons.join('　')) : Array.isArray(x.reference_limited) && Array.isArray(x.torque_limited) ? (en ? 'Within budget' : '预算内') : '—'}</b></div></div>${observerEffortTableHtml(x)}`;
+    return `<div class="model-calibration-summary capability-observer-summary"><div><span>${en ? 'Observer status' : '观测器状态'}</span><b>${validity}</b></div><div><span>${en ? 'Measurement age' : '距最近反馈'}</span><b>${capabilityNumber(telemetryAgeMs(x), 2)} ms</b></div><div><span>${en ? 'Measurement interval' : '测量时间间隔'}</span><b>${capabilityNumber(typeof x.measurement_dt === 'number' ? x.measurement_dt * 1000 : null, 2)} ms</b></div><div><span>${en ? 'Joint timing skew' : '关节反馈时差'}</span><b>${capabilityNumber(x.feedback_skew_ms, 2)} ms</b></div><div><span>${en ? 'Current cycle measurement' : '本周期测量'}</span><b>${x.new_measurement === true ? (en ? 'New feedback' : '新反馈') : x.new_measurement === false ? (en ? 'No new feedback' : '无新反馈') : '—'}</b></div><div><span>${en ? 'Limits' : '限幅状态与原因'}</span><b>${reasons.length ? esc(reasons.join('　')) : Array.isArray(x.reference_limited) && Array.isArray(x.torque_limited) ? (en ? 'Within budget' : '预算内') : '—'}</b></div></div>${showEmptyTable || x.joint_names?.length ? observerEffortTableHtml(x) : ''}`;
 }
 function capabilityDiagnosticsHtml() {
     const en = state.language === 'en';
@@ -3614,7 +3666,7 @@ function responsePanelHtml() {
     const acceptance=`<div id="response-acceptance">${measurementFeedbackHtml(state.responseAcceptance,'response')}</div>${externalTcpMeasurementHtml()}<p class="hint">${en ? 'Use a separate recording for each strategy, parameter set, model or load; mark the release time and keep the comparison conditions unchanged' : '每组策略、参数、模型或载荷使用独立记录；松手时标记释放，比较时保持其余条件一致'}</p>`;
     const staged=state.page==='calibration'&&state.calibrationEntry==='response';
     const content=staged ? studioTaskStagesHtml('response',state.studioResponseTaskId,{
-        setup: responseJointDraftHtml()+setup,
+        setup: `<div class="response-stage-settings">${responseJointDraftHtml()}<div class="response-stage-observation">${setup}</div></div>`,
         capture: captureHtml,
         analysis: metrics,
         result: acceptance,
@@ -3681,7 +3733,8 @@ function recordResponseSnapshot(snapshot) {
 function refreshCapabilityDiagnostics() {
     if ($('capability-reference-body')) $('capability-reference-body').innerHTML = capabilityReferenceRows();
     if ($('capability-torque-body')) $('capability-torque-body').innerHTML = capabilityTorqueRows();
-    if ($('capability-observation')) $('capability-observation').innerHTML = capabilityObservationHtml();
+    const observer = $('capability-observation');
+    if (observer) observer.innerHTML = capabilityObservationHtml(!observer.closest('.observation-feedback'));
     const capture = state.responseCapture;
     if ($('response-phase')) $('response-phase').textContent = capture?.recording ? busyText('记录中', 'Recording') : capture?.samples.length ? busyText('已停止', 'Stopped') : busyText('未开始', 'Not started');
     const states = { 'response-start': responseMayRecord() && !capture?.recording, 'response-release': capture?.recording && capture.samples.length && capture.release_time_s == null, 'response-stop': capture?.recording, 'response-export': capture?.samples.length && !capture.recording };
@@ -3726,7 +3779,7 @@ function responseJointDraftHtml() {
 }
 function tuningPanelHtml() {
     const csp=referenceBehavior()==='CSP',editor=state.profileEditor,view=responseWorkspaceView();
-    const navigation=`<nav class="response-workspace-tabs" role="tablist" aria-label="${busyText('响应整定视图','Response tuning views')}">${[['experiment','响应实验','Response experiment'],['parameters','响应参数','Response parameters'],['records','实验记录','Experiment records']].map(([key,zh,en])=>`<button type="button" role="tab" id="response-tab-${key}" aria-selected="${view===key}" aria-controls="response-workspace-panel" data-response-view="${key}" class="${view===key?'active':''}">${busyText(zh,en)}${key==='records'?` <small>${state.readiness?.response_records?.length || 0}</small>`:''}</button>`).join('')}</nav>`;
+    const navigation=`<nav class="response-workspace-tabs" data-studio-subpage-nav="response-view" role="tablist" aria-label="${busyText('响应整定视图','Response tuning views')}">${[['experiment','响应实验','Response experiment'],['parameters','响应参数','Response parameters'],['records','实验记录','Experiment records']].map(([key,zh,en])=>`<button type="button" role="tab" id="response-tab-${key}" aria-selected="${view===key}" aria-controls="response-workspace-panel" data-response-view="${key}" class="${view===key?'active':''}">${busyText(zh,en)}${key==='records'?` <small>${state.readiness?.response_records?.length || 0}</small>`:''}</button>`).join('')}</nav>`;
     let body;
     if(view==='records')body=responseHistoryHtml();
     else if(view==='parameters')body=`<section class="workspace-section tuning-parameters"><div class="workspace-section-head"><div><h3>${busyText('响应参数草稿','Response parameter draft')}</h3><p class="hint">${busyText('与参数配置共用；保存与应用分别操作','Shared with the parameters; saving and application are separate')}</p></div>${setupActionHtml({page:'profile_setup',group:'motion'},busyText('参数配置','Parameters'))}</div><div class="tuning-parameters-body">${editor?(csp?profileAdmittanceHtml(editor):profileGainPurposeHtml(editor)+`<section class="calibration-step"><h3>${busyText('动力学前馈','Dynamics feedforward')}</h3>${profileJointParametersHtml(editor,[{path:['core','model','gravity_scale'],label:busyText('重力比例','Gravity scale')}])}</section><div class="workspace-actions">${setupActionHtml({page:'calibration',tool:'gain'},busyText('自动增益标定','Automatic gain calibration'))}<button type="button" class="button" data-response-save-all>${busyText('审阅响应参数改动','Review response parameter changes')}</button></div>`):`<p class="hint">${busyText('请先加载机械臂 Profile','Load a robot Profile first')}</p>`}</div></section>`;
@@ -3740,11 +3793,14 @@ function responseRecordTime(record) {
     const value=record.recorded_at;
     return typeof value==='number'?new Date(value*1000).toLocaleString(state.language==='en'?'en-GB':'zh-CN'):value || record.id || '—';
 }
+function responseSelectedRecord() {
+    return state.readiness?.response_records?.find(record => (record.id || record.path) === state.responseRecordSelection);
+}
 function responseHistoryHtml() {
-    const records=state.readiness?.response_records || [],selected=records.find(record=>(record.id || record.path)===state.responseRecordSelection);
+    const records=state.readiness?.response_records || [],selected=responseSelectedRecord();
     if(selected){
         const summary=selected.summary || {};
-        return `<section class="response-record-detail"><div class="response-record-heading"><button type="button" class="button" data-response-record-back>${busyText('返回实验记录','Back to experiment records')}</button>${readinessStatusHtml(responseRecordStatus(selected),selected.status==='verified'?'ready':selected.status==='failed'?'warning':'muted')}</div><h3>${esc(selected.control_path || '')} · ${esc(responseRecordTime(selected))}</h3><dl class="response-record-facts"><div><dt>${busyText('记录编号','Record')}</dt><dd>${esc(selected.id || '—')}</dd></div><div><dt>${busyText('样本数','Samples')}</dt><dd>${Number(selected.sample_count || 0)}</dd></div><div><dt>${busyText('通过轴','Passed axes')}</dt><dd>${esc((summary.passed_axes || []).join(', ') || '—')}</dd></div><div><dt>${busyText('要求验证的轴','Required axes')}</dt><dd>${esc((summary.required_axes || []).join(', ') || '—')}</dd></div></dl>${summary.binding_error || summary.reason?`<p class="response-record-conclusion">${esc(summary.binding_error || summary.reason)}</p>`:''}${returnVerificationHtml(summary.return_verification)}${Array.isArray(summary.axes)&&summary.axes.length?`<div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>${busyText('实际退让','Actual motion')}</th><th>${busyText('稳定速度','Settled velocity')}</th><th>${busyText('跟踪边界内','Within tracking bound')}</th><th>${busyText('结果','Result')}</th></tr></thead><tbody>${summary.axes.map(axis=>`<tr><th>${esc(axis.joint)}</th>${['actual_motion','stable_velocity','tracking_within_limit','passed'].map(key=>`<td>${axis[key]===true?busyText('通过','Passed'):axis[key]===false?busyText('未通过','Not passed'):'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}<section class="response-record-source"><h4>${busyText('原始记录与配置绑定','Original record and configuration binding')}</h4><code>${esc(selected.path || selected.artifact_path || '')}</code><div class="workspace-actions"><button type="button" class="button" data-response-record-reveal ${selected.path || selected.artifact_path?'':'disabled'}>${busyText('定位记录文件','Show recording file')}</button></div><details class="calibration-locks"><summary>${busyText('记录标识与摘要','Record identifiers and summary')}</summary><pre>${esc(JSON.stringify({id:selected.id,scope:selected.scope,artifact_sha256:selected.artifact_sha256,kind:selected.kind,result:selected.result,summary},null,2))}</pre></details></section></section>`;
+        return `<section class="response-record-detail"><div class="response-record-heading"><button type="button" class="button" data-response-record-back>${busyText('返回实验记录','Back to experiment records')}</button>${readinessStatusHtml(responseRecordStatus(selected),selected.status==='verified'?'ready':selected.status==='failed'?'warning':'muted')}</div><h3>${esc(selected.control_path || '')} · ${esc(responseRecordTime(selected))}</h3><dl class="response-record-facts"><div><dt>${busyText('记录编号','Record')}</dt><dd>${esc(selected.id || '—')}</dd></div><div><dt>${busyText('样本数','Samples')}</dt><dd>${Number(selected.sample_count || 0)}</dd></div><div><dt>${busyText('通过轴','Passed axes')}</dt><dd>${esc((summary.passed_axes || []).join(', ') || '—')}</dd></div><div><dt>${busyText('要求验证的轴','Required axes')}</dt><dd>${esc((summary.required_axes || []).join(', ') || '—')}</dd></div></dl>${summary.binding_error || summary.reason?`<p class="response-record-conclusion">${esc(summary.binding_error || summary.reason)}</p>`:''}${returnVerificationHtml(summary.return_verification)}${Array.isArray(summary.axes)&&summary.axes.length?`<div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>${busyText('实际退让','Actual motion')}</th><th>${busyText('稳定速度','Settled velocity')}</th><th>${busyText('跟踪边界内','Within tracking bound')}</th><th>${busyText('结果','Result')}</th></tr></thead><tbody>${summary.axes.map(axis=>`<tr><th>${esc(axis.joint)}</th>${['actual_motion','stable_velocity','tracking_within_limit','passed'].map(key=>`<td>${axis[key]===true?busyText('通过','Passed'):axis[key]===false?busyText('未通过','Not passed'):'—'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}<section class="response-record-source"><h4>${busyText('原始记录与配置绑定','Original record and configuration binding')}</h4>${studioFilePathHtml(selected.path || selected.artifact_path)}<details class="calibration-locks"><summary>${busyText('记录标识与摘要','Record identifiers and summary')}</summary><pre>${esc(JSON.stringify({id:selected.id,scope:selected.scope,artifact_sha256:selected.artifact_sha256,kind:selected.kind,result:selected.result,summary},null,2))}</pre></details></section></section>`;
     }
     return `<section class="workspace-section response-history"><div class="workspace-section-head"><div><h3>${busyText('已保存响应记录','Saved response recordings')}</h3><p class="hint">${busyText('查看独立记录的采样、回位结果及配置绑定','Inspect samples, return results and configuration binding for each recording')}</p></div><span>${records.length} ${busyText('条','records')}</span></div><div class="response-record-list">${records.length?records.slice().reverse().map(record=>`<button type="button" class="response-record-item" data-response-record="${esc(record.id || record.path || '')}"><span><strong>${esc(record.control_path || '')} · ${esc(responseRecordTime(record))}</strong><small>${Number(record.sample_count || 0)} ${busyText('帧','samples')} · ${esc(record.id || '')}</small></span><span>${esc(responseRecordStatus(record))} ${icon('arrow')}</span></button>`).join(''):`<div class="empty-state">${busyText('尚无已保存的响应记录；分析并导出实验后，记录会显示在这里','No saved response recordings yet; analyze and export an experiment to add one here')}</div>`}</div></section>`;
 }
@@ -3755,7 +3811,6 @@ function bindResponseWorkspace() {
     const joint=$('response-joint');if(joint&&!joint.dataset.responseViewBound){joint.dataset.responseViewBound='true';joint.addEventListener('change',()=>{if(document.querySelector('.response-workflow'))render();});}
     document.querySelectorAll('[data-response-record]').forEach(button=>button.onclick=()=>{state.responseRecordSelection=button.dataset.responseRecord;render();});
     document.querySelectorAll('[data-response-record-back]').forEach(button=>button.onclick=()=>{state.responseRecordSelection=null;render();});
-    document.querySelectorAll('[data-response-record-reveal]').forEach(button=>button.onclick=()=>{const record=(state.readiness?.response_records || []).find(item=>(item.id || item.path)===state.responseRecordSelection);if(record)operation(()=>api.revealFile(record.path || record.artifact_path));});
     document.querySelectorAll('[data-response-save-joint]').forEach(button=>button.onclick=()=>{const paths=responseJointDraftFields().map(item=>item.path.join('.'));operation(async()=>{await studioReviewScope(paths);});});
     document.querySelectorAll('[data-response-save-all]').forEach(button=>button.onclick=()=>operation(async()=>{await studioReviewScope(['core.control.controller','core.model.gravity_scale']);}));
 }
@@ -3779,8 +3834,36 @@ function admittanceValidationPanelHtml() {
     return `<section class="workspace-section admittance-validation"><h3>${busyText('有限刚度响应验证','Finite-stiffness response verification')}</h3><p class="hint" id="admittance-validation-reason">${reason}</p><div class="workspace-actions"><button id="admittance-validation-start" class="button primary" ${canStart?'':'disabled'} aria-describedby="admittance-validation-reason">${busyText('开始受限试验','Begin bounded test')}</button><button id="admittance-validation-stop" class="button" ${active?'':'disabled'}>${busyText('结束试验并刚性保持','End test and hold rigidly')}</button></div></section>`;
 }
 function observationCalibrationPanelHtml() {
-    const editor=state.profileEditor;
-    return `<div class="observation-workspace"><section class="workspace-section"><h3>${busyText('外力估计校准与验证','External effort calibration and validation')}</h3><p class="hint">${busyText('在刚性保持下检查无接触残差；完成静态拟合、独立姿态验证和双向摩擦检查后，再进入导纳响应整定','Inspect contact-free residuals while holding rigidly; fit static residuals, validate on independent poses and check bidirectional friction before tuning admittance')}</p><div id="capability-observation">${capabilityObservationHtml()}</div></section>${singleCalibrationToolsHtml()}${measurementFeedbackHtml(state.observationAcceptance,'observation')}${editor?`<details class="workspace-section tuning-parameters"><summary>${busyText('外力观测参数草稿','Effort observer parameter draft')}</summary><div class="tuning-parameters-body">${profileObservationHtml(editor)}</div></details>`:''}${responseHistoryHtml()}</div>`;
+    const editor = state.profileEditor;
+    const history = responseHistoryHtml();
+    const showingRecord = responseSelectedRecord();
+    return `<div class="observation-workspace">
+        <div class="observation-experiment">
+            <p class="hint observation-experiment-intro">${busyText('在刚性保持下检查无接触残差，完成静态拟合、独立姿态验证和双向摩擦检查后，再进入导纳响应整定','Inspect contact-free residuals while holding rigidly, then fit static residuals, validate on independent poses and check bidirectional friction before tuning admittance')}</p>
+            ${singleCalibrationToolsHtml()}
+            ${measurementFeedbackHtml(state.observationAcceptance,'observation')}
+            ${editor ? `<details class="workspace-section tuning-parameters observation-parameter-draft"><summary>${busyText('外力观测参数草稿','Effort observer parameter draft')}</summary><div class="tuning-parameters-body">${profileObservationHtml(editor)}</div></details>` : ''}
+        </div>
+        <aside class="observation-support">
+            <section class="observation-feedback"><h3>${busyText('观测器反馈','Observer feedback')}</h3><div id="capability-observation">${capabilityObservationHtml(false)}</div></section>
+            ${showingRecord ? '' : history}
+            ${workspaceContextNoteHtml('calibration')}
+        </aside>
+        ${showingRecord ? history : ''}
+    </div>`;
+}
+function responseCalibrationPanelHtml() {
+    const history = responseHistoryHtml();
+    const showingRecord = responseSelectedRecord();
+    return `<div class="response-calibration-workspace">
+        ${responsePanelHtml()}
+        <aside class="response-calibration-support">
+            ${admittanceValidationPanelHtml()}
+            ${showingRecord ? '' : history}
+            ${workspaceContextNoteHtml('calibration')}
+        </aside>
+        ${showingRecord ? history : ''}
+    </div>`;
 }
 function measurementFeedbackHtml(result,kind) {
     if(!result)return '';
@@ -3789,7 +3872,7 @@ function measurementFeedbackHtml(result,kind) {
     const needsConfirmation=kind==='observation'&&summary.validated===true&&!passed;
     const label=needsConfirmation?busyText('独立实测通过，待完成检查确认','Independent measurements passed; operator confirmation remains'):passed?busyText('实测验收通过','Measured acceptance passed'):busyText('实测验收未通过','Measured acceptance not passed');
     const reason=needsConfirmation?busyText('返回接入任务确认加载方向与无接触条件，无需重复采样','Return to the commissioning task to confirm load direction and contact-free conditions; no new sampling is needed'):summary.binding_error || summary.reason || (!passed?busyText('请检查逐轴结果与验证覆盖，补齐后重新采集','Review per-axis results and coverage, then record again'):'');
-    return `<section class="measurement-feedback" role="status">${readinessStatusHtml(label,passed?'ready':'warning')}${reason?`<p class="hint">${esc(reason)}</p>`:''}${result.requires_reconnect?`<p class="hint">${busyText('记录已保存，重新连接后应用当前验收许可','Recording saved; reconnect to apply current validation permissions')}</p>`:''}${measurement?.artifact_path?`<code class="commission-artifact">${esc(measurement.artifact_path)}</code>`:''}</section>`;
+    return `<section class="measurement-feedback" role="status">${readinessStatusHtml(label,passed?'ready':'warning')}${reason?`<p class="hint">${esc(reason)}</p>`:''}${result.requires_reconnect?`<p class="hint">${busyText('记录已保存，重新连接后应用当前验收许可','Recording saved; reconnect to apply current validation permissions')}</p>`:''}${studioFilePathHtml(measurement?.artifact_path)}</section>`;
 }
 // A persisted offline fit is a separate, explicitly selected gravity source
 // No live control command is sent when reading or displaying it
@@ -4644,7 +4727,7 @@ function modelCalibrationPanelHtml() {
     const recordInventory = state.modelCalibrationRecords.length ? `<div class="callout"><b>${state.language === 'en' ? 'Saved task inventory' : '已保存任务记录'}</b>${state.modelCalibrationRecords.map((r, i) => {
         const fields = r.files || {};
         const items = ['frames.csv', 'trajectory.csv', 'trajectory.checkpoint.csv', 'result.json'];
-        return `<div class="task-directory"><button id="model-calibration-record-${i}" class="button" title="${esc(r.directory || '')}">${esc(r.task_id || '任务')}</button> ${items.map(name => `<span class="result-badge ${fields[name] ? 'pass' : 'neutral'}">${esc(name)} ${fields[name] ? '✓' : '—'}</span>`).join(' ')}<div>${esc(r.note || '')}</div></div>`;
+        return `<div class="task-directory"><button id="model-calibration-record-${i}" class="button">${esc(r.task_id || studioFileName(r.directory||'') || busyText('任务','Task'))}</button> ${items.map(name => `<span class="result-badge ${fields[name] ? 'pass' : 'neutral'}">${esc(name)} ${fields[name] ? '✓' : '—'}</span>`).join(' ')}<div>${esc(r.note || '')}</div></div>`;
     }).join('')}</div>` : '';
     const offlineRecord = state.modelCalibrationOffline;
     const offlineHint = offlineRecord ? `<div class="callout"><b>${esc(state.language === 'en' ? ({ teaching_only: 'Recorded demonstration', interrupted: 'Interrupted task', completed: 'Completed calibration' }[offlineRecord.record_kind] || 'Task record') : ({ teaching_only: '仅有示教轨迹', interrupted: '标定中断', completed: '标定已完成' }[offlineRecord.record_kind] || '任务记录'))}</b><div>${esc(offlineRecord.note || '')}</div><div>${state.language === 'en' ? 'Saved trajectory' : '保存的轨迹'}：${Number(offlineRecord.trajectory?.samples || 0)} ${state.language === 'en' ? 'samples' : '帧'}　${Number(offlineRecord.trajectory?.duration_s || 0).toFixed(1)} s</div><div>${esc(Object.entries(offlineRecord.files || {}).map(([name, exists]) => `${name}: ${exists ? '✓' : '—'}`).join('　'))}</div><div>${offlineRecord.trajectory?.source === 'trajectory.checkpoint.csv' ? (state.language === 'en' ? 'Partial teaching checkpoint　must verify before replay' : '中断示教检查点　回放前必须重新校验') : ''}</div><div>${state.language === 'en' ? 'Importing the saved path creates a new task. Confirm replay separately; acquisition restarts from the beginning' : '导入保存路径后创建新任务，自动采集从头执行，并需再次确认回放'}</div></div>` : '';
@@ -4653,7 +4736,7 @@ function modelCalibrationPanelHtml() {
             ? (state.language === 'en' ? 'Offline static mass and first moments　trusted links fixed throughout fitting　not applied automatically' : '离线静态质量与一阶矩求解　可信连杆在整个求解过程中固定　不自动应用')
             : (state.language === 'en' ? 'Historical offline candidate　inspect the recorded solver and scope before reuse' : '历史离线候选　重用前核对记录的求解方法与辨识范围'))
         : (state.language === 'en' ? 'Online quick preview; fixed mass; final analysis uses the saved bidirectional observations' : '在线快速预览　固定质量；最终模型以保存后的双向数据分析为准');
-    const resultBlock = result?.first_moments?.length && ['complete', 'failed'].includes(phase) ? `<div class="callout"><b>${state.language === 'en' ? 'Candidate meaning' : '当前候选含义'}</b><div>${resultBasis}</div>${result.prior_preferred ? `<div class="idim-recommendation">${state.language==='en'?'Source model retained; no new mass or COM update':'保留原模型：没有新的质量或质心更新；偏置变化不等于重力补偿改善'}</div>` : ''}<div>${state.language === 'en' ? 'Validation covers the saved holdout poses; test the candidate on hardware before adopting it' : '验证结果覆盖本次留出姿态，采用候选前还需进行实机对比'}</div></div><div class="candidate-compare-head"><h4>${t('candidateComparison')}</h4><span>${t('candidateScope')}</span></div>${(!result.static_pass || result.review_warnings?.length) ? `<div class="callout"><b>${state.language === 'en' ? 'Needs human review' : '需要人工审核'}</b>　${esc(result.failure_reason || 'holdout result not approved')}　${state.language === 'en' ? 'Candidate may be exported for manual review if values are finite and physically valid, but automatic application requires passing validation' : '未通过自动验收的候选仍可导出供人工审核，但不会被允许临时应用到真机'}</div>` : ''}${result.identification_mode === 'local' ? `<div class="callout">${state.language === 'en' ? 'Local fit' : '局部辨识'}　${state.language === 'en' ? 'Locked' : '锁定'} ${esc((result.locked_links || []).join(', ') || '—')}　${state.language === 'en' ? 'Fitted' : '允许校正'} ${esc((result.fitted_links || []).join(', ') || '—')}</div>` : ''}${status.friction_status === 'requires_refit_or_review' ? `<div class="callout">${state.language === 'en' ? 'Friction result belongs to a different gravity candidate; do not reuse it' : '摩擦参数属于原来的重力候选，当前离线重算结果尚未重新匹配摩擦模型，不可直接复用'}</div>` : ''}${gravityValidationSummary(result)}${modelCalibrationMetricTable(status)}${modelCalibrationCandidateTable(status)}<div class="workspace-actions">${result.static_pass ? `<button id="model-calibration-preview-save" class="button">${t('previewSave')}</button>${state.modelCalibrationSavePreview ? `<button id="model-calibration-save" class="button primary">${t('saveCandidate')}</button>` : ''}` : ''}<span class="gravity-export-hint">${state.modelCalibrationCandidateSource === 'offline' ? (state.language === 'en' ? 'Offline candidate mass and COM, computed from saved data; source inertia-at-COM remains unchanged; review holdout separately' : '离线重算的质量与质心候选，质量和质心可同时变化；惯性张量保留原值，须独立评估留出表现') : (state.language === 'en' ? 'Original masses and inertia tensors are retained; only fitted COM values are updated' : '保留原始质量和惯性张量，仅更新辨识质心')}</span>${state.modelCalibrationSaved ? `<button id="model-calibration-restore-config" class="button">${t('restoreSavedConfig')}</button>` : ''}</div>${gravityValidationNoticeHtml(state.modelCalibrationSaved)}${state.modelCalibrationSavePreview ? `${gravityValidationNoticeHtml(state.modelCalibrationSavePreview,true)}<div class="diff-box"><b>${esc(state.modelCalibrationSavePreview.path)}</b>${(state.modelCalibrationSavePreview.changes || []).map(x => `<div><del>${esc(x.before)}</del><ins>${esc(x.after)}</ins></div>`).join('') || `<p>${t('noChanges')}</p>`}</div>` : ''}${state.modelCalibrationFrictionExport ? `<div class="callout"><b>${state.language === 'en' ? 'Friction candidate　review only' : '摩擦候选　仅供审核'}</b><div class="path-chip">${esc(state.modelCalibrationFrictionExport.path || '')}</div><div>${state.modelCalibrationFrictionExport.matches_current_candidate ? (state.language === 'en' ? 'Gravity source matches' : '重力来源一致') : (state.language === 'en' ? 'Gravity model has changed; friction fit needs revalidation' : '重力候选已变化，原摩擦结果需要重新验证')}</div></div>` : ''}${state.modelCalibrationExport ? `<div class="callout"><b>${t('exportCandidate')}</b><div class="path-chip">${esc(state.modelCalibrationExport.path || state.modelCalibrationExport.candidate_urdf || '')}</div>${state.modelCalibrationExport.verification_warning ? `<div class="callout">${esc(state.modelCalibrationExport.verification_warning)}</div>` : ''}${state.modelCalibrationExport.verification ? `<div>gravity RMS ${Number(state.modelCalibrationExport.verification.gravity_rms_nm || 0).toExponential(3)} ${aggregateEffortUnit()}　FK Δp ${Number(state.modelCalibrationExport.verification.fk_max_position_error_m || 0).toExponential(3)} m</div>` : ''}</div>` : ''}` : '';
+    const resultBlock = result?.first_moments?.length && ['complete', 'failed'].includes(phase) ? `<div class="callout"><b>${state.language === 'en' ? 'Candidate meaning' : '当前候选含义'}</b><div>${resultBasis}</div>${result.prior_preferred ? `<div class="idim-recommendation">${state.language==='en'?'Source model retained; no new mass or COM update':'保留原模型：没有新的质量或质心更新；偏置变化不等于重力补偿改善'}</div>` : ''}<div>${state.language === 'en' ? 'Validation covers the saved holdout poses; test the candidate on hardware before adopting it' : '验证结果覆盖本次留出姿态，采用候选前还需进行实机对比'}</div></div><div class="candidate-compare-head"><h4>${t('candidateComparison')}</h4><span>${t('candidateScope')}</span></div>${(!result.static_pass || result.review_warnings?.length) ? `<div class="callout"><b>${state.language === 'en' ? 'Needs human review' : '需要人工审核'}</b>　${esc(result.failure_reason || 'holdout result not approved')}　${state.language === 'en' ? 'Candidate may be exported for manual review if values are finite and physically valid, but automatic application requires passing validation' : '未通过自动验收的候选仍可导出供人工审核，但不会被允许临时应用到真机'}</div>` : ''}${result.identification_mode === 'local' ? `<div class="callout">${state.language === 'en' ? 'Local fit' : '局部辨识'}　${state.language === 'en' ? 'Locked' : '锁定'} ${esc((result.locked_links || []).join(', ') || '—')}　${state.language === 'en' ? 'Fitted' : '允许校正'} ${esc((result.fitted_links || []).join(', ') || '—')}</div>` : ''}${status.friction_status === 'requires_refit_or_review' ? `<div class="callout">${state.language === 'en' ? 'Friction result belongs to a different gravity candidate; do not reuse it' : '摩擦参数属于原来的重力候选，当前离线重算结果尚未重新匹配摩擦模型，不可直接复用'}</div>` : ''}${gravityValidationSummary(result)}${modelCalibrationMetricTable(status)}${modelCalibrationCandidateTable(status)}<div class="workspace-actions">${result.static_pass ? `<button id="model-calibration-preview-save" class="button">${t('previewSave')}</button>${state.modelCalibrationSavePreview ? `<button id="model-calibration-save" class="button primary">${t('saveCandidate')}</button>` : ''}` : ''}<span class="gravity-export-hint">${state.modelCalibrationCandidateSource === 'offline' ? (state.language === 'en' ? 'Offline candidate mass and COM, computed from saved data; source inertia-at-COM remains unchanged; review holdout separately' : '离线重算的质量与质心候选，质量和质心可同时变化；惯性张量保留原值，须独立评估留出表现') : (state.language === 'en' ? 'Original masses and inertia tensors are retained; only fitted COM values are updated' : '保留原始质量和惯性张量，仅更新辨识质心')}</span>${state.modelCalibrationSaved ? `<button id="model-calibration-restore-config" class="button">${t('restoreSavedConfig')}</button>` : ''}</div>${gravityValidationNoticeHtml(state.modelCalibrationSaved)}${state.modelCalibrationSavePreview ? `${gravityValidationNoticeHtml(state.modelCalibrationSavePreview,true)}<div class="diff-box">${studioFilePathHtml(state.modelCalibrationSavePreview.path)}${(state.modelCalibrationSavePreview.changes || []).map(x => `<div><del>${esc(x.before)}</del><ins>${esc(x.after)}</ins></div>`).join('') || `<p>${t('noChanges')}</p>`}</div>` : ''}${state.modelCalibrationFrictionExport ? `<div class="callout"><b>${state.language === 'en' ? 'Friction candidate　review only' : '摩擦候选　仅供审核'}</b>${studioFilePathHtml(state.modelCalibrationFrictionExport.path)}<div>${state.modelCalibrationFrictionExport.matches_current_candidate ? (state.language === 'en' ? 'Gravity source matches' : '重力来源一致') : (state.language === 'en' ? 'Gravity model has changed; friction fit needs revalidation' : '重力候选已变化，原摩擦结果需要重新验证')}</div></div>` : ''}${state.modelCalibrationExport ? `<div class="callout"><b>${t('exportCandidate')}</b>${studioFilePathHtml(state.modelCalibrationExport.path || state.modelCalibrationExport.candidate_urdf)}${state.modelCalibrationExport.verification_warning ? `<div class="callout">${esc(state.modelCalibrationExport.verification_warning)}</div>` : ''}${state.modelCalibrationExport.verification ? `<div>gravity RMS ${Number(state.modelCalibrationExport.verification.gravity_rms_nm || 0).toExponential(3)} ${aggregateEffortUnit()}　FK Δp ${Number(state.modelCalibrationExport.verification.fk_max_position_error_m || 0).toExponential(3)} m</div>` : ''}</div>` : ''}` : '';
     const setup = `${calibrationTaskGuidance('gravity')}<label>${state.language === 'en' ? 'Tool, payload and gripper state' : '末端配置、载荷与夹爪状态'}<input id="model-cal-load" type="text" value="${esc(options.load_description || '')}" placeholder="${state.language === 'en' ? 'Record the actual mounting and gripper state before acquisition' : '采集前填写，例如：剪夹+相机，夹爪闭合，无额外载荷'}" ${optionsDisabled ? 'disabled' : ''}></label><div class="model-calibration-identification"><b>${state.language === 'en' ? 'Gravity identification' : '重力模型辨识范围'}</b><div class="mode-buttons"><button id="model-cal-mode-global" type="button" class="button ${options.mode !== 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Global' : '全局辨识'}</button><button id="model-cal-mode-local" type="button" class="button ${options.mode === 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Local' : '局部辨识'}</button>${options.mode === 'local' ? `<button id="model-cal-lock-select" type="button" class="button" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Trusted links' : '选择可信 Link'}</button><span>${state.language === 'en' ? 'Locked' : '已锁定'} ${(options.locked_links || []).length}</span>` : ''}</div><p class="hint">${options.mode === 'local' ? (state.language === 'en' ? 'Trusted links stay fixed; online estimates first moments, offline fits mass and first moments from static poses' : '可信 Link 始终固定；在线仅修正一阶质量矩，离线使用静态姿态估计质量与一阶质量矩') : (state.language === 'en' ? 'Global selects all controlled links; online fixes mass, offline fits mass + first moments' : '全局选择全部受控 Link；在线固定质量，离线联合估计质量与一阶质量矩')}${!calibrationSelectableLinks().length ? (state.language === 'en' ? '　No link list yet: load the model or a calibration record' : '　尚未取得 Link 清单，请加载模型或历史任务') : ''}</p></div><div class="model-calibration-options"><label>${t('poseBudget')}<input id="model-cal-pose-budget" type="number" min="5" max="16" step="1" value="${Number(options.pose_budget)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('validationFraction')}<input id="model-cal-validation" type="number" min="0.15" max="0.45" step="0.05" value="${Number(options.validation_fraction)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('regularizationStrength')}<input id="model-cal-regularization" type="number" min="0.00000001" max="10" step="0.001" value="${Number(options.regularization)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('svdRelativeThreshold')}<input id="model-cal-svd" type="number" min="0.00000001" max="0.2" step="0.0001" value="${Number(options.svd_relative_threshold)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('minimumInformationScore')}<input id="model-cal-information" type="number" min="0.00000001" max="1000" step="0.0001" value="${Number(options.minimum_information_score)}" ${optionsDisabled ? 'disabled' : ''}></label></div><div class="model-calibration-options"><label>${state.language === 'en' ? 'Next offline fitting objective' : '下一次离线拟合目标'}<select id="model-calibration-objective" ${taskActive ? 'disabled' : ''}><option value="urdf" ${state.modelCalibrationObjective === 'urdf' ? 'selected' : ''}>${state.language === 'en' ? 'Raw URDF prediction (experimental)' : 'URDF 直接预测（实验对照）'}</option><option value="bias_separated" ${state.modelCalibrationObjective === 'bias_separated' ? 'selected' : ''}>${state.language === 'en' ? 'Separate constant feedback offsets (compatibility default)' : '分离反馈常值偏置（兼容默认）'}</option></select></label></div><p class="hint">${state.language === 'en' ? 'Used for the next recompute. Raw prediction may absorb feedback errors into mass/COM; both objectives use raw URDF holdout evaluation before hardware comparison' : '仅用于下一次重算，加载报告不改变此选择；直接预测是实验对照，可能把反馈误差吸收入质量/质心；两种目标均不保证实机改善，仍按原始 URDF 留出预测验收'}</p>`;
     const actionsHtml = `<div class="workspace-actions">${actions.join('')}<button id="model-calibration-load-record" class="button">${t('loadRecord')}</button><button id="model-calibration-scan-records" class="button">${state.language === 'en' ? 'Scan saved tasks' : '扫描已有任务'}</button>${state.modelCalibrationOffline ? `<button id="model-calibration-refresh-record" class="button">${state.language === 'en' ? 'Refresh record' : '重新检查记录'}</button>` : ''}${directory && (!state.modelCalibrationOffline || state.modelCalibrationOffline.has_result) ? `<button id="model-calibration-recompute" class="button">${t('recomputeRecord')}</button>` : ''}</div>`;
     const progress = `<div class="model-calibration-summary"><div><span>${t('taskIdentifier')}</span><b id="model-calibration-task-id-inline">${esc(status.task_id || '—')}</b></div><div><span>${t('progressLabel')}</span><b id="model-calibration-progress-inline">${Math.round(Number(status.progress || 0) * 100)}%</b></div><div><span>${t('trajectorySamples')}</span><b id="model-calibration-trajectory-inline">${esc(status.trajectory_samples ?? '—')}</b></div><div><span>${t('trainingValidationGroups')}</span><b id="model-calibration-groups-inline">${training} / ${validation}</b></div><div><span>${t('validStaticSamples')}</span><b id="model-calibration-static-inline">${esc(status.valid_static_samples ?? '—')}</b></div><div><span>${t('acceptedDroppedFrames')}</span><b id="model-calibration-recorder-inline">${esc(status.recorder?.accepted ?? '—')} / ${esc(status.recorder?.dropped ?? '—')}</b></div></div>${status.static_pair_quality?.position_warnings ? `<div class="callout">双向静态姿态重复性：${Number(status.static_pair_quality.position_warnings)} 组位置差超过 0.01 rad；观测均已保留，离线按实际姿态与迟滞不确定性分析，不视为精确摩擦抵消</div>` : ''}${status.preview_error ? `<div class="callout">${state.language === 'en' ? 'Static quick preview unavailable; complete observations are retained for offline IDIM' : '静态快速预览未得到候选；完整采集继续保留，后续使用离线 IDIM 验证'}: ${esc(status.preview_error)}</div>` : ''}${status.error ? `<div class="callout error-callout">${esc(localizedError(status.error))}</div>` : ''}${!modelCalibrationModelBinding().comparable ? `<div class="callout error-callout">${esc(modelCalibrationModelBinding().reason)}</div>` : ''}${modelCalibrationModelBinding().historical ? `<div class="callout"><b>${state.language === 'en' ? 'Historical model preview　read only' : '历史模型对照　仅预览'}</b><div>${state.language === 'en' ? 'Only inertial parameters differ, geometry and joints match, this does not validate the updated dynamics or authorize replay or application' : '已核对只有惯量参数改变，几何与关节保持一致，历史 RMS 不代表当前模型的预测精度，此预览不授权回放或参数应用'}</div><div>${state.language === 'en' ? 'Changed links' : '变化的 Link'} ${esc(modelCalibrationModelBinding().alignment.changed_links.join(', '))}</div>${(modelCalibrationModelBinding().alignment.warnings || []).map(w => `<div class="workspace-error">${esc(w)}</div>`).join('')}</div>` : ''}${replayHint}${resumeSafetyHint}${offlineHint}${recordInventory}`;
@@ -4663,19 +4746,25 @@ function modelCalibrationPanelHtml() {
         validation: result?gravityValidationSummary(result):`<p class="hint">${busyText('完成拟合后查看留出姿态与独立验证结果','Fit a candidate to inspect its holdout and independent validation')}</p>`,
         result: (result?modelCalibrationMetricTable(status):'')+gravityCandidatePreviewPanelHtml(),
     },result?'result':'setup');
-    return `<section class="workspace-section model-calibration-card"><div class="workspace-section-head"><div><h3>${t('modelCalibration')}</h3><p class="hint">${t('modelCalibrationDesc')}</p></div><div class="result-badges">${sourceTag}<span id="model-calibration-phase" class="result-badge neutral">${esc(modelCalibrationPhaseText(phase))}</span></div></div>${actionsHtml}${detail}${directory ? `<div class="task-directory"><span>${t('taskDirectory')}</span><code>${esc(directory)}</code></div>` : ''}</section>`;
+    return `<section class="workspace-section model-calibration-card"><div class="gravity-task-overview"><div class="workspace-section-head"><div><h3>${t('modelCalibration')}</h3><p class="hint">${t('modelCalibrationDesc')}</p></div><div class="result-badges">${sourceTag}<span id="model-calibration-phase" class="result-badge neutral">${esc(modelCalibrationPhaseText(phase))}</span></div></div>${actionsHtml}</div>${detail}${studioFilePathHtml(directory,t('taskDirectory'))}</section>`;
 }
 function singleCalibrationToolsHtml() {
     const c = state.telemetry?.calibration || { kind: 'none', phase: 'idle', captured: 0, expected: 0 }; const progress = c.expected ? `${c.captured}/${c.expected}` : '';
     const validating=c.kind==='validation'||c.completed_kind==='validation';
     const capture=`<button id="calibration-capture" class="button">${t('capturePose')}</button>`;
     const detail=studioTaskStagesHtml('observation',state.session?.session_id,{
-        setup:`<p class="hint">${busyText('每姿态保持无接触静止 15 s；标定采集 8 个含双向到位与回程的姿态，验证使用 5 个独立姿态','Hold each pose contact-free for 15 s; fit from 8 bidirectional/return poses and validate on 5 independent poses')}</p><section><h4>${t('staticCalibration')}</h4><p>${t('staticCalibrationDesc')}</p><div class="workspace-actions"><button data-calibration-begin="static" class="button">${t('start')}</button><button id="calibration-finish" class="button">${t('finishFit')}</button></div></section>${validating?'':capture}`,
-        fit:`<section><h4>${t('frictionCalibration')}</h4><div class="workspace-actions"><button id="friction-record-start" class="button">${t('startRecording')}</button><button id="friction-record-stop" class="button">${t('stopRecording')}</button><button id="friction-replay" class="button danger" ${frictionReplayProblem() ? 'disabled' : ''} title="${esc(frictionReplayProblem())}">${t('startReplay')}</button></div></section><p class="hint">${busyText('完成拟合后可在参数配置查看当前外力观测参数','Review the current observer parameters after fitting')}</p>${setupActionHtml({page:'profile_setup',group:'observation'},busyText('观测参数','Observer parameters'))}`,
-        validation:`<section><h4>${t('staticValidation')}</h4><button data-calibration-begin="validation" class="button">${t('startValidation')}</button>${validating?capture:''}</section>`,
-        result:`<div class="workspace-actions"><button id="observation-save-acceptance" class="button primary" disabled>${busyText('保存外力验收','Save effort acceptance')}</button></div><p class="hint" id="observation-acceptance-hint">${busyText('完成独立验证后保存实测验收；人工自查不会开启导纳许可','Save measured acceptance after independent validation; operator records do not enable admittance')}</p><div id="observation-validation-result">${observationValidationResultHtml()}</div>`,
+        setup:`<section class="observation-stage-action"><div><h4>${t('staticCalibration')}</h4><p class="hint">${busyText('每个姿态保持无接触静止 15 s，拟合采集 8 个含双向到位与回程的姿态，验证使用 5 个独立姿态','Hold each pose contact-free for 15 s, fit from 8 bidirectional and return poses, and validate on 5 independent poses')}</p></div><div class="workspace-actions"><button data-calibration-begin="static" class="button primary">${t('start')}</button>${validating?'':capture}<button id="calibration-finish" class="button">${t('finishFit')}</button></div></section>`,
+        fit:`<section class="observation-stage-action"><h4>${t('frictionCalibration')}</h4><div class="workspace-actions"><button id="friction-record-start" class="button">${t('startRecording')}</button><button id="friction-record-stop" class="button">${t('stopRecording')}</button><button id="friction-replay" class="button danger" ${frictionReplayProblem() ? 'disabled' : ''} title="${esc(frictionReplayProblem())}">${t('startReplay')}</button></div></section><div class="observation-stage-action"><p class="hint">${busyText('完成拟合后可在参数配置查看当前外力观测参数','Review the current observer parameters after fitting')}</p>${setupActionHtml({page:'profile_setup',group:'observation'},busyText('观测参数','Observer parameters'))}</div>`,
+        validation:`<section class="observation-stage-action"><h4>${t('staticValidation')}</h4><div class="workspace-actions"><button data-calibration-begin="validation" class="button primary">${t('startValidation')}</button>${validating?capture:''}</div></section>`,
+        result:`<div class="observation-stage-action"><p class="hint" id="observation-acceptance-hint">${busyText('完成独立验证后保存实测验收，人工自查不会开启导纳许可','Save measured acceptance after independent validation, operator records do not enable admittance')}</p><button id="observation-save-acceptance" class="button primary" disabled>${busyText('保存外力验收','Save effort acceptance')}</button></div><div id="observation-validation-result">${observationValidationResultHtml()}</div>`,
     },validating&&c.phase==='complete'?'result':validating?'validation':'setup');
-    return `<div class="single-calibration-tools"><dl class="kv compact"><dt>${t('taskType')}</dt><dd id="cal-task-kind">${esc(calibrationTaskKindText(c.kind))}</dd><dt>${t('taskPhase')}</dt><dd id="cal-task-phase">${esc(calibrationTaskPhaseText(c.phase))}</dd><dt>${t('progressLabel')}</dt><dd id="cal-task-progress">${esc(progress || '—')}</dd><dt>${t('trajectorySamples')}</dt><dd id="cal-task-trajectory">${esc(c.trajectory_samples ?? '—')}</dd><dt>${t('errorLabel')}</dt><dd id="cal-task-error" class="workspace-error">${esc(c.error ? localizedError(c.error) : '—')}</dd></dl><div class="workspace-actions"><button id="calibration-cancel" class="button danger">${t('cancelTask')}</button><button id="export-session" class="button">${t('exportData')}</button></div>${detail}</div>${cspCalibrationPositioning() && ['static','validation'].includes(state.telemetry?.calibration?.kind) ? `<p class="hint">${busyText('CSP 首次外力标定保持刚性；下方目标定位限定为 10%','Initial CSP observation calibration keeps rigid control; target moves below are capped at 10%')}</p>${controlPanelHtml()}` : ''}`;
+    return `<div class="single-calibration-tools"><div class="observation-task-status"><dl>
+        <div><dt>${t('taskType')}</dt><dd id="cal-task-kind">${esc(calibrationTaskKindText(c.kind))}</dd></div>
+        <div><dt>${t('taskPhase')}</dt><dd id="cal-task-phase">${esc(calibrationTaskPhaseText(c.phase))}</dd></div>
+        <div><dt>${t('progressLabel')}</dt><dd id="cal-task-progress">${esc(progress || '—')}</dd></div>
+        <div><dt>${t('trajectorySamples')}</dt><dd id="cal-task-trajectory">${esc(c.trajectory_samples ?? '—')}</dd></div>
+        </dl><div class="workspace-actions"><button id="calibration-cancel" class="button danger">${t('cancelTask')}</button><button id="export-session" class="button">${t('exportData')}</button></div></div>
+        <p id="cal-task-error" class="workspace-error" role="status">${esc(c.error ? localizedError(c.error) : '')}</p>${detail}</div>${cspCalibrationPositioning() && ['static','validation'].includes(state.telemetry?.calibration?.kind) ? `<p class="hint">${busyText('CSP 首次外力标定保持刚性，下方目标定位限定为 10%','Initial CSP observation calibration keeps rigid control with target moves capped at 10%')}</p>${controlPanelHtml()}` : ''}`;
 }
 
 function idimResultHtml(report) {
@@ -4708,7 +4797,7 @@ function idimResultHtml(report) {
       <div class="result-badges">${Object.entries(report.input_checks || {}).map(([name,passed])=>`<span class="result-badge ${passed?'pass':'neutral'}">${esc(inputLabels[name]||name)} ${passed?'✓':en?'Pending':'待补'}</span>`).join('')}</div>
       ${(report.blocking_reasons || []).length?`<div class="callout"><b>${en?'Outstanding checks':'尚待完成的检查'}</b><ul class="idim-reasons">${report.blocking_reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
       ${rows?`<details class="calibration-locks" open><summary>${en?'Full parameter comparison':'完整参数对比'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>Link</th><th>${en?'Mass (kg)':'质量 kg'}</th><th>COM xyz　mm</th><th>|ΔCOM| mm</th><th>||ΔI_COM|| kg·m²</th><th>${en?'Physical':'物理'}</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:''}
-      <details class="calibration-locks"><summary>${en?'Solver and model selection':'求解与模型选择依据'}</summary><p>${esc(report.solver || '')}　${esc(report.physical_completion?.solver_status || report.physical_completion?.status || '')}</p><p>${en?'Regularization':'正则系数'}: ${esc(report.physical_completion?.regularization ?? '—')}　${en?'Training-only CV':'仅训练集交叉验证'}</p><div class="task-directory"><code>${esc(report.report_path || '')}</code></div></details>`;
+      <details class="calibration-locks"><summary>${en?'Solver and model selection':'求解与模型选择依据'}</summary><p>${esc(report.solver || '')}　${esc(report.physical_completion?.solver_status || report.physical_completion?.status || '')}</p><p>${en?'Regularization':'正则系数'}: ${esc(report.physical_completion?.regularization ?? '—')}　${en?'Training-only CV':'仅训练集交叉验证'}</p>${studioFilePathHtml(report.report_path)}</details>`;
 }
 function idimPanelHtml() {
     const en = state.language === 'en';
@@ -4724,12 +4813,12 @@ function idimPanelHtml() {
         : !directory ? (en ? 'Choose a saved acquisition task first' : '请先选择已保存的采集任务')
             : (en ? 'Uses saved data; computation does not move the robot or apply parameters' : '使用已保存的数据计算，不驱动机械臂或自动应用参数');
     const detail=studioTaskStagesHtml('dynamics',directory,{
-        data:`<section class="calibration-step"><h4>${en?'01　Acquisition data':'01　采集数据'}</h4><div class="workspace-actions"><button class="button" id="idim-load">${en?'Choose task':'选择采集任务'}</button><button class="button" id="idim-audit" ${directory?'':'disabled'}>${en?'Audit observations':'检查数据'}</button></div>${directory ? `<div class="task-directory"><code>${esc(directory)}</code></div>` : `<div class="calibration-empty-guidance" role="status">${en?'No task selected. Load a saved acquisition task to inspect its data' : '尚未选择任务，请加载已保存的采集任务并检查数据'}</div>`}<div id="idim-audit-result">${idimAuditHtml()}</div></section>`+studioRouteButton('calibration:teaching'),
-        fit:`<section class="calibration-step"><h4>${en?'02　Identification settings':'02　辨识设置'}</h4><div class="model-calibration-options"><label>${en?'Scope':'辨识范围'}<select id="idim-scope"><option value="global" ${state.idimScope==='global'?'selected':''}>${en?'Global':'全局辨识'}</option><option value="local" ${state.idimScope==='local'?'selected':''}>${en?'Local':'局部辨识'}</option></select></label></div><p class="hint">${en?'Without an independent task, validation holds out complete time blocks and pose groups from the same session and remains review only' : '未指定独立任务时，按同会话完整时间块与姿态组留出验证，结果仅供审核'}</p>
+        data:`<section class="calibration-step"><h4>${en?'Acquisition data':'采集数据'}</h4><div class="workspace-actions"><button class="button" id="idim-load">${en?'Choose task':'选择采集任务'}</button><button class="button" id="idim-audit" ${directory?'':'disabled'}>${en?'Audit observations':'检查数据'}</button></div>${directory ? studioFilePathHtml(directory) : `<div class="calibration-empty-guidance" role="status">${en?'No task selected. Load a saved acquisition task to inspect its data' : '尚未选择任务，请加载已保存的采集任务并检查数据'}</div>`}<div id="idim-audit-result">${idimAuditHtml()}</div></section>`+studioRouteButton('calibration:teaching'),
+        fit:`<section class="calibration-step"><h4>${en?'Identification settings':'辨识设置'}</h4><div class="model-calibration-options"><label>${en?'Scope':'辨识范围'}<select id="idim-scope"><option value="global" ${state.idimScope==='global'?'selected':''}>${en?'Global':'全局辨识'}</option><option value="local" ${state.idimScope==='local'?'selected':''}>${en?'Local':'局部辨识'}</option></select></label></div><p class="hint">${en?'Without an independent task, validation holds out complete time blocks and pose groups from the same session and remains review only' : '未指定独立任务时，按同会话完整时间块与姿态组留出验证，结果仅供审核'}</p>
       <fieldset class="idim-locks"><legend>${en?'Trusted links　checked = fixed':'可信连杆　勾选代表锁定'}</legend>${links.map(l=>`<label class="calibration-advanced-link"><input type="checkbox" data-idim-locked="${esc(l.name)}" ${locked.has(l.name)?'checked':''} ${state.idimScope==='local'?'':'disabled'}><span>${esc(l.name)}</span></label>`).join('') || `<span class="hint">${en?'Load a model or task to select links':'加载模型或任务后可选择连杆'}</span>`}<small id="idim-lock-hint">${en?'Global fits all links; local preserves selected links throughout fitting':'全局同时拟合全部连杆；局部在整个求解过程中保持所选连杆不变'}</small></fieldset>
       <details class="calibration-locks idim-advanced"><summary>${en?'Advanced settings and experimental conditions':'高级设置与实验条件'}</summary><div class="model-calibration-options"><label>${en?'Estimator':'估计器'}<select id="idim-estimator">${['OLS','WLS','IRLS'].map(x=>`<option ${state.idimEstimator===x?'selected':''}>${x}</option>`).join('')}</select></label><label>${en?'Position bandwidth (Hz)':'位置滤波带宽 Hz'}<select id="idim-cutoff">${[2,5,10].map(x=>`<option ${Number(state.idimCutoff)===x?'selected':''}>${x}</option>`).join('')}</select></label></div><label>${en?'Known mounting / payload (operator declaration)':'补充已知装机与载荷（操作者声明，不改原记录）'}<input id="idim-load-description" value="${esc(state.idimLoadDescription || '')}" placeholder="${en?'Only declare known conditions held constant throughout':'已知且全程不变时填写；不能凭猜测补录'}"></label><label>${en?'Known fixed unmeasured joint positions (SI, by model joint type)':'未采样关节的已知固定位置（SI，按模型关节类型）'}<input id="idim-fixed-joints" value="${esc(state.idimFixedJointText || '')}" placeholder="${en?'joint7=0, joint7-1=0; use actual positions':'joint7=0, joint7-1=0；按实际状态填写'}"></label><p class="hint">${en?'Fitting enforces physical consistency without empirical mass/COM limits. Undeclared positions remain reported assumptions':'拟合直接施加物理一致性约束，不设置质量、质心经验硬边界；未声明的位置以假设记录在报告中'}</p></details></section>`,
         validation:`<div class="model-calibration-options"><label>${en?'Independent validation task':'独立验证任务'}<input id="idim-validation" value="${esc(state.idimValidationDirectory || '')}" placeholder="${en?'Optional task folder':'可选，填写独立任务目录'}"></label></div><div class="workspace-actions"><button class="button primary" id="idim-run" ${directory&&!workbenchConnected()?'':'disabled'} title="${esc(runHint)}">${en?'Identify and compare':'计算并对比'}</button><span id="idim-draft-state" class="hint"></span></div><p class="hint">${runHint}</p>`,
-        result:`<section class="calibration-step"><h4>${en?'03　Results and recommendation':'03　结果与推荐结论'}</h4><label class="idim-preview-toggle"><input type="checkbox" id="idim-preview" ${state.idimPreview!==false?'checked':''}>${en?'Show candidate COM comparison　preview only':'显示候选质心对照　仅预览，不影响控制'}</label><div id="idim-results">${idimResultHtml(report)}</div></section><section class="calibration-step"><h4>${en?'04　Export results':'04　导出成果'}</h4><div id="idim-export-actions">${idimExportHtml(report)}</div><p class="hint">${en?'After computation, the diagnostic report can be exported for any result. Review URDF requires physical validity; checked model export additionally requires all checks. Export does not apply parameters':'计算后均可导出诊断报告；待审核 URDF 要求物理有效，通过离线检查的模型还需完成全部检查；导出不自动应用参数'}</p></section>`,
+        result:`<section class="calibration-step"><h4>${en?'Results and recommendation':'结果与推荐结论'}</h4><label class="idim-preview-toggle"><input type="checkbox" id="idim-preview" ${state.idimPreview!==false?'checked':''}>${en?'Show candidate COM comparison　preview only':'显示候选质心对照　仅预览，不影响控制'}</label><div id="idim-results">${idimResultHtml(report)}</div></section><section class="calibration-step"><h4>${en?'Export results':'导出成果'}</h4><div id="idim-export-actions">${idimExportHtml(report)}</div><p class="hint">${en?'After computation, the diagnostic report can be exported for any result. Review URDF requires physical validity; checked model export additionally requires all checks. Export does not apply parameters':'计算后均可导出诊断报告；待审核 URDF 要求物理有效，通过离线检查的模型还需完成全部检查；导出不自动应用参数'}</p></section>`,
     },report?'result':'data');
     return `<section class="workspace-section calibration-advanced-card" id="idim-workflow"><div class="workspace-section-head"><div><h3>${en?'Advanced dynamics identification':'高级动力学辨识'}</h3><p class="hint">${en?'Compare mass, COM and inertia candidates using saved observations' : '复用采集任务，离线对比质量、质心与惯量候选'}</p></div><span id="idim-result-status" class="result-badge ${report?.exportable && !retained?'pass':report&&!retained?'warn':'neutral'}">${resultLabel}</span></div>${detail}</section>`;
 }
@@ -4741,7 +4830,7 @@ function idimAuditHtml() {
 }
 function idimExportHtml(report) {
     const en = state.language === 'en';
-    return `<div class="workspace-actions"><button id="idim-report-export" class="button" ${report?'':'disabled'}>${en?'Export diagnostic report':'导出诊断报告'}</button><button id="idim-review-export" class="button" ${report?.review_exportable?'':'disabled'}>${en?'Export review URDF':'导出待审核 URDF'}</button><button id="idim-export" class="button primary" ${report?.exportable?'':'disabled'}>${en?'Export checked model':'导出通过离线检查的模型'}</button></div><div id="idim-export-result" class="hint"></div>`;
+    return `<div class="workspace-actions"><button id="idim-report-export" class="button" ${report?'':'disabled'}>${en?'Export diagnostic report':'导出诊断报告'}</button><button id="idim-review-export" class="button" ${report?.review_exportable?'':'disabled'}>${en?'Export review URDF':'导出待审核 URDF'}</button><button id="idim-export" class="button primary" ${report?.exportable?'':'disabled'}>${en?'Export checked model':'导出通过离线检查的模型'}</button></div><div id="idim-export-result" role="status"></div>`;
 }
 function idimDraftChanged() {
     const node = $('idim-draft-state'); if (node) node.textContent = state.language==='en'?'Settings changed; recompute to update results':'设置已修改；下面仍为上次计算结果，请重新计算';
@@ -4763,7 +4852,7 @@ function bindIdimExports() {
         if ($(id)) $(id).onclick = () => artifactExport($(id),async()=>{
             const destination = await api.selectResources(); if (!destination) return;
             const result = await api.request('model_calibration_idim_export',{report_path:state.idimReport.report_path,destination:destination+'/idim-'+state.idimReport.run_id+'-'+id,...flags});
-            if ($('idim-export-result')) $('idim-export-result').textContent = result.candidate_urdf || result.report || result.directory;
+            if ($('idim-export-result')) $('idim-export-result').innerHTML=studioFilePathHtml(result.candidate_urdf || result.report || result.directory);
         });
     }
 }
@@ -4797,7 +4886,7 @@ function advancedIdentificationPanelHtml() {
       <p class="hint">${en ? (state.advancedLocked.length ? 'Locked links will keep their original inertial data' : 'No locked links: all sampled links are eligible for fitting') : (state.advancedLocked.length ? '已锁定 Link 保留原始惯性参数' : '未锁定 Link，当前将尝试全局辨识')}</p><div class="callout">${limits}</div>
       <div class="calibration-advanced-next">${result ? (en ? 'Candidate generated: review validation results, then export or reconnect to apply' : '候选已生成，请先审核验证指标并导出成果，如需临时应用再连接工作台') : missing ? (en ? 'Next: load a completed task' : '下一步：加载已完成任务') : !assessment ? (en ? 'Next: assess data' : '下一步：分析已有数据') : workbenchConnected() ? (en ? 'Next: disable and disconnect to run offline' : '下一步：失能并断开会话，再离线辨识') : disable ? (dynamic && !assessment.dynamic_precheck ? (en ? 'Dynamic data precheck did not pass. Select a static target or collect more data' : '动态数据预检查未通过，请改选静态目标或重新采集双向激励数据') : !dynamic && !assessment.gravity_ready ? (en ? 'Static data is insufficient' : '静态数据不足，需重新采集') : en ? 'Check trusted links and available targets' : '请检查可信 Link 选择和可辨识范围') : (en ? 'Ready: review target and start offline identification' : '数据具备初步条件，可确认目标并开始离线辨识')}</div><div class="workspace-actions"><button class="button primary" id="advanced-run" ${disable ? 'disabled' : ''}>${en ? 'Fit offline candidate for review' : '离线辨识并生成审核候选'}</button>${workbenchConnected() ? `<span class="hint">${en ? 'Disable and disconnect the session first' : '请先失能并断开会话，再执行离线计算'}</span>` : missing ? `<span class="hint">${en ? 'Requires a saved completed task' : '需要加载具有合法来源信息的历史任务记录'}</span>` : ''}</div></section>
       <section class="calibration-step"><h4>${en ? '03　Review and export' : '03　审核与导出'}</h4>
-      ${result ? `<div class="callout"><b>${en ? 'Identification result' : '高级辨识结果'}　${esc(result.identification_mode)}</b><div><span class="result-badge ${result.status === 'review_passed_offline' ? 'pass' : 'warn'}">${result.status === 'review_passed_offline' ? (en ? 'Passed offline review' : '离线审核通过') : (en ? 'Needs review' : '需要审核')}</span> ${en ? 'Rank' : '数值秩'} ${Number(result.regressor_rank)}/${Number(result.regressor_columns)}</div><div>${en ? 'Holdout RMS' : '留出 RMS'} ${Number(result.original_holdout_rms_nm).toFixed(4)} → ${Number(result.candidate_holdout_rms_nm).toFixed(4)} N·m</div><div class="path-chip">${esc(result.candidate_urdf || '')}</div>${(result.warnings || []).map(w => `<div>${esc(w)}</div>`).join('')}<div>${en ? 'Validation scope' : '评价范围'} ${esc(result.validation_scope === 'static_gravity' ? (en ? 'Static gravity only' : '仅静态重力') : (en ? 'Dynamic inertial model' : '动态惯量'))}</div><div>${en ? 'Physical inertia check' : '惯量物理一致性'} ${result.full_dynamics_physical_pass ? (en ? 'Passed' : '通过') : (en ? 'Failed; do not apply' : '未通过，不可应用')}</div><div>${en ? 'No automatic application or hardware validation' : '未自动应用，也不代表已完成真机验证'}</div><div class="workspace-actions"><button id="advanced-temp-apply" class="button" ${result.status === 'review_passed_offline' && result.validation_scope === 'dynamic_inertia' && result.full_dynamics_physical_pass && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Temporarily apply candidate (INACTIVE)' : '临时应用惯量候选（需 INACTIVE）'}</button><button id="advanced-temp-restore" class="button" ${state.calibrationRuntimeCandidates?.dynamics_applied && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Restore original model' : '撤销并恢复原模型'}</button></div></div>` : ''}
+      ${result ? `<div class="callout"><b>${en ? 'Identification result' : '高级辨识结果'}　${esc(result.identification_mode)}</b><div><span class="result-badge ${result.status === 'review_passed_offline' ? 'pass' : 'warn'}">${result.status === 'review_passed_offline' ? (en ? 'Passed offline review' : '离线审核通过') : (en ? 'Needs review' : '需要审核')}</span> ${en ? 'Rank' : '数值秩'} ${Number(result.regressor_rank)}/${Number(result.regressor_columns)}</div><div>${en ? 'Holdout RMS' : '留出 RMS'} ${Number(result.original_holdout_rms_nm).toFixed(4)} → ${Number(result.candidate_holdout_rms_nm).toFixed(4)} N·m</div>${studioFilePathHtml(result.candidate_urdf)}${(result.warnings || []).map(w => `<div>${esc(w)}</div>`).join('')}<div>${en ? 'Validation scope' : '评价范围'} ${esc(result.validation_scope === 'static_gravity' ? (en ? 'Static gravity only' : '仅静态重力') : (en ? 'Dynamic inertial model' : '动态惯量'))}</div><div>${en ? 'Physical inertia check' : '惯量物理一致性'} ${result.full_dynamics_physical_pass ? (en ? 'Passed' : '通过') : (en ? 'Failed; do not apply' : '未通过，不可应用')}</div><div>${en ? 'No automatic application or hardware validation' : '未自动应用，也不代表已完成真机验证'}</div><div class="workspace-actions"><button id="advanced-temp-apply" class="button" ${result.status === 'review_passed_offline' && result.validation_scope === 'dynamic_inertia' && result.full_dynamics_physical_pass && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Temporarily apply candidate (INACTIVE)' : '临时应用惯量候选（需 INACTIVE）'}</button><button id="advanced-temp-restore" class="button" ${state.calibrationRuntimeCandidates?.dynamics_applied && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Restore original model' : '撤销并恢复原模型'}</button></div></div>` : ''}
     ${result?.candidate_urdf ? `<div class="workspace-actions"><button class="button" data-tool-export="dynamics">${en?'Export supplementary static result':'导出专项静态结果（非完整 IDIM）'}</button></div>` : ''}${!result ? `<div class="calibration-empty-guidance" role="status">${en ? 'No supplementary result yet. Review appears after the offline fit' : '尚无专项静态结果，完成离线辨识后在此审核并导出'}</div>` : ''}</section></div></details>`;
 }
 async function assessLoadedCalibrationRecord(record) {
@@ -4826,7 +4915,7 @@ function calibrationUnifiedResultsHtml() {
         [en ? 'Friction model' : '摩擦模型', !record.friction && !record.friction_pass ? 'neutral' : record.friction_status === 'requires_refit_or_review' ? 'warn' : record.friction_pass ? 'pass' : 'warn', record.friction_status === 'requires_refit_or_review' ? (en ? 'Gravity source changed' : '重力来源不匹配') : record.friction_pass ? (en ? 'Verified' : '已通过') : (en ? 'Not verified' : '尚未验证')],
         [en ? 'Dynamic inertias' : '动态惯量', report?.status === 'review_passed_offline' ? 'warn' : 'neutral', report ? (en ? 'Offline candidate' : '离线候选') : (assessment?.dynamic_precheck ? (en ? 'Data may be sufficient' : '待离线辨识') : (en ? 'Unverified' : '尚未验证'))],
     ];
-    return `<section class="workspace-section calibration-results-card"><h3>${en ? 'Calibration records and candidates' : '标定记录与候选结果'}</h3><div class="calibration-result-stages">${stages.map(([name, tone, label]) => `<div><b>${name}</b><span class="result-badge ${tone}">${label}</span></div>`).join('')}</div><p class="hint">${en ? 'Review each result, then explicitly apply or export the candidate' : '按各项结果审核候选，确认后再临时应用或导出'}</p>${assessment ? `<p class="hint">${en ? 'Data precheck' : '数据质量预评估'}　${assessment.training_groups} / ${assessment.holdout_groups} ${en ? 'static poses' : '静态姿态'}　${assessment.valid_dynamic_samples} ${en ? 'potential dynamic frames' : '动态候选帧'}　${en ? 'excitation observability not yet validated' : '惯量可辨识性仍需正式计算'}</p>` : ''}${state.advancedProgress ? `<p class="workspace-error">${esc(state.advancedProgress)}</p>` : ''}${record.directory ? `<div class="task-directory">${esc(record.directory)}</div>` : ''}</section>`;
+    return `<section class="workspace-section calibration-results-card"><h3>${en ? 'Calibration records and candidates' : '标定记录与候选结果'}</h3><div class="calibration-result-stages">${stages.map(([name, tone, label]) => `<div><b>${name}</b><span class="result-badge ${tone}">${label}</span></div>`).join('')}</div><p class="hint">${en ? 'Review each result, then explicitly apply or export the candidate' : '按各项结果审核候选，确认后再临时应用或导出'}</p>${assessment ? `<p class="hint">${en ? 'Data precheck' : '数据质量预评估'}　${assessment.training_groups} / ${assessment.holdout_groups} ${en ? 'static poses' : '静态姿态'}　${assessment.valid_dynamic_samples} ${en ? 'potential dynamic frames' : '动态候选帧'}　${en ? 'excitation observability not yet validated' : '惯量可辨识性仍需正式计算'}</p>` : ''}${state.advancedProgress ? `<p class="workspace-error">${esc(state.advancedProgress)}</p>` : ''}${studioFilePathHtml(record.directory)}</section>`;
 }
 const calibrationToolExportLabels = {
     teaching: ['导出示教轨迹数据包', 'Export teaching trajectory'],
@@ -4862,13 +4951,13 @@ function calibrationCandidatesHtml(kind) {
     const options=items.map((item,index)=>`<option value="${esc(item.id)}" ${item.id===selected?.id ? 'selected' : ''}>${index+1}　${esc(item.source)}　${esc(item.id)}　${new Date(item.created_at*1000).toLocaleString()}</option>`).join('');
     const values=candidateSummaryValues(selected),compared=candidateSummaryValues(compare),valueHtml=value=>esc(value==null?'—':typeof value==='object'?JSON.stringify(value):value);
     const rows=values.map(([label,value],index)=>`<tr><th scope="row">${esc(label)}</th><td>${valueHtml(value)}</td>${compare?`<td>${valueHtml(compared[index]?.[1])}</td>`:''}</tr>`).join('');
-    return `<section class="candidate-rounds"><div class="workspace-section-head"><h4>${busyText('候选轮次与比较','Candidate comparison')}</h4><span class="hint">${busyText('应用和导出使用当前选中轮次','Apply and Export use the selected run')}</span></div><div class="candidate-run-selectors"><label>${busyText('当前候选','Selected candidate')}<select data-candidate-run="${kind}">${options}</select></label><label>${busyText('对照轮次','Reference run')}<select data-candidate-compare="${kind}"><option value="">${busyText('不比较','No comparison')}</option>${items.map(item=>`<option value="${esc(item.id)}" ${item.id===compare?.id ? 'selected' : ''}>${esc(item.id)}</option>`).join('')}</select></label></div><div class="table-scroll"><table class="workspace-table candidate-comparison-table"><thead><tr><th>${busyText('参数 / 证据','Parameter / evidence')}</th><th>${busyText('当前候选','Selected candidate')}</th>${compare?`<th>${busyText('对照轮次','Reference run')}</th>`:''}</tr></thead><tbody>${rows}</tbody></table></div><details><summary>${busyText('所选结果文件','Selected result file')}</summary><code>${esc(selected?.path || '')}</code></details></section>`;
+    return `<section class="candidate-rounds"><div class="workspace-section-head"><h4>${busyText('候选轮次与比较','Candidate comparison')}</h4><span class="hint">${busyText('应用和导出使用当前选中轮次','Apply and Export use the selected run')}</span></div><div class="candidate-run-selectors"><label>${busyText('当前候选','Selected candidate')}<select data-candidate-run="${kind}">${options}</select></label><label>${busyText('对照轮次','Reference run')}<select data-candidate-compare="${kind}"><option value="">${busyText('不比较','No comparison')}</option>${items.map(item=>`<option value="${esc(item.id)}" ${item.id===compare?.id ? 'selected' : ''}>${esc(item.id)}</option>`).join('')}</select></label></div><div class="table-scroll"><table class="workspace-table candidate-comparison-table"><thead><tr><th>${busyText('参数 / 证据','Parameter / evidence')}</th><th>${busyText('当前候选','Selected candidate')}</th>${compare?`<th>${busyText('对照轮次','Reference run')}</th>`:''}</tr></thead><tbody>${rows}</tbody></table></div>${studioFilePathHtml(selected?.path,busyText('所选结果文件','Selected result file'))}</section>`;
 }
 
 function calibrationToolHistoryHtml(kind) {
     const selected=state.calibrationToolSelected[kind],records=state.calibrationToolRecords[kind] || [],page=state.calibrationHistoryPages[kind] || {},recent=state.telemetry?.model_calibration || {};
     const canExport=!!selected || (kind==='dynamics' && !!state.advancedReport?.candidate_urdf) || (kind==='gravity' && !!state.modelCalibrationOffline?.result?.gravity_result) || (recent.workflow_kind===kind && !!recent.directory);
-    return `<section class="workspace-section calibration-tool-history"><div class="workspace-section-head"><div><h3>${busyText('任务记录','Task records')}</h3><p class="hint">${busyText('记录浏览、选择和导出无需连接；复制历史成果可在工作台连接期间完成','Browse and export saved records without connecting; historical exports also work while connected')}</p></div></div><div class="workspace-actions"><label>${busyText('查找任务','Find tasks')}<input type="search" data-tool-query="${kind}" value="${esc(page.query || '')}" placeholder="${busyText('任务、日期或载荷','Task, date or payload')}"></label><button class="button" data-tool-scan="${kind}">${busyText('查找已有任务','Find saved tasks')}</button><button class="button" data-tool-load="${kind}">${busyText('打开任务文件夹','Open task folder')}</button>${kind==='dynamics' ? '' : `<button class="button primary" data-tool-export="${kind}" ${canExport ? '' : 'disabled'}>${calibrationToolExportLabels[kind][state.language==='en' ? 1 : 0]}</button>`}</div>${selected ? `<div class="callout"><b>${esc(selected.task_id || '')}</b><div>${esc(selected.directory)}</div></div>` : ''}${records.length ? `<div class="calibration-tool-list">${records.map((r,i)=>`<button class="button calibration-tool-record" data-tool-select="${kind}" data-tool-index="${i}"><b>${esc(r.task_id || '')}</b><small>${esc(r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${busyText('帧','frames')}</small></button>`).join('')}</div>` : `<p class="hint">${page.total===0 ? busyText('没有匹配的记录，请调整筛选或打开任务文件夹','No matches; change the filter or open a task folder') : busyText('查找已保存的任务，或直接打开任务文件夹','Find saved tasks or open a task folder')}</p>`}<div class="workspace-actions"><button class="button" data-tool-page="${kind}" data-offset="${Math.max(0,(page.offset || 0)-30)}" ${page.offset>0 ? '' : 'disabled'}>${busyText('上一页','Previous')}</button><span>${page.total==null ? '' : `${Math.min((page.offset || 0)+1,page.total)}–${Math.min((page.offset || 0)+records.length,page.total)} / ${page.total}`}</span><button class="button" data-tool-page="${kind}" data-offset="${(page.offset || 0)+30}" ${page.has_more ? '' : 'disabled'}>${busyText('下一页','Next')}</button></div>${calibrationCandidatesHtml(kind)}</section>`;
+    return `<section class="workspace-section calibration-tool-history"><div class="workspace-section-head"><div><h3>${busyText('任务记录','Task records')}</h3><p class="hint">${busyText('记录浏览、选择和导出无需连接；复制历史成果可在工作台连接期间完成','Browse and export saved records without connecting; historical exports also work while connected')}</p></div></div><div class="workspace-actions"><label>${busyText('查找任务','Find tasks')}<input type="search" data-tool-query="${kind}" value="${esc(page.query || '')}" placeholder="${busyText('任务、日期或载荷','Task, date or payload')}"></label><button class="button" data-tool-scan="${kind}">${busyText('查找已有任务','Find saved tasks')}</button><button class="button" data-tool-load="${kind}">${busyText('打开任务文件夹','Open task folder')}</button>${kind==='dynamics' ? '' : `<button class="button primary" data-tool-export="${kind}" ${canExport ? '' : 'disabled'}>${calibrationToolExportLabels[kind][state.language==='en' ? 1 : 0]}</button>`}</div>${selected ? `<div class="callout"><b>${esc(selected.task_id || '')}</b>${studioFilePathHtml(selected.directory)}</div>` : ''}${records.length ? `<div class="calibration-tool-list">${records.map((r,i)=>`<button class="button calibration-tool-record" data-tool-select="${kind}" data-tool-index="${i}"><b>${esc(r.task_id || '')}</b><small>${esc(r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${busyText('帧','frames')}</small></button>`).join('')}</div>` : `<p class="hint">${page.total===0 ? busyText('没有匹配的记录，请调整筛选或打开任务文件夹','No matches; change the filter or open a task folder') : busyText('查找已保存的任务，或直接打开任务文件夹','Find saved tasks or open a task folder')}</p>`}<div class="workspace-actions"><button class="button" data-tool-page="${kind}" data-offset="${Math.max(0,(page.offset || 0)-30)}" ${page.offset>0 ? '' : 'disabled'}>${busyText('上一页','Previous')}</button><span>${page.total==null ? '' : `${Math.min((page.offset || 0)+1,page.total)}–${Math.min((page.offset || 0)+records.length,page.total)} / ${page.total}`}</span><button class="button" data-tool-page="${kind}" data-offset="${(page.offset || 0)+30}" ${page.has_more ? '' : 'disabled'}>${busyText('下一页','Next')}</button></div>${calibrationCandidatesHtml(kind)}</section>`;
 }
 async function scanCalibrationHistory(kind,offset=0) {
     const query=document.querySelector(`[data-tool-query="${kind}"]`)?.value ?? state.calibrationHistoryPages[kind]?.query ?? '';
@@ -5438,14 +5527,11 @@ function gainPurposeDirectionEvidenceHtml(axis = {}) {
 }
 function gainEvidenceRecordHtml(path, label = '', recordDirectory = '') {
     if(typeof path!=='string'||!path.trim())return '';
-    const en=state.language==='en',value=path.trim();
+    const value=path.trim();
     const selected=state.calibrationToolSelected?.gain?.directory,active=state.telemetry?.model_calibration?.directory;
     const directory=recordDirectory||(selected&&active&&selected!==active?'':selected||active||state.modelCalibrationOffline?.directory);
-    const absolute=value.startsWith('/')?value:directory?`${directory}/${value}`:'';
-    return `<p class="hint gain-evidence-path"><code>${esc(value)}</code>${absolute?`<br><button type="button" class="button" data-gain-evidence-path="${esc(absolute)}">${esc(label||(en?'Show CSV in folder':'定位 CSV 文件'))}</button>`:''}</p>`;
-}
-function bindGainEvidencePaths(root = document) {
-    root.querySelectorAll('[data-gain-evidence-path]').forEach(button=>button.onclick=()=>operation(()=>api.revealFile(button.dataset.gainEvidencePath)));
+    const absolute=studioIsAbsolutePath(value)?value:directory?`${directory}/${value}`:'';
+    return studioFilePathHtml(absolute||value,label);
 }
 function gainCompliantScopeEvidenceHtml(validation, names = []) {
     const axes=Array.isArray(validation?.axes)?validation.axes:[];
@@ -5663,7 +5749,7 @@ function gainFailureTrackingHtml(evidence, purpose, item, validation, test) {
     const en = state.language === 'en';
     if (validation?.required === false && validation.status === 'not_requested') return '';
     const names=evidence.gain_failure_candidate?.joint_names||[],path=gainFailureCsvPath(evidence,validation,purpose,test);
-    return `<section class="calibration-step"><h4>${test==='admittance'?(en?'Admittance path measurements':'导纳路径测量'):(en?'Native path measurements':'原生路径测量')}　${gainCheckStatus(validation)}</h4>${gainTaughtPathMetricsHtml({...item,native_validation:validation},names)}<p class="hint gain-evidence-path">${path?`<code>${esc(path)}</code><br><button type="button" class="button" data-gain-failure-path="${esc(path)}">${en?'Show CSV in folder':'定位 CSV 文件'}</button>`:''}</p></section>`;
+    return `<section class="calibration-step"><h4>${test==='admittance'?(en?'Admittance path measurements':'导纳路径测量'):(en?'Native path measurements':'原生路径测量')}　${gainCheckStatus(validation)}</h4>${gainTaughtPathMetricsHtml({...item,native_validation:validation},names)}${studioFilePathHtml(path)}</section>`;
 }
 function gainFailureHoldHtml(candidate, item) {
     const hold = item.hold_compensation?.enabled ? item.hold_compensation_verification : item.hold_verification;
@@ -5694,8 +5780,6 @@ function paintGainFailureEvidence(entry) {
     node.hidden = !entry.gainEvidence;
     node.innerHTML = entry.gainEvidence ? gainFailureEvidenceHtml(entry.gainEvidence,entry.gainFailurePurpose) : '';
     node.querySelectorAll('[data-gain-failure-purpose]').forEach(button=>button.onclick=()=>{entry.gainFailurePurpose=button.dataset.gainFailurePurpose;paintGainFailureEvidence(entry);});
-    bindGainEvidencePaths(node);
-    node.querySelectorAll('[data-gain-failure-path]').forEach(button=>button.onclick=()=>operation(()=>api.revealFile(button.dataset.gainFailurePath)));
 }
 function gainCalibrationFailure(status) {
     const evidence = structuredClone(status), record = state.calibrationToolSelected.gain;
@@ -5716,6 +5800,7 @@ function gainProbeStatusHtml(status = {}, prefix = 'gain-probe') {
     return `<section id="${prefix}" class="gain-probe-status" ${show?'':'hidden'} aria-live="polite"><div class="gain-live-heading"><div><span class="gain-section-label">${en?'Current stage':'当前阶段'}</span><strong id="${prefix}-phase">${esc(value.phase)}</strong><span id="${prefix}-use">${esc(value.use)}</span></div><dl class="gain-live-times"><div><dt>${en?'Elapsed':'已用时间'}</dt><dd id="${prefix}-elapsed">${esc(value.elapsed)}</dd></div><div><dt>${en?'Remaining':'剩余时间'}</dt><dd id="${prefix}-remaining">${esc(value.remaining)}</dd></div></dl></div><p id="${prefix}-message" class="hint">${esc(value.message)}</p><p id="${prefix}-error" class="workspace-error" ${value.error?'':'hidden'}>${esc(value.error)}</p><details class="gain-details gain-probe-evidence"><summary>${en?'Live measurement details':'实时测量详情'}</summary><dl class="gain-probe-metrics">${advanced.map(([key,zh,english])=>`<div><dt>${key==='amplitude'?esc(value.amplitudeLabel):key==='paths'?esc(value.pathsLabel):en?english:zh}</dt><dd id="${prefix}-${key}">${esc(value[key])}</dd></div>`).join('')}</dl><div class="gain-probe-window"><span>${en?'Current measurement window':'当前测量窗'}</span><b id="${prefix}-window">${esc(value.window)}</b></div><progress id="${prefix}-progress" max="1" ${value.fraction===null?'':`value="${value.fraction}"`} aria-label="${en?'Current measurement window':'当前测量窗进度'}"></progress><div id="${prefix}-diagnostic">${gainProbeEvidenceHtml(status)}</div></details></section>`;
 }
 
+const gainProbeEvidenceMarkup = new WeakMap();
 function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {}) {
     for (const prefix of ['gain-probe','gain-task-probe']) {
         const block = $(prefix); if (!block) continue;
@@ -5728,7 +5813,12 @@ function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {
             const node = $(`${prefix}-${key}`); if (node) { if (node.textContent !== value[key]) node.textContent = value[key]; if (key === 'error') node.hidden = !value.error; if(['amplitude','paths'].includes(key)&&node.previousElementSibling)node.previousElementSibling.textContent=key==='amplitude'?value.amplitudeLabel:value.pathsLabel; }
         }
         const evidence = $(`${prefix}-diagnostic`), evidenceHtml = gainProbeEvidenceHtml(current);
-        if (evidence && evidence.innerHTML !== evidenceHtml) {evidence.innerHTML = evidenceHtml;bindGainEvidencePaths(evidence);}
+        if (evidence && gainProbeEvidenceMarkup.get(evidence)!==evidenceHtml) {
+            const view=capturePageView(evidence);
+            evidence.innerHTML=evidenceHtml;
+            gainProbeEvidenceMarkup.set(evidence,evidenceHtml);
+            restorePageView(view,evidence);
+        }
         const progress = $(`${prefix}-progress`);
         if (progress) { if (value.fraction === null) progress.removeAttribute('value'); else progress.value = value.fraction; }
     }
@@ -5743,7 +5833,6 @@ function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {
 // first, task timing and results second, identification/candidates in details.
 // Start remains the single primary action in the existing task toolbar.
 function bindGainCandidateSelection() {
-    bindGainEvidencePaths();
     document.querySelectorAll('[data-gain-candidate-purpose]').forEach(input=>input.onchange=()=>{
         const candidate=state.calibrationToolSelected.gain?.gain_candidate;
         const selected=[...document.querySelectorAll('[data-gain-candidate-purpose]:checked')].map(item=>item.dataset.gainCandidatePurpose);
@@ -6032,10 +6121,10 @@ function calibrationStandalonePanelHtml(kind) {
         const taskActions=buttons.filter(html=>!html.includes('id="calibration-gain-temp-'));
         const resultActions=buttons.filter(html=>html.includes('id="calibration-gain-temp-'));
         const task=studioTaskStagesHtml('gain',selected?.directory||status.directory||status.task_id,{
-            setup:`${gainCalibrationOptionsHtml(status,gainCandidate,active)}${!calibrationTaskLoaded('gain')?calibrationTaskGuidance('gain'):''}`,
+            setup:`<div class="gain-stage-setup">${gainCalibrationOptionsHtml(status,gainCandidate,active)}${calibrationTaskGuidance('gain')}</div>`,
             run:`${gainProbeStatusHtml(status)}<p class="hint task-progress-empty">${busyText('开始整定后在此查看运行进度','Start tuning to view its progress')}</p>`,
             measurement: gainCandidate ? studioGainMeasurementsHtml(gainCandidate) : `<p class="hint">${busyText('等待用途测量结果','Waiting for use-specific measurements')}</p>`,
-            result:`${gainCandidateReviewHtml(gainCandidate)}<div class="workspace-actions gain-result-actions" ${gainCandidateReviewReady(gainCandidate)||gainApplied?'':'hidden'}>${resultActions.join('')}</div><p id="calibration-gain-action-hint" class="hint" ${gainActionHint?'':'hidden'}>${esc(gainActionHint)}</p>${status.directory?`<details class="gain-details"><summary>${en?'Task folder':'任务目录'}</summary><code class="gain-task-path">${esc(status.directory)}</code></details>`:''}`,
+            result:`${gainCandidateReviewHtml(gainCandidate)}<div class="workspace-actions gain-result-actions" ${gainCandidateReviewReady(gainCandidate)||gainApplied?'':'hidden'}>${resultActions.join('')}</div><p id="calibration-gain-action-hint" class="hint" ${gainActionHint?'':'hidden'}>${esc(gainActionHint)}</p>${studioFilePathHtml(status.directory,t('taskDirectory'))}`,
         },gainCandidate?'result':active?'run':'setup');
         return `<section class="workspace-section calibration-standalone-card gain-calibration-page"><div class="gain-page-heading"><h3>${en?'Automatic gain calibration':'执行器增益自动标定'}</h3><span id="gain-calibration-phase" class="result-badge neutral">${esc(gainCalibrationPhaseText(status,gainCandidate))}</span></div><div class="workspace-actions gain-task-actions task-persistent-actions">${taskActions.join('')}</div>${task}</section>${calibrationToolHistoryHtml(kind)}`;
     }
@@ -6044,7 +6133,7 @@ function calibrationStandalonePanelHtml(kind) {
        ${kind === 'gain' ? gainCalibrationOptionsHtml(status, gainCandidate, active) : ''}
        ${kind === 'gain' ? `<div id="calibration-gain-action-hint" class="callout" ${gainActionHint ? '' : 'hidden'}>${esc(gainActionHint)}</div>` : ''}
        ${status.preview_error ? `<div class="callout">${state.language === 'en' ? 'Static quick preview unavailable; complete observations are retained for offline IDIM' : '静态快速预览未得到候选；完整采集继续保留，后续使用离线 IDIM 验证'}: ${esc(status.preview_error)}</div>` : ''}${status.error && kind !== 'gain' ? `<div class="callout error-callout">${esc(localizedError(status.error))}</div>` : ''}
-       ${status.directory ? `<div class="task-directory">${esc(status.directory)}</div>` : ''}
+       ${studioFilePathHtml(status.directory,t('taskDirectory'))}
        </section>${calibrationToolHistoryHtml(kind)}`;
 }
 function refreshGainApplyControls() {
@@ -6215,7 +6304,7 @@ function calibrationPanelHtml(includeControls = true) {
       ${(state.calibrationRuntimeCandidates?.gain_applied || state.calibrationRuntimeCandidates?.gravity_applied || state.calibrationRuntimeCandidates?.dynamics_applied) ? `<section class="workspace-section"><h3>${en ? 'Active temporary candidates' : '当前临时覆盖'}</h3><p class="hint">${en ? 'Support and disable the arm, then undo temporary settings and disconnect' : '先支撑并失能，再撤销临时参数并断开'}</p><div class="workspace-actions">${[['gain', 'gain_applied', en ? 'Gains' : '增益'], ['gravity', 'gravity_applied', en ? 'Gravity' : '重力'], ['dynamics', 'dynamics_applied', en ? 'Dynamics' : '动力学']].filter(([key, flag]) => state.calibrationRuntimeCandidates?.[flag]).map(([key, flag, name]) => `<button class="button" data-candidate-undo="${key}" ${workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Undo ' : '撤销'}${name}</button>`).join('')}</div></section>` : ''}
       ${entry === 'gravity_verify' ? gravityVerificationPanelHtml() :
             entry === 'observation' ? observationCalibrationPanelHtml() :
-            entry === 'response' ? admittanceValidationPanelHtml()+responsePanelHtml()+responseHistoryHtml() :
+            entry === 'response' ? responseCalibrationPanelHtml() :
             entry === 'teaching' ? calibrationStandalonePanelHtml('teaching') :
                 entry === 'gain' ? calibrationStandalonePanelHtml('gain') :
                     entry === 'gravity' ? modelCalibrationPanelHtml() + calibrationToolHistoryHtml('gravity') :
@@ -6233,10 +6322,9 @@ function diagnosticActuatorRows(snapshot) {
 function diagnosticsPanelHtml() { const x = state.telemetry || {}; const names = x.joint_names || []; const effortVector = values => Array.isArray(values) ? values.map((value,index) => `${names[index] || index + 1}: ${Number(value).toFixed(5)} ${jointNativeUnits(names[index]).effort}`).join('；') : '—'; const frames = x.frames || []; if (!state.selectedFrame && frames.length) state.selectedFrame = frames[0].name; const frame = frames.find(f => f.name === state.selectedFrame) || frames[0]; return `<div class="workspace-panel"><section class="workspace-section"><h3>${t('jointActuatorTitle')}</h3><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>q</th><th>dq</th><th>τ</th><th>ref</th><th>τmodel</th><th>${busyText('模型残差','Model residual')}</th><th>${busyText('外力估计（死区前）','External estimate (before deadband)')}</th><th>${busyText('导纳输入（死区后）','Admittance input (after deadband)')}</th></tr></thead><tbody id="diagnostic-joint-body">${diagnosticJointRows(x)}</tbody></table></div><div class="table-scroll"><table class="workspace-table"><thead><tr><th>Actuator</th><th>${t('onlineLabel')}</th><th>${t('enabledLabel')}</th><th>${t('errorLabel')}</th><th>q</th><th>dq</th><th>τ</th></tr></thead><tbody id="diagnostic-actuator-body">${diagnosticActuatorRows(x)}</tbody></table></div></section><section class="workspace-section"><h3>${t('telemetryTitle')}</h3><canvas id="workbench-chart" height="180"></canvas></section><section class="workspace-section"><div class="workspace-section-head"><h3>${t('frameTitle')}</h3><select id="diagnostic-frame">${frames.map(f => `<option ${f.name === state.selectedFrame ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select></div><dl class="kv"><dt>${t('positionLabel')}</dt><dd>${esc(vectorText(frame?.position))} m</dd><dt>${t('quaternionLabel')}</dt><dd>${esc(vectorText(frame?.quaternion))} ${busyText('无量纲','dimensionless')}</dd></dl></section><section class="workspace-section"><h3>${t('dynamicsTitle')}</h3><dl class="kv"><dt>${t('gravityLabel')}</dt><dd>${esc(effortVector(x.dynamics?.gravity))}</dd><dt>${t('gravityCompLabel')}</dt><dd>${esc(effortVector(x.dynamics?.gravity_compensation))}</dd><dt>${t('coriolisLabel')}</dt><dd>${esc(effortVector(x.dynamics?.coriolis))}</dd><dt>${t('inverseDynamicsLabel')}</dt><dd>${esc(effortVector(x.dynamics?.inverse_dynamics))}</dd><dt>COM</dt><dd>${esc(vectorText(x.dynamics?.center_of_mass))} m</dd></dl><h4>${busyText('关节惯性矩阵 M','Joint inertia matrix M')}</h4><p class="hint" data-native-mass-matrix-units>${busyText('M_ij 单位 = 第 i 轴广义力单位 × s² ÷ 第 j 轴位置单位；按原生 SI 单位与以下轴顺序','M_ij unit = axis i effort unit × s² ÷ axis j position unit; native SI units and axis order below')}<br>${esc(names.map(name => `${name}（${jointNativeUnits(name).effort}，${jointNativeUnits(name).position}）`).join('；'))}</p>${matrixHtml(x.dynamics?.mass_matrix)}</section>${driverServoParametersHtml(x)}${capabilityDiagnosticsHtml()}</div>`; }
 function monitorPanelHtml() {
     const x = state.telemetry || {};
-    const names = x.joint_names || [];
     const live = telemetryFresh(x);
     const stateLabel = live ? busyText('实时反馈','Live feedback') : x.valid ? busyText('反馈已过期，请检查连接','Feedback expired; check the connection') : busyText('等待实时会话','Waiting for live session');
-    return `<div class="workspace-panel">${studioObservationChartHtml()}<section class="workspace-section"><h3>${state.language === 'en' ? 'Current robot state' : '当前机械臂状态'}</h3><p class="hint" id="monitor-live-state">${stateLabel}</p><dl class="kv"><dt>Robot</dt><dd id="monitor-robot-state">${esc(live ? x.robot_state : '—')}</dd><dt>${state.language === 'en' ? 'Task state' : '任务状态'}</dt><dd id="monitor-impedance">${esc(live ? taskStateLabel(x.impedance_mode) : '—')}</dd><dt>${t('modelFeedforward')}</dt><dd id="monitor-feedforward">${esc(live ? x.model_feedforward_mode : '—')}</dd><dt>${state.language === 'en' ? 'Effective behavior' : '有效策略'}</dt><dd id="monitor-reference-behavior">${esc(live ? x.control_path || '—' : '—')}</dd><dt>${state.language === 'en' ? 'Observer / admittance' : '观测 / 导纳'}</dt><dd id="monitor-capability-state">${live ? `${x.observer_valid === true ? '✓' : '—'} / ${x.admittance_active === true ? '✓' : '—'}` : '—'}</dd><dt>${t('feedbackAge')}</dt><dd id="monitor-age">${Number.isFinite(telemetryAgeMs(x)) ? telemetryAgeMs(x).toFixed(0) + ' ms' : '—'}</dd></dl></section><section class="workspace-section"><h3>${t('jointActuatorTitle')}</h3><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>q</th><th>dq</th><th>τ</th></tr></thead><tbody id="monitor-joint-body">${monitorJointRows(x,live)}</tbody></table></div></section>${capabilityDiagnosticsHtml()}</div>`;
+    return `<div class="workspace-panel studio-monitor-workspace">${studioObservationChartHtml()}<section class="workspace-section studio-monitor-state"><h3>${state.language === 'en' ? 'Current robot state' : '当前机械臂状态'}</h3><p class="hint" id="monitor-live-state">${stateLabel}</p><dl class="kv"><dt>Robot</dt><dd id="monitor-robot-state">${esc(live ? x.robot_state : '—')}</dd><dt>${state.language === 'en' ? 'Task state' : '任务状态'}</dt><dd id="monitor-impedance">${esc(live ? taskStateLabel(x.impedance_mode) : '—')}</dd><dt>${t('modelFeedforward')}</dt><dd id="monitor-feedforward">${esc(live ? x.model_feedforward_mode : '—')}</dd><dt>${state.language === 'en' ? 'Effective behavior' : '有效策略'}</dt><dd id="monitor-reference-behavior">${esc(live ? x.control_path || '—' : '—')}</dd><dt>${state.language === 'en' ? 'Observer / admittance' : '观测 / 导纳'}</dt><dd id="monitor-capability-state">${live ? `${x.observer_valid === true ? '✓' : '—'} / ${x.admittance_active === true ? '✓' : '—'}` : '—'}</dd><dt>${t('feedbackAge')}</dt><dd id="monitor-age">${Number.isFinite(telemetryAgeMs(x)) ? telemetryAgeMs(x).toFixed(0) + ' ms' : '—'}</dd></dl></section><section class="workspace-section studio-monitor-joints"><h3>${t('jointActuatorTitle')}</h3><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>q</th><th>dq</th><th>τ</th></tr></thead><tbody id="monitor-joint-body">${monitorJointRows(x,live)}</tbody></table></div></section>${capabilityDiagnosticsHtml()}</div>`;
 }
 function refreshWorkspaceTelemetryRows() {
     const x = state.telemetry || {};
@@ -6479,20 +6567,19 @@ function teachReplayPanelHtml() {
     const recording = status.phase === 'recording', playing = status.phase === 'playing', busy = recording || playing;
     const phases = { idle: tx('未开始', 'Idle'), recording: tx('正在记录', 'Recording'), ready: tx('轨迹已就绪', 'Ready'), playing: tx('正在回放', 'Playing'), failed: tx('任务失败', 'Failed') };
     const actions = items => items.map(([id, label, disabled, variant]) => `<button type="button" class="button ${variant || ''}" id="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`).join('');
-    const itemRows = state.teachTrajectories.map(x => `<button type="button" class="teach-trajectory-item ${state.teachSelectedId === x.id ? 'selected' : ''}" data-teach-select="${esc(x.id)}" ${busy ? 'disabled' : ''}><b>${esc(x.name)}</b>${x.compatible===false ? `<span class="warning-text">${tx('历史模型　仅供查看','Historical model　view only')}</span>` : ''}<small>${x.samples} ${tx('点', 'samples')}　${Number(x.duration_s).toFixed(1)} s</small><span class="teach-path-label">${tx('文件夹位置', 'Folder')}</span><code class="teach-file-path">${esc(x.directory || '')}</code></button>`).join('') || `<p class="hint">${tx('当前机械臂尚无已保存的示教轨迹', 'No saved trajectories for this robot')}</p>`;
+    const itemRows = state.teachTrajectories.map(x => `<button type="button" class="teach-trajectory-item ${state.teachSelectedId === x.id ? 'selected' : ''}" data-teach-select="${esc(x.id)}" ${busy ? 'disabled' : ''}><b>${esc(x.name)}</b>${x.compatible===false ? `<span class="warning-text">${tx('历史模型　仅供查看','Historical model　view only')}</span>` : ''}<small>${x.samples} ${tx('点', 'samples')}　${Number(x.duration_s).toFixed(1)} s</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('当前机械臂尚无已保存的示教轨迹', 'No saved trajectories for this robot')}</p>`;
     return `<div class="workspace-panel teach-replay-panel">
-      <section class="workspace-section"><div class="workspace-section-head"><div><h3>${tx('轨迹示教', 'Trajectory teaching')}</h3><p class="hint">${tx('使能后开始示教，使用拖拽增益记录关节轨迹', 'Activate and start teaching with drag gains to record joint motion')}</p></div><span class="result-badge neutral" id="teach-replay-phase">${esc(phases[status.phase] || phases.idle)}</span></div>
+      <section class="workspace-section studio-teach-recording"><div class="workspace-section-head"><div><h3>${tx('轨迹示教', 'Trajectory teaching')}</h3><p class="hint">${tx('使能后开始示教，使用拖拽增益记录关节轨迹', 'Activate and start teaching with drag gains to record joint motion')}</p></div><span class="result-badge neutral" id="teach-replay-phase">${esc(phases[status.phase] || phases.idle)}</span></div>
         <div class="workspace-actions">${actions([['teach-record', tx('开始示教', 'Start teaching'), !active || busy, ''], ['teach-record-stop', tx('结束记录', 'Stop recording'), !recording, ''], ['teach-save', tx('命名并保存', 'Name and save'), !online || busy || status.phase !== 'ready', '']])}</div>
         <p class="hint" id="teach-replay-error">${esc(status.error ? teachReplayShortError(status.error) : status.samples ? status.samples + ' ' + tx('点', 'samples') : '')}</p>
       </section>
-      <section class="workspace-section"><div class="workspace-section-head"><div><h3>${tx('轨迹管理', 'Trajectory library')}</h3><p class="hint">${tx('示教数据按机械臂独立保存在 .serialarm/teach-replay 下', 'Trajectories are saved per robot under .serialarm/teach-replay')}</p></div></div>
-        <div class="teach-storage-location"><span>${tx('轨迹存储目录', 'Storage directory')}</span><code class="teach-file-path">${esc(state.teachStorageDirectory || '—')}</code></div>
+      <section class="workspace-section studio-teach-library"><div class="workspace-section-head"><div><h3>${tx('轨迹管理', 'Trajectory library')}</h3><p class="hint">${tx('示教数据按机械臂独立保存在 .serialarm/teach-replay 下', 'Trajectories are saved per robot under .serialarm/teach-replay')}</p></div><div class="workspace-actions">${actions([['teach-refresh', tx('刷新', 'Refresh'), false, ''], ['teach-import', tx('导入 ZIP', 'Import ZIP'), busy, ''], ['teach-export', tx('导出 ZIP', 'Export ZIP'), !selected, ''], ['teach-rename', tx('重命名', 'Rename'), !selected, ''], ['teach-delete', tx('删除', 'Delete'), !selected || busy, '']])}</div></div>
+        ${state.teachStorageDirectory ? `<div class="teach-storage-location">${studioFilePathHtml(state.teachStorageDirectory,tx('轨迹存储目录','Storage directory'))}</div>` : ''}
         <div class="teach-trajectory-list">${itemRows}</div>
-        <div class="workspace-actions">${actions([['teach-refresh', tx('刷新', 'Refresh'), false, ''], ['teach-import', tx('导入 ZIP', 'Import ZIP'), busy, ''], ['teach-export', tx('导出 ZIP', 'Export ZIP'), !selected, ''], ['teach-rename', tx('重命名', 'Rename'), !selected, ''], ['teach-delete', tx('删除', 'Delete'), !selected || busy, '']])}</div>
-        ${selected ? `<div class="teach-storage-location"><span>${tx('选中轨迹位置', 'Selected trajectory folder')}</span><code class="teach-file-path">${esc(selected.directory || '')}</code></div>` : `<p class="hint">${tx('选择轨迹可离线预览起点，连接后再载入本次会话', 'Select a trajectory for offline preview; load it into the session after connecting')}</p>`}
-        ${teachTimelineHtml()}${state.teachLastFilePath ? `<div class="teach-storage-location"><span>${tx('最近导入或导出的文件位置', 'Last imported or exported file')}</span><code class="teach-file-path">${esc(state.teachLastFilePath)}</code></div>` : ''}
+        ${selected?.directory ? `<div class="teach-storage-location">${studioFilePathHtml(selected.directory,tx('选中轨迹位置','Selected trajectory folder'))}</div>` : ''}
+        ${teachTimelineHtml()}${state.teachLastFilePath ? `<div class="teach-storage-location">${studioFilePathHtml(state.teachLastFilePath,tx('最近导入或导出的文件','Last imported or exported file'))}</div>` : ''}
       </section>
-      <section class="workspace-section"><h3>${tx('轨迹回放', 'Trajectory playback')}</h3><div class="workspace-actions">${actions([['teach-load',tx('载入所选轨迹到当前会话','Load selected trajectory into session'),!online||busy||!selected||selected.compatible===false||modelCalibrationActive(),''],['teach-fill-start',tx('将所选起点填入目标草稿','Fill starting endpoint into target draft'),!selected||selected.compatible===false||!workbenchTargetFeedbackReady(),'']])}</div>
+      <section class="workspace-section studio-teach-playback"><h3>${tx('轨迹回放', 'Trajectory playback')}</h3><div class="workspace-actions">${actions([['teach-load',tx('载入所选轨迹到当前会话','Load selected trajectory into session'),!online||busy||!selected||selected.compatible===false||modelCalibrationActive(),''],['teach-fill-start',tx('将所选起点填入目标草稿','Fill starting endpoint into target draft'),!selected||selected.compatible===false||!workbenchTargetFeedbackReady(),'']])}</div>
         <div class="row">${replaySelectionHtml('teach', busy)}
         <label>${tx('方向', 'Direction')}<select id="teach-direction"><option value="forward" ${state.teachDirection === 'forward' ? 'selected' : ''}>${tx('正放', 'Forward')}</option><option value="reverse" ${state.teachDirection === 'reverse' ? 'selected' : ''}>${tx('倒放', 'Reverse')}</option><option value="cycle" ${state.teachDirection === 'cycle' ? 'selected' : ''}>${tx('往返循环', 'Round trip')}</option></select></label>
         <label>${tx('速度比例', 'Speed fraction')}<input type="number" id="teach-rate" min="0.05" max="1" step="0.05" value="${esc(state.teachRate)}"></label>
@@ -6583,8 +6670,8 @@ function wireTeachReplay() {
     call('teach-save', () => teachNameDialog(busyText('保存示教轨迹', 'Save trajectory'), '', async name => { const r = await api.request('trajectory_save', { config: state.config, name }); await refreshTeachTrajectories(); state.teachSelectedId = r.id; state.teachLoadedId = r.id; state.teachLastFilePath = r.directory || ''; refreshTeachReplayPanel(); await updateStartGhost(true); }));
     call('teach-rename', () => { const x = state.teachTrajectories.find(x => x.id === state.teachSelectedId); if (x) teachNameDialog(busyText('重命名轨迹', 'Rename trajectory'), x.name, async name => { await api.request('trajectory_rename', { config: state.config, id: x.id, name }); await refreshTeachTrajectories(); refreshTeachReplayPanel(); }); });
     call('teach-import', () => operation(async () => { const source = await api.selectTrajectory(); if (!source) return; await blockingOperation(busyText('正在导入示教轨迹', 'Importing trajectory'), async () => { const r = await api.request('trajectory_import', { config: state.config, source }); await refreshTeachTrajectories(); state.teachSelectedId = r.id; state.teachLoadedId = ''; state.teachPosePreview=null;state.teachPreviewFraction=0;state.teachLastFilePath = r.directory || ''; refreshTeachReplayPanel();await loadTeachPosePreview(0); }); }));
-    call('teach-export', () => artifactExport($('teach-export'), async () => { const r = await api.request('trajectory_export', { config: state.config, id: state.teachSelectedId }); state.teachLastFilePath = r.path || ''; toast(busyText('轨迹已导出至 ', 'Trajectory exported to ') + r.path); refreshTeachReplayPanel(); }));
-    call('teach-delete', () => { const dialog = $('confirm-dialog'); if (!dialog || dialog.open) return; dialog.innerHTML = `<h3>${busyText('删除已保存的轨迹', 'Delete saved trajectory')}</h3><p>${busyText('将删除以下目录内的轨迹数据，该操作无法撤销', 'The trajectory data in this folder will be removed permanently')}</p><code class="teach-file-path">${esc(state.teachTrajectories.find(x => x.id === state.teachSelectedId)?.directory || '')}</code><div class="actions"><button class="button" id="teach-del-cancel">${busyText('取消', 'Cancel')}</button><button class="button danger" id="teach-del-ok">${busyText('确认删除', 'Delete')}</button></div>`; showWorkspaceDialog(dialog); $('teach-del-cancel').onclick = () => dialog.close(); $('teach-del-ok').onclick = () => { dialog.close(); blockingOperation(busyText('正在删除轨迹', 'Removing trajectory'), async () => { await api.request('trajectory_remove', { config: state.config, id: state.teachSelectedId }); await refreshTeachTrajectories(); state.teachLoadedId = ''; refreshTeachReplayPanel(); }); }; });
+    call('teach-export', () => artifactExport($('teach-export'), async () => { const r = await api.request('trajectory_export', { config: state.config, id: state.teachSelectedId }); state.teachLastFilePath = r.path || ''; toast(busyText('轨迹已导出','Trajectory exported'),false,r.path); refreshTeachReplayPanel(); }));
+    call('teach-delete', () => { const dialog = $('confirm-dialog'); if (!dialog || dialog.open) return; dialog.innerHTML = `<h3>${busyText('删除已保存的轨迹', 'Delete saved trajectory')}</h3><p>${busyText('将删除以下目录内的轨迹数据，该操作无法撤销', 'The trajectory data in this folder will be removed permanently')}</p>${studioFilePathHtml(state.teachTrajectories.find(x => x.id === state.teachSelectedId)?.directory)}<div class="actions"><button class="button" id="teach-del-cancel">${busyText('取消', 'Cancel')}</button><button class="button danger" id="teach-del-ok">${busyText('确认删除', 'Delete')}</button></div>`; showWorkspaceDialog(dialog); $('teach-del-cancel').onclick = () => dialog.close(); $('teach-del-ok').onclick = () => { dialog.close(); blockingOperation(busyText('正在删除轨迹', 'Removing trajectory'), async () => { await api.request('trajectory_remove', { config: state.config, id: state.teachSelectedId }); await refreshTeachTrajectories(); state.teachLoadedId = ''; refreshTeachReplayPanel(); }); }; });
     document.querySelectorAll('[data-teach-select]').forEach(button=>button.onclick=()=>blockingOperation(busyText('正在读取轨迹','Reading trajectory'),async()=>{
         const id=button.dataset.teachSelect, epoch=state.workbenchEpoch;
         const metadata=await api.request('trajectory_select',{config:state.config,id});
@@ -6871,8 +6958,10 @@ function connectionDefaultPort() {
 }
 function connectionPortOptionsHtml() {
     const selected = state.config.serial_port || '', fallback = connectionDefaultPort();
+    const connectedDevices = profileSelectionLocked() ? state.session?.devices : null;
+    if(connectedDevices?.length)return `<option value="${esc(selected)}" selected>${esc(connectedDevices.join(', '))}</option>`;
     const ports = [...new Set([...(state.status.devices || []), selected].filter(Boolean))];
-    return `<option value="" ${!selected ? 'selected' : ''}>${esc(fallback ? busyText('默认：', 'Default: ') + fallback : busyText('使用 Profile 默认串口', 'Use Profile serial default'))}</option>` +
+    return `<option value="" ${!selected ? 'selected' : ''}>${esc(fallback ? busyText('默认：', 'Default: ') + fallback : busyText('Profile 默认串口', 'Profile default'))}</option>` +
         ports.map(port => `<option value="${esc(port)}" ${port === selected ? 'selected' : ''}>${esc(port)}</option>`).join('');
 }
 function connectionPortSelectorHtml() {
@@ -6882,7 +6971,16 @@ function connectionPortSelectorHtml() {
 }
 function refreshConnectionPortControls() {
     const select = $('workspace-serial-port');
-    if (select) { select.innerHTML = connectionPortOptionsHtml(); select.disabled = profileSelectionLocked(); }
+    if (select) {
+        const options = connectionPortOptionsHtml();
+        if(select.dataset.connectionOptions!==options){
+            select.innerHTML=options;
+            select.dataset.connectionOptions=options;
+        }
+        select.disabled=profileSelectionLocked();
+    }
+    const bus = $('workspace-serial-bus');
+    if(bus)bus.disabled=profileSelectionLocked();
     const scan = $('workspace-scan-ports');
     if (scan) { scan.disabled = !!connectionPortScanPending; scan.setAttribute('aria-busy', String(!!connectionPortScanPending)); }
     window.serialArmStudio?.enhanceSelects();
@@ -6924,14 +7022,9 @@ function bindConnectionPortControls() {
     if ($('workspace-scan-ports')) $('workspace-scan-ports').onclick = scanConnectionPorts;
     refreshConnectionPortControls();
 }
-function workspaceConnectionDevice() {
-    return state.session?.devices?.join(', ')||state.config.serial_port||state.info?.default_port||busyText('Profile 默认设备','Profile default device');
-}
 function workspaceSessionActionHtml() {
     const connected = workbenchConnected();
-    const device=workspaceConnectionDevice();
-    const controls=`<details class="studio-connection-details"><summary title="${esc(device)}">${esc(device)}</summary><div class="studio-connection-expanded">${connectionPortSelectorHtml()}</div></details>`;
-    return controls+`<button id="start-workbench" class="button primary" ${connected?'hidden':''}>${t('startWorkbench')}</button>
+    return connectionPortSelectorHtml()+`<button id="start-workbench" class="button primary" ${connected?'hidden':''}>${t('startWorkbench')}</button>
         <button id="stop-workbench" class="button danger" ${connected?'':'hidden'}>${busyText('断开工作台','Disconnect workspace')}</button>`;
 }
 function workspaceModelNoteHtml() {
@@ -6950,12 +7043,29 @@ function workbenchPage() {
 function workspaceControlsHtml() {
     return workbenchStatusBar() + `<div id="workspace-recovery-notice">${workbenchRecoveryNotice()}</div><div class="workspace-operation-panel studio-workspace-controls">${robotOperationHtml()}</div>`;
 }
-function workspaceLayoutHtml(content, overlay = '', note = workspaceModelNoteHtml()) {
-    return `<div class="studio-workspace">${workspaceControlsHtml()}<div class="workbench-layout studio-workspace-layout"><details class="workspace-preview-disclosure" data-workspace-preview><summary><span>${busyText('模型对照', 'Model reference')}</span><small>${busyText('实际姿态与目标预览', 'Actual pose and target preview')}</small></summary><div class="workspace-preview-body"><section class="workbench-model studio-workspace-preview" aria-label="${esc(busyText('机械臂模型预览', 'Robot model preview'))}"><div id="workbench-viewport">${state.modelData ? '' : `<div class="empty-state">${t('modelNotLoaded')}</div>`}</div><div class="workbench-model-note">${note}</div></section><div class="workspace-preview-tools">${overlay}</div></div></details><section class="workbench-task studio-workspace-task" aria-label="${esc(busyText('当前任务', 'Current task'))}">${content}</section></div></div>`;
+function workspaceLayoutHtml(content, {overlay='', note=workspaceModelNoteHtml(), context=''} = {}) {
+    const workspaceClass = context ? ' studio-context-workspace' : '';
+    const workspaceContext = context ? ` data-context-workspace="${esc(context)}"` : '';
+    const controls = !context || context === 'hardware' ? workspaceControlsHtml() : '';
+    return `<div class="studio-workspace${workspaceClass}"${workspaceContext}>${controls}
+        <div class="workbench-layout studio-workspace-layout">
+            <details id="studio-model-reference" class="workspace-preview-disclosure" data-workspace-preview>
+                <summary><span>${busyText('模型对照', 'Model reference')}</span></summary>
+                <div class="workspace-preview-body">
+                    <section class="workbench-model studio-workspace-preview" aria-label="${esc(busyText('机械臂模型预览', 'Robot model preview'))}">
+                        <div id="workbench-viewport">${state.modelData ? '' : `<div class="empty-state">${t('modelNotLoaded')}</div>`}</div>
+                        <div class="workbench-model-note">${note}</div>
+                    </section>
+                    <div class="workspace-preview-tools">${overlay}</div>
+                </div>
+            </details>
+            <section class="workbench-task studio-workspace-task" aria-label="${esc(busyText('当前任务', 'Current task'))}">${content}</section>
+        </div>
+    </div>`;
 }
 function studioLayoutOptions() {
     const route=studioRouteKey();
-    return {key:JSON.stringify([state.config.profile_file,state.config.profile,route]),position:'right',previewDefault:route==='workbench:control',animatedPreview:route==='profile_setup',taskMinimum:studioPages[route]?.layout==='editor'?750:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
+    return {key:JSON.stringify([state.config.profile_file,state.config.profile,route]),position:'right',previewDefault:route==='workbench:control',taskMinimum:studioPages[route]?.layout==='editor'?750:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
 }
 function workspacePreviewVisible() {
     const host = $('workbench-viewport');
@@ -6971,7 +7081,7 @@ function parkWorkspacePreview() {
 function syncWorkspacePreviewVisibility() {
     if (!$('workbench-viewport')) return;
     if (workspacePreviewVisible()) operation(mountWorkbenchView);
-    else if (modelView && !modelView.paused) suspendModelPreview();
+    else if (modelView && !modelView.paused && !document.querySelector('[data-layout-preview-moving]')) suspendModelPreview();
 }
 function syncWorkspaceLayout() {
     const workspace = document.querySelector('.studio-workspace');
@@ -6980,17 +7090,6 @@ function syncWorkspaceLayout() {
     if (!workspace || !preview || !task) return;
     window.serialArmLayout?.syncWorkspace(workspace,preview,task,studioLayoutOptions());
     syncWorkspacePreviewVisibility(); modelView?.resize(); refreshGraphicsDependentActions();
-}
-function bindWorkspaceLayout() {
-    const workspace = document.querySelector('.studio-workspace');
-    if (!workspace) return;
-    const preview = workspace.querySelector('[data-workspace-preview]');
-    workspace.querySelectorAll('[data-open-workspace-preview]').forEach(button => button.onclick = () => {
-        preview.open = true;
-        window.serialArmLayout?.sync(); syncWorkspacePreviewVisibility();
-        preview.querySelector('summary').focus({preventScroll:true});
-    });
-    syncWorkspaceLayout();
 }
 function workspaceContextNoteHtml(kind) {
     const geometry = kind === 'geometry';
@@ -7001,23 +7100,38 @@ function workspaceContextNoteHtml(kind) {
     return `<details class="workspace-context-note"><summary>${title}</summary><p class="hint">${description}</p></details>`;
 }
 function workspaceTaskPresentationHtml() {
-    if (state.page === 'calibration') return calibrationPanelHtml(false) + workspaceContextNoteHtml('calibration');
+    if (state.page === 'calibration') {
+        const panel = calibrationPanelHtml(false);
+        return panel + (['observation', 'response'].includes(state.calibrationEntry) ? '' : workspaceContextNoteHtml('calibration'));
+    }
     return `<div class="workbench-task-content" id="workbench-task-panel" data-studio-subpage-panel="workbench" data-studio-subpage-key="${esc(state.workbenchTab)}">${workbenchPanelHtml()}</div>`;
 }
 
-async function refreshGeometryState(options={}) {
+async function refreshGeometryState() {
     const record=state.geometryRecordId,context=profileRequestContext();
     const result=await api.request('geometry_fixed_state',{
-        config:state.config,...options,...(record&&!options.list_records?{record}:{}),
+        config:state.config,...(record?{record}:{list_records:state.geometryTab==='fixed'}),
     });
     if(!profileContextCurrent(context)||record!==state.geometryRecordId)return;
     state.geometryState=result;
-    if(state.geometryState?.active)state.geometryPurpose=state.geometryState.purpose;
-    state.geometryFrame=state.geometryState?.parent_frame||state.geometryState?.suggested_frame||'';
+    if(record)return;
+    if(result.active)state.geometryPurpose=result.purpose;
+    state.geometryFrame=result.parent_frame||(result.frame_options?.includes(state.geometryFrame)
+        ? state.geometryFrame : result.suggested_frame||'');
 }
 async function geometryCommand(method, params = {}) {
     const response = await api.request('geometry_fixed_' + method, { config: state.config, ...params });
-    if (response && typeof response === 'object' && 'active' in response) { state.geometryState=response;if(response.active){state.geometryFrame=response.parent_frame;state.geometryPurpose=response.purpose;if(response.report){state.geometryRms=response.report.limits_mm?.rms ?? state.geometryRms;state.geometryMax=response.report.limits_mm?.max ?? state.geometryMax;}} }
+    if (response && typeof response === 'object' && 'active' in response) {
+        state.geometryState={...response,records:state.geometryState?.records};
+        if(response.active){
+            state.geometryFrame=response.parent_frame;
+            state.geometryPurpose=response.purpose;
+            if(response.report){
+                state.geometryRms=response.report.limits_mm?.rms ?? state.geometryRms;
+                state.geometryMax=response.report.limits_mm?.max ?? state.geometryMax;
+            }
+        }
+    }
     return response;
 }
 async function geometryRepeatRequest(op, params = {}) {
@@ -7057,7 +7171,7 @@ function geometryTcpSummaryHtml() {
     const change = (preview.change_summary || []).find(item => item.field === 'core.model.tool_frame');
     const operation = preview.operation === 'update' ? tr('更新已有工具固定关节','Update the existing fixed tool joint') : tr('新增工具固定关节','Create a fixed tool joint');
     const orientation = (preview.tcp_rpy_rad || [0,0,0]).map((value,index)=>`${['R','P','Y'][index]} ${(Number(value)*180/Math.PI).toFixed(3)}°`).join('　');
-    return `<div class="geometry-step" id="geometry-tcp-diff"><b>${tr('TCP 配置变更', 'TCP configuration changes')}</b><p>${operation}</p><dl class="kv"><dt>${tr('采样参考坐标系','Sampling frame')}</dt><dd>${esc(preview.sample_parent_frame || preview.parent_frame)}</dd><dt>${tr('写入的父坐标系', 'Exported parent frame')}</dt><dd>${esc(preview.parent_frame)}</dd><dt>${tr('工具坐标系', 'Tool frame')}</dt><dd>${esc(change?.before || '—')} → ${esc(preview.tool_frame)}</dd><dt>${tr('针尖位置', 'Tip position')}</dt><dd>${(preview.tcp_xyz_m || []).map((value,i)=>`${'XYZ'[i]} ${(Number(value)*1000).toFixed(3)} mm`).join('　')}</dd><dt>${tr('工具朝向 RPY', 'Tool orientation RPY')}</dt><dd>${orientation}</dd></dl><p class="hint">${tr('位置已换算到写入的父坐标系，朝向沿用采样参考坐标系；固定点实验只标定平移', 'Position is expressed in the exported parent frame; orientation follows the sampling frame. Fixed-point calibration identifies translation')}</p><p class="hint">${tr('导出独立 URDF、Core、硬件配置、Profile 和网格；采用后新增一份机械臂配置，保留原文件', 'Export an independent URDF, Core, hardware configuration, Profile and meshes; adoption adds a manipulator configuration and preserves the source files')}</p>${output?.bundle_directory ? `<div class="task-directory"><span>${tr('已导出候选目录', 'Exported candidate directory')}</span><code>${esc(output.bundle_directory)}</code></div>` : ''}</div>`;
+    return `<div class="geometry-step" id="geometry-tcp-diff"><b>${tr('TCP 配置变更', 'TCP configuration changes')}</b><p>${operation}</p><dl class="kv"><dt>${tr('采样参考坐标系','Sampling frame')}</dt><dd>${esc(preview.sample_parent_frame || preview.parent_frame)}</dd><dt>${tr('写入的父坐标系', 'Exported parent frame')}</dt><dd>${esc(preview.parent_frame)}</dd><dt>${tr('工具坐标系', 'Tool frame')}</dt><dd>${esc(change?.before || '—')} → ${esc(preview.tool_frame)}</dd><dt>${tr('针尖位置', 'Tip position')}</dt><dd>${(preview.tcp_xyz_m || []).map((value,i)=>`${'XYZ'[i]} ${(Number(value)*1000).toFixed(3)} mm`).join('　')}</dd><dt>${tr('工具朝向 RPY', 'Tool orientation RPY')}</dt><dd>${orientation}</dd></dl><p class="hint">${tr('位置已换算到写入的父坐标系，朝向沿用采样参考坐标系；固定点实验只标定平移', 'Position is expressed in the exported parent frame; orientation follows the sampling frame. Fixed-point calibration identifies translation')}</p><p class="hint">${tr('导出独立 URDF、Core、硬件配置、Profile 和网格；采用后新增一份机械臂配置，保留原文件', 'Export an independent URDF, Core, hardware configuration, Profile and meshes; adoption adds a manipulator configuration and preserves the source files')}</p>${studioFilePathHtml(output?.bundle_directory,tr('已导出候选目录','Exported candidate directory'))}</div>`;
 }
 async function geometryTcpPreview() {
     const cache = geometryTcpViewState();
@@ -7079,7 +7193,7 @@ function wireGeometryTcp() {
             if (geometryTcpViewState() !== cache) return;
             cache.preview = output; cache.output = output;
             refreshGeometryPanel();
-            toast(tr('已导出到 ', 'Exported to ') + (output.bundle_directory || output.directory || ''));
+            toast(tr('候选已导出','Candidate exported'),false,output.bundle_directory || output.directory);
         });
     };
     if ($('geometry-apply-tcp')) $('geometry-apply-tcp').onclick = async () => {
@@ -7103,16 +7217,25 @@ function wireGeometryTcp() {
 function wireGeometry() {
     const tr = (zh, en) => busyText(zh, en);
     const btn = (id, fn) => { if ($(id)) $(id).onclick = () => blockingOperation(tr('正在处理几何实验', 'Processing geometry experiment'), fn); };
+    document.querySelectorAll('[data-studio-geometry-record]').forEach(node=>{
+        node.onclick=()=>operation(()=>studioNavigate('geometry:record',{record:node.dataset.studioGeometryRecord}));
+    });
     if ($('geometry-purpose')) $('geometry-purpose').onchange = () => { state.geometryPurpose = $('geometry-purpose').value; };
     if ($('geometry-frame')) $('geometry-frame').onchange = () => { state.geometryFrame = $('geometry-frame').value; };
     btn('geometry-begin', async () => {
-        state.geometryState = await geometryCommand('begin', { frame: $('geometry-frame').value, purpose: $('geometry-purpose').value });
-        state.geometryExperimentId=state.geometryState.created_at||Date.now();
-        refreshGeometryPanel();
+        const experiment=await geometryCommand('begin', { frame: $('geometry-frame').value, purpose: $('geometry-purpose').value });
+        state.geometryExperimentId=experiment.created_at||Date.now();
+        try { await refreshGeometryState(); }
+        finally { refreshGeometryPanel(); }
     });
     if ($('geometry-discard')) $('geometry-discard').onclick = async () => {
         if (!await safetyConfirmation(tr('清除当前实验', 'Discard experiment'), tr('当前实验的采样、候选及验证结果将清除，正式机器人配置不会变化', 'Collected poses, fit and validation will be discarded without modifying robot configuration'))) return;
-        await blockingOperation(tr('正在清除实验', 'Discarding experiment'), async () => { await geometryCommand('discard'); state.geometryState = await geometryCommand('state'); state.geometryExperimentId=null; refreshGeometryPanel(); });
+        await blockingOperation(tr('正在清除实验', 'Discarding experiment'), async () => {
+            await geometryCommand('discard');
+            state.geometryExperimentId=null;
+            try { await refreshGeometryState(); }
+            finally { refreshGeometryPanel(); }
+        });
     };
     for (const [id, phase] of [['geometry-capture-train', 'train'], ['geometry-capture-validation', 'validation']]) btn(id, async () => {
         await geometryCommand('capture', { phase });
@@ -7123,8 +7246,8 @@ function wireGeometry() {
     btn('geometry-validate', async () => { await geometryCommand('validate', { rms_mm: state.geometryRms, max_mm: state.geometryMax }); refreshGeometryPanel(); });
     btn('geometry-report', async () => {
         const output = await geometryCommand('report');
-        if ($('geometry-output-path')) $('geometry-output-path').textContent = output.path || '';
-        toast(tr('已导出到 ', 'Exported to ') + (output.path || ''));
+        if ($('geometry-output-path')) $('geometry-output-path').innerHTML=studioFilePathHtml(output.path);
+        toast(tr('报告已导出','Report exported'),false,output.path);
     });
     wireGeometryTcp();
     btn('geometry-fixed-drag', async () => { await workbenchRequest('set_impedance_mode', { mode: 'DRAG' }); refreshGeometryPanel(); });
@@ -7197,20 +7320,20 @@ function geometryPanelHtml(includeControls = true) {
     const tr = (zh, english) => en ? english : zh;
     const fmt = x => Number.isFinite(Number(x)) ? Number(x).toFixed(3) : '—';
     const fixedPanels={
-        setup: `<label>${tr('实验用途', 'Purpose')}<select id="geometry-purpose" ${fixedActive ? 'disabled' : ''}><option value="diagnostic" ${selectedPurpose === 'diagnostic' ? 'selected' : ''}>${tr('临时针尖　FK 诊断', 'Temporary tip　FK diagnosis')}</option><option value="tcp" ${selectedPurpose === 'tcp' ? 'selected' : ''}>${tr('真实工具尖端　TCP 位置标定', 'Actual tool tip　TCP position calibration')}</option></select></label>
-      <label>${tr('末端参考 Frame', 'Tip parent frame')}<select id="geometry-frame" ${fixedActive ? 'disabled' : ''}>${options}</select></label>
-      <div class="workspace-actions"><button id="geometry-fixed-drag" class="button" ${!active || running ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button></div>
-      <div class="workspace-actions"><button id="geometry-begin" class="button primary" ${!state.config.profile || !(state.geometryFrame || fixed.suggested_frame) || fixedActive&&!report || running ? 'disabled' : ''}>${tr('开始实验', 'Start experiment')}</button><button id="geometry-discard" class="button danger" ${!fixedActive || running ? 'disabled' : ''}>${tr('清除当前实验', 'Discard experiment')}</button></div>`,
-        training: `<div class="geometry-step"><b>01　${tr('训练姿态', 'Training poses')}　${training} / 10</b><p class="hint">${tr('柔性拖拽使针尖从不同末端朝向接触同一个固定点，保持静止后手动采样', 'Touch the same fixed point from diverse wrist orientations, hold still and capture')}</p><button id="geometry-capture-train" class="button" ${!fixedActive || !active || !!candidate || running ? 'disabled' : ''}>${tr('记录训练姿态', 'Capture training pose')}</button></div>`,
-        fit: `<div class="geometry-step"><b>02　${tr('求解临时针尖位置', 'Solve tip position')}</b><p class="hint">${tr('最少 8 组，推荐 10 组，求解后冻结候选以供独立验证', 'Minimum 8, recommended 10 poses, candidate frozen for validation')}</p><button id="geometry-solve" class="button" ${!fixedActive || training < 8 || !!candidate || running ? 'disabled' : ''}>${tr('求解固定点模型', 'Solve fixed-point model')}</button></div>`,
-        validation: `<div class="geometry-step"><b>03　${tr('独立验证', 'Independent validation')}　${validation} / 5</b><p class="hint">${tr('另外使用至少 5 个新的末端姿态，不参与求解', 'Capture at least 5 new wrist orientations excluded from the fit')}</p><button id="geometry-capture-validation" class="button" ${!active || !candidate || running ? 'disabled' : ''}>${tr('记录验证姿态', 'Capture validation pose')}</button></div><div class="geometry-step"><b>04　${tr('验收阈值', 'Acceptance limits')}</b><div class="geometry-fields"><label>RMS (mm)<input id="geometry-rms" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryRms)}"></label><label>${tr('最大误差', 'Max error')} (mm)<input id="geometry-max" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryMax)}"></label></div><button id="geometry-validate" class="button primary" ${validation < 5 || !candidate || running ? 'disabled' : ''}>${tr('计算独立验证结果', 'Validate held-out poses')}</button></div>`,
+        setup: `<div class="geometry-fields geometry-experiment-fields">
+          <label>${tr('实验用途', 'Purpose')}<select id="geometry-purpose" ${fixedActive ? 'disabled' : ''}><option value="diagnostic" ${selectedPurpose === 'diagnostic' ? 'selected' : ''}>${tr('临时针尖　FK 诊断', 'Temporary tip　FK diagnosis')}</option><option value="tcp" ${selectedPurpose === 'tcp' ? 'selected' : ''}>${tr('真实工具尖端　TCP 位置标定', 'Actual tool tip　TCP position calibration')}</option></select></label>
+          <label>${tr('末端参考坐标系', 'Tip parent frame')}<select id="geometry-frame" ${fixedActive ? 'disabled' : ''}>${options}</select></label>
+      </div><div class="workspace-actions geometry-experiment-actions"><button id="geometry-begin" class="button primary" ${!state.config.profile || !(state.geometryFrame || fixed.suggested_frame) || fixedActive&&!report || running ? 'disabled' : ''}>${tr('开始实验', 'Start experiment')}</button><button id="geometry-fixed-drag" class="button" ${!active || running ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button><button id="geometry-discard" class="button danger" ${!fixedActive || running ? 'disabled' : ''}>${tr('清除当前实验', 'Discard experiment')}</button></div>`,
+        training: `<div class="geometry-step"><b>${tr('训练姿态', 'Training poses')}　${training} / 10</b><p class="hint">${tr('柔性拖拽使针尖从不同末端朝向接触同一个固定点，保持静止后手动采样', 'Touch the same fixed point from diverse wrist orientations, hold still and capture')}</p><button id="geometry-capture-train" class="button" ${!fixedActive || !active || !!candidate || running ? 'disabled' : ''}>${tr('记录训练姿态', 'Capture training pose')}</button></div>`,
+        fit: `<div class="geometry-step"><b>${tr('求解临时针尖位置', 'Solve tip position')}</b><p class="hint">${tr('最少 8 组，推荐 10 组，求解后冻结候选以供独立验证', 'Minimum 8, recommended 10 poses, candidate frozen for validation')}</p><button id="geometry-solve" class="button" ${!fixedActive || training < 8 || !!candidate || running ? 'disabled' : ''}>${tr('求解固定点模型', 'Solve fixed-point model')}</button></div>`,
+        validation: `<div class="geometry-step"><b>${tr('独立验证', 'Independent validation')}　${validation} / 5</b><p class="hint">${tr('另外使用至少 5 个新的末端姿态，不参与求解', 'Capture at least 5 new wrist orientations excluded from the fit')}</p><button id="geometry-capture-validation" class="button" ${!active || !candidate || running ? 'disabled' : ''}>${tr('记录验证姿态', 'Capture validation pose')}</button></div><div class="geometry-step"><b>${tr('验收阈值', 'Acceptance limits')}</b><div class="geometry-fields"><label>RMS (mm)<input id="geometry-rms" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryRms)}"></label><label>${tr('最大误差', 'Max error')} (mm)<input id="geometry-max" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryMax)}"></label></div><button id="geometry-validate" class="button primary" ${validation < 5 || !candidate || running ? 'disabled' : ''}>${tr('计算独立验证结果', 'Validate held-out poses')}</button></div>`,
         result: `<h3>${tr('几何实验结果', 'Geometry experiment results')}</h3>
       <div class="geometry-stats"><div><small>${tr('训练 RMS', 'Training RMS')}</small><strong>${candidate ? fmt(candidate.training_rms_mm) + ' mm' : '—'}</strong></div><div><small>${tr('独立 RMS', 'Validation RMS')}</small><strong>${report ? fmt(report.rms_mm) + ' mm' : '—'}</strong></div><div><small>${tr('最大偏差', 'Maximum error')}</small><strong>${report ? fmt(report.max_mm) + ' mm' : '—'}</strong></div><div><small>${tr('条件数', 'Condition number')}</small><strong>${candidate ? fmt(candidate.condition) : '—'}</strong></div></div>
       ${candidate ? `<h4>${tr('针尖偏移（相对于末端 Frame）', 'Tip offset (in parent frame)')}</h4><div class="geometry-vector">${candidate.tcp_xyz_m.map((v, i) => `<span>${'XYZ'[i]} ${fmt(v * 1000)} mm</span>`).join('')}</div>` : `<p class="hint">${tr('完成训练采样并求解后，在此查看数值结果', 'Capture and fit training poses to view results')}</p>`}
       ${report ? `<div class="geometry-result ${report.passed ? 'is-pass' : 'is-warning'}">${report.passed ? tr('独立一致性验证通过', 'Independent consistency passed') : tr('独立一致性验证未通过', 'Independent consistency failed')}　${validation} ${tr('组验证姿态', 'validation poses')}</div><h4>${tr('每组验证的三维残差范数', 'Per-pose residual norms')}</h4><div class="geometry-error-list">${report.errors_mm.map((v, i) => `<span>#${i + 1}　${fmt(v)} mm</span>`).join('')}</div>` : ''}
       <p class="hint">${tr('固定点残差用于评价跨姿态一致性；本方法标定 TCP 平移，朝向沿用采样参考 Frame；绝对定位精度需另行测量', 'Fixed-point residuals measure cross-pose consistency. TCP translation is fitted and sampling-frame orientation is retained; absolute accuracy requires a separate measurement')}</p>
-      ${fixed.read_only ? `<button type="button" class="button" data-studio-reveal="${esc(fixed.directory)}">${tr('打开原始记录','Open original record')}</button>` : selectedPurpose === 'diagnostic' ? `<p class="geometry-note">${tr('诊断模式导出 FK 实验报告；如需生成工具配置，请选择 TCP 标定', 'Diagnostic mode exports an FK report; choose TCP calibration to generate tool configuration')}</p><button id="geometry-report" class="button" ${!report ? 'disabled' : ''}>${tr('导出 FK 验证报告', 'Export FK report')}</button>` : `<p class="geometry-note">${tr('独立验证通过后，预览工具坐标系变化，再导出或采用独立机械臂 Profile', 'After independent validation, preview the tool-frame changes, then export or adopt a separate manipulator Profile')}</p><div class="workspace-actions"><button id="geometry-preview-tcp" class="button" ${!report?.passed || running ? 'disabled' : ''}>${tr('预览 TCP 配置差异', 'Preview TCP changes')}</button><button id="geometry-export-tcp" class="button" ${!report?.passed || running ? 'disabled' : ''}>${tr('导出完整 TCP 配置', 'Export complete TCP configuration')}</button><button id="geometry-apply-tcp" class="button primary" ${!report?.passed || !geometryTcpViewState().preview || geometryTcpSessionActive() || running ? 'disabled' : ''}>${tr('采用为独立机械臂 Profile', 'Adopt as separate manipulator Profile')}</button></div>${geometryTcpSessionActive() && report?.passed ? `<p class="hint">${tr('导出可在连接期间进行；采用配置前请先失能并断开会话', 'Export is available while connected; disable and disconnect before adopting')}</p>` : ''}${geometryTcpSummaryHtml()}`}
-      <p id="geometry-output-path" class="hint"></p>`,
+      ${fixed.read_only ? studioFilePathHtml(fixed.directory,tr('原始记录','Original record')) : selectedPurpose === 'diagnostic' ? `<p class="geometry-note">${tr('诊断模式导出 FK 实验报告；如需生成工具配置，请选择 TCP 标定', 'Diagnostic mode exports an FK report; choose TCP calibration to generate tool configuration')}</p><button id="geometry-report" class="button" ${!report ? 'disabled' : ''}>${tr('导出 FK 验证报告', 'Export FK report')}</button>` : `<p class="geometry-note">${tr('独立验证通过后，预览工具坐标系变化，再导出或采用独立机械臂 Profile', 'After independent validation, preview the tool-frame changes, then export or adopt a separate manipulator Profile')}</p><div class="workspace-actions"><button id="geometry-preview-tcp" class="button" ${!report?.passed || running ? 'disabled' : ''}>${tr('预览 TCP 配置差异', 'Preview TCP changes')}</button><button id="geometry-export-tcp" class="button" ${!report?.passed || running ? 'disabled' : ''}>${tr('导出完整 TCP 配置', 'Export complete TCP configuration')}</button><button id="geometry-apply-tcp" class="button primary" ${!report?.passed || !geometryTcpViewState().preview || geometryTcpSessionActive() || running ? 'disabled' : ''}>${tr('采用为独立机械臂 Profile', 'Adopt as separate manipulator Profile')}</button></div>${geometryTcpSessionActive() && report?.passed ? `<p class="hint">${tr('导出可在连接期间进行；采用配置前请先失能并断开会话', 'Export is available while connected; disable and disconnect before adopting')}</p>` : ''}${geometryTcpSummaryHtml()}`}
+      <div id="geometry-output-path" role="status"></div>`,
     };
     const fixedContent=fixed.read_only?fixedPanels.result:studioTaskStagesHtml('geometry-fixed',fixed.directory||state.geometryExperimentId,fixedPanels,report?'result':candidate?'validation':fixedActive?'training':'setup');
     const fixedStatus=report||candidate||fixedActive?`<p class="geometry-task-status"><span class="result-badge ${report?.passed?'pass':report?'warn':'neutral'}">${report?tr(report.passed?'验证通过':'待审核',report.passed?'Validated':'Needs review'):candidate?tr('待验证','Pending validation'):tr('采样中','Sampling')}</span></p>`:'';
@@ -7232,7 +7355,21 @@ function geometryPanelHtml(includeControls = true) {
       <p class="geometry-note">${tr('本测试不自动测量接触误差，触点是否对准及目标直径由用户自行目视判断，不可直接将针尖直径当作重复定位精度', 'No automatic contact-error measurement is made; assess alignment visually, and do not equate tip diameter with calibrated repeatability')}</p>
 `,
     },state.geometryContactReady?'capture':'setup');
-    return `${includeControls ? calibrationQuickControlsHtml() : ''}<div id="geometry-task-panel" class="workspace-subpage-content" data-studio-subpage-panel="geometry" data-studio-subpage-key="${esc(state.geometryTab)}">${state.geometryTab === 'fixed' ? fixedStatus+fixedContent : repeatContent}</div>`;
+    const fixedTab = state.geometryTab === 'fixed';
+    const content = fixedTab ? fixedStatus + fixedContent : repeatContent;
+    return `${includeControls ? calibrationQuickControlsHtml() : ''}<div id="geometry-task-panel" class="workspace-subpage-content" data-studio-subpage-panel="geometry" data-studio-subpage-key="${esc(state.geometryTab)}">
+        ${fixed.read_only ? content : `<div class="geometry-workflow">
+            <div class="geometry-workflow-main">${content}</div>
+            <aside class="geometry-support">
+                <div class="geometry-method">
+                    <h3>${fixedTab ? tr('采样方法', 'Sampling method') : tr('测试路线', 'Test path')}</h3>
+                    <p class="hint">${fixedTab ? tr('用不同末端姿态接触同一固定点，拟合针尖偏移，再用独立姿态验证', 'Touch the same fixed point from different wrist poses, fit the tip offset, then validate with independent poses') : tr('示教从触点 B 撤至安全点 A，测试从 A 倒放至 B，再正放撤回 A', 'Teach from contact B to safe point A, then test from A to B in reverse and return to A in the recorded direction')}</p>
+                </div>
+                ${workspaceContextNoteHtml('geometry')}
+                ${fixedTab ? studioGeometryRecordsHtml(fixed.records) : ''}
+            </aside>
+        </div>`}
+    </div>`;
 }
 function refreshGeometryPanel(resetScroll = false) {
     if (state.page !== 'geometry') return;
@@ -7253,7 +7390,7 @@ function refreshGeometryPanel(resetScroll = false) {
         const key = item.id || item.querySelector('summary')?.textContent.trim() || String(index);
         if (details.has(key)) item.open = details.get(key);
     }
-    wireGeometry(); wireCalibrationQuickControls(); bindStudioTaskDetails(panel); bindWorkspaceLayout();
+    wireGeometry(); wireCalibrationQuickControls(); bindStudioTaskDetails(panel); syncWorkspaceLayout();
     window.serialArmStudio?.enhanceSelects();
     if (document.querySelector('[data-profile-field]')) restoreProfileFields();
     if (state.setupFocus?.page === state.page) focusSetupTarget(); refreshCalibrationQuickControls();
@@ -7274,13 +7411,13 @@ function refreshGeometryPanel(resetScroll = false) {
     window.serialArmStudio?.finishContentChange($('page'), renderedPageViewKey);
 }
 function geometryPage() {
-    if(state.geometryState?.read_only)return pageHead(pageLabel(),'')+geometryPanelHtml(false);
+    if(state.geometryState?.read_only)return pageHead(pageLabel(),'')+`<section class="studio-geometry-record">${geometryPanelHtml(false)}</section>`;
     return pageHead(pageLabel(), '', workspaceSessionActionHtml())
-        + workspaceLayoutHtml(`<div class="workspace-panel calibration-panel geometry-panel">${geometryPanelHtml(false)}</div>` + workspaceContextNoteHtml('geometry'), '', t(workbenchConnected() ? 'actualTelemetry' : 'offlineWaiting'));
+        + workspaceLayoutHtml(`<div class="workspace-panel calibration-panel geometry-panel">${geometryPanelHtml(false)}</div>`, {note:t(workbenchConnected() ? 'actualTelemetry' : 'offlineWaiting')});
 }
 
 function calibrationPage() {
-    return pageHead(pageLabel(), '', workspaceSessionActionHtml()) + workspaceLayoutHtml(workspaceTaskPresentationHtml(), calibrationComOverlayHtml());
+    return pageHead(pageLabel(), '', workspaceSessionActionHtml()) + workspaceLayoutHtml(workspaceTaskPresentationHtml(), {overlay:calibrationComOverlayHtml()});
 }
 let workspaceMount = null;
 async function mountWorkbenchView() {
@@ -7466,7 +7603,7 @@ function updateWorkbenchLive() {
         Object.entries(states).forEach(([id, can]) => { const button = $(id); if (button) button.disabled = !can; });
         document.querySelectorAll('[data-verify-scale-index],[data-verify-scale-slider]').forEach(input => input.disabled = !dragging);
     }
-    refreshWorkbenchStatus(); updateWorkbenchControlState(); refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateWorkbenchModel(); if (state.page === 'workbench' && state.workbenchTab === 'replay') { const r = x.teach_replay || {}; const phase = $('teach-replay-phase'); if (phase) phase.textContent = ({idle:busyText('未开始','Idle'),recording:busyText('正在记录','Recording'),ready:busyText('轨迹已就绪','Ready'),playing:busyText('正在回放','Playing'),failed:busyText('任务失败','Failed')})[r.phase] || busyText('未开始','Idle'); const completed = $('teach-completed'); if (completed) completed.textContent = busyText('已完成单程 ','Completed one-way trips ') + Number(r.completed || 0); const error = $('teach-replay-error'); if (error) error.textContent = r.error ? teachReplayShortError(r.error) : ''; } if (['calibration','geometry'].includes(state.page) || (state.page === 'workbench' && state.workbenchTab === 'replay')) updateStartGhost(); updateMotionCompletion(x); const c = x.calibration || {}; const kind = $('cal-task-kind'), phase = $('cal-task-phase'), progress = $('cal-task-progress'), trajectory = $('cal-task-trajectory'), error = $('cal-task-error'); if (kind) kind.textContent = calibrationTaskKindText(c.kind || 'none'); if (phase) phase.textContent = calibrationTaskPhaseText(c.phase || 'idle'); if (progress) progress.textContent = c.expected ? `${c.captured || 0}/${c.expected}` : '—'; if (trajectory) trajectory.textContent = String(c.trajectory_samples ?? '—'); if (error) error.textContent = c.error ? localizedError(c.error) : '—'; if (c.phase === 'complete' && state.calibrationFlow === 'friction') { state.calibrationFlow = 'complete'; operation(loadAdmittance); } refreshFrictionReplayControls(); refreshObservationCalibrationControls(); updateModelCalibrationLive(); updateModelCalibrationTaskOverlay(); refreshWorkspaceTelemetryRows(); if (state.page === 'diagnostics'||state.page==='workbench'&&state.workbenchTab==='monitor') drawWorkbenchChart();
+    refreshWorkbenchStatus(); updateWorkbenchControlState(); refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateWorkbenchModel(); if (state.page === 'workbench' && state.workbenchTab === 'replay') { const r = x.teach_replay || {}; const phase = $('teach-replay-phase'); if (phase) phase.textContent = ({idle:busyText('未开始','Idle'),recording:busyText('正在记录','Recording'),ready:busyText('轨迹已就绪','Ready'),playing:busyText('正在回放','Playing'),failed:busyText('任务失败','Failed')})[r.phase] || busyText('未开始','Idle'); const completed = $('teach-completed'); if (completed) completed.textContent = busyText('已完成单程 ','Completed one-way trips ') + Number(r.completed || 0); const error = $('teach-replay-error'); if (error) error.textContent = r.error ? teachReplayShortError(r.error) : ''; } if (['calibration','geometry'].includes(state.page) || (state.page === 'workbench' && state.workbenchTab === 'replay')) updateStartGhost(); updateMotionCompletion(x); const c = x.calibration || {}; const kind = $('cal-task-kind'), phase = $('cal-task-phase'), progress = $('cal-task-progress'), trajectory = $('cal-task-trajectory'), error = $('cal-task-error'); if (kind) kind.textContent = calibrationTaskKindText(c.kind || 'none'); if (phase) phase.textContent = calibrationTaskPhaseText(c.phase || 'idle'); if (progress) progress.textContent = c.expected ? `${c.captured || 0}/${c.expected}` : '—'; if (trajectory) trajectory.textContent = String(c.trajectory_samples ?? '—'); if (error) error.textContent = c.error ? localizedError(c.error) : ''; if (c.phase === 'complete' && state.calibrationFlow === 'friction') { state.calibrationFlow = 'complete'; operation(loadAdmittance); } refreshFrictionReplayControls(); refreshObservationCalibrationControls(); updateModelCalibrationLive(); updateModelCalibrationTaskOverlay(); refreshWorkspaceTelemetryRows(); if (state.page === 'diagnostics'||state.page==='workbench'&&state.workbenchTab==='monitor') drawWorkbenchChart();
 }
 function updateModelCalibrationComparison() {
     if (!modelView || state.page !== 'calibration') return;
@@ -7952,21 +8089,42 @@ function drawWorkbenchChart() {
 }
 
 function runPage() {
-    const mode=state.mode;
-    return pageHead(pageLabel(),'',button('launch-session','launch','run','primary'))+
-        `<div class="studio-directory"><p class="hint">${esc(t(mode+'Desc'))}</p><div id="studio-run-status">${studioAdapterStatus(mode)}</div>${studioDeliveryResources()}</div>`;
+    return pageHead(pageLabel(),'',button('launch-session','launch','run','primary'))+studioIntegrationRunHtml(state.mode);
 }
 function diagnosticsPage() {
     const checks = [{ name: 'installation', ok: !!state.status.installed, detail: state.status.prefix || t('notInstalled') }, ...(state.info?.checks || [])];
-    const connect = `<div class="workspace-actions">${workspaceSessionActionHtml()}${button('check-now', 'checkNow', 'refresh')}</div>`;
-    const snapshot = workbenchConnected() && state.telemetry?.valid ? `<section class="card diagnostic-live"><div class="card-head"><div><h2 class="section-title">${busyText('实时执行器诊断', 'Live actuator diagnostics')}</h2><p>${busyText('来自当前原生控制会话的反馈', 'Feedback from the current native session')}</p></div></div><div class="card-body">${workbenchStatusBar()}${diagnosticsPanelHtml()}</div></section>` : `<section class="studio-shell-diagnostic-empty"><h2>${busyText('等待实时反馈','Waiting for live feedback')}</h2><p>${busyText('当前没有实时硬件反馈，请检查连接，必要时明确启动控制工作台会话', 'No live hardware feedback; inspect the connection or explicitly connect the control workspace')}</p></section>`;
-    const checkRows = checks.map(c => `<div class="diag-row"><span class="dot ${c.ok ? 'ready' : 'error'}"></span><span class="name">${t(c.name)}</span><span class="detail">${esc(c.detail)}</span><span class="state ${c.ok ? '' : 'error'}">${t(c.ok ? 'pass' : 'fail')}</span></div>`).join('');
-    return pageHead('diagTitle', '', connect) + `<div class="studio-shell-diagnostics"><div class="studio-shell-diagnostic-overview">${snapshot}${card('checks', '', 'diagnostics', checkRows)}</div><details class="diagnostic-settings studio-shell-diagnostic-details"><summary>${busyText('Profile 与连接覆盖设置', 'Profile and connection overrides')}</summary><div class="studio-shell-details-body">${connectionSettingsHtml()}</div></details><details class="studio-shell-diagnostic-details"><summary>${t('installHelp')}</summary><div class="studio-shell-details-body studio-shell-install-help"><p class="hint">${t('installHelpSub')}</p><p>${t('installHint')}</p><div><h3>${busyText('独立运行 Core 与图形工作台','Standalone Core and desktop workspace')}</h3><pre class="install-command"><code>./install.sh --preset standalone --yes</code></pre></div><div><h3>${busyText('可选 ROS2 与 MoveIt 适配层','Optional ROS2 and MoveIt adapters')}</h3><pre class="install-command"><code>./install.sh --preset ros2 --yes</code></pre></div><p class="hint">${t('validationHint')}</p></div></details></div>`;
+    const connect = `${workspaceSessionActionHtml()}${button('check-now', 'checkNow', 'refresh')}`;
+    const live = workbenchConnected() && state.telemetry?.valid;
+    const snapshot = live ? `<section class="card diagnostic-live"><div class="card-head"><h2 class="section-title">${busyText('实时反馈','Live feedback')}</h2></div><div class="card-body">${diagnosticsPanelHtml()}</div></section>` : `<section class="studio-shell-diagnostic-empty"><span class="diagnostic-snapshot-icon">${icon('plug')}</span><div><h2>${busyText('等待实时反馈','Waiting for live feedback')}</h2><p>${busyText('连接工作台后可查看关节和执行器反馈','Connect the workspace to inspect joint and actuator feedback')}</p></div></section>`;
+    const checkRows = checks.map(c => {
+        const detail = String(c.detail ?? '');
+        const value = c.name!=='device' && studioIsAbsolutePath(detail) ? studioFilePathHtml(detail,'',c.ok) : esc(detail);
+        return `<div class="diag-row"><span class="dot ${c.ok ? 'ready' : 'error'}"></span><span class="name">${t(c.name)}</span><div class="detail">${value}</div><span class="state ${c.ok ? '' : 'error'}">${t(c.ok ? 'pass' : 'fail')}</span></div>`;
+    }).join('');
+    const completed = checks.filter(c => c.ok).length;
+    const health = `<section class="diagnostic-health card"><div class="card-head">${icon('diagnostics')}<h2 class="section-title">${t('checks')}</h2><span class="diagnostic-count">${completed} / ${checks.length} ${busyText('项通过','passed')}</span></div><div class="card-body">${checkRows}</div></section>`;
+    return pageHead('diagTitle', '', connect) + `<div class="studio-shell-diagnostics"><div class="studio-shell-diagnostic-overview">${live ? snapshot + health : health + snapshot}</div><details class="diagnostic-settings studio-shell-diagnostic-details"><summary>${busyText('Profile 与连接覆盖设置', 'Profile and connection overrides')}</summary><div class="studio-shell-details-body">${connectionSettingsHtml()}</div></details><details class="studio-shell-diagnostic-details"><summary>${t('installHelp')}</summary><div class="studio-shell-details-body studio-shell-install-help"><p class="hint">${t('installHelpSub')}</p><p>${t('installHint')}</p><div><h3>${busyText('独立运行 Core 与图形工作台','Standalone Core and desktop workspace')}</h3><pre class="install-command"><code>./install.sh --preset standalone --yes</code></pre></div><div><h3>${busyText('可选 ROS2 与 MoveIt 适配层','Optional ROS2 and MoveIt adapters')}</h3><pre class="install-command"><code>./install.sh --preset ros2 --yes</code></pre></div><p class="hint">${t('validationHint')}</p></div></details></div>`;
 }
 function settingsPage() {
-    const appearance = `<section class="card studio-shell-setting-section"><div class="card-head">${icon('sun')}<h2 class="section-title">${t('appearance')}</h2></div><div class="card-body"><div class="segmented" role="group" aria-label="${t('appearance')}">${['system', 'dark', 'light'].map(theme => `<button type="button" data-theme="${theme}" aria-pressed="${theme === state.theme}" class="${theme === state.theme ? 'active' : ''}">${t(theme)}</button>`).join('')}</div><div class="font-ligature-setting"><label class="compact-checkbox" for="font-ligatures"><input type="checkbox" role="switch" id="font-ligatures" aria-checked="${state.fontLigatures !== false}" ${state.fontLigatures !== false ? 'checked' : ''}><span>${busyText('编程连字','Programming ligatures')}</span></label><code aria-label="${busyText('连字示例','Ligature sample')}">!= =&gt; -&gt;</code></div></div></section>`;
-    const language = `<section class="card studio-shell-setting-section"><div class="card-head">${icon('settings')}<h2 class="section-title">${t('language')}</h2></div><div class="card-body"><div class="segmented" role="group" aria-label="${t('language')}"><button type="button" data-language="zh-CN" aria-pressed="${state.language === 'zh-CN'}" class="${state.language === 'zh-CN' ? 'active' : ''}">简体中文</button><button type="button" data-language="en" aria-pressed="${state.language === 'en'}" class="${state.language === 'en' ? 'active' : ''}">English</button></div></div></section>`;
-    return pageHead('settingsTitle', 'settingsDesc', `<button id="settings-back" class="button">${busyText('返回', 'Back')}</button>`) + `<div class="grid settings-grid studio-shell-settings">${appearance}${language}<section class="card graphics-settings studio-shell-setting-section"><div class="card-head">${icon('model')}<h2 class="section-title">${busyText('三维渲染', '3D rendering')}</h2></div><div class="card-body" id="graphics-settings-body">${graphicsSettingsBodyHtml()}</div></section></div><p class="studio-shell-settings-note">${t('prefsNote')}</p>`;
+    const appearance = ['system','dark','light'].map(theme =>
+        `<button type="button" data-theme="${theme}" aria-pressed="${theme===state.theme}" class="${theme===state.theme?'active':''}">${t(theme)}</button>`).join('');
+    const language = [['zh-CN','简体中文'],['en','English']].map(([key,label]) =>
+        `<button type="button" data-language="${key}" aria-pressed="${state.language===key}" class="${state.language===key?'active':''}">${label}</button>`).join('');
+    return pageHead('settingsTitle','settingsDesc',`<button id="settings-back" class="button">${busyText('返回','Back')}</button>`)+
+        `<div class="studio-app-settings">
+            <div class="studio-app-settings-layout">
+                <section class="studio-settings-surface">
+                    <header><span class="integration-symbol">${icon('sun')}</span><h2>${t('appearance')}</h2></header>
+                    <div class="studio-settings-choice"><h3>${busyText('主题','Theme')}</h3><div class="segmented" role="group" aria-label="${t('appearance')}">${appearance}</div></div>
+                    <div class="font-ligature-setting"><label class="compact-checkbox" for="font-ligatures"><input type="checkbox" role="switch" id="font-ligatures" aria-checked="${state.fontLigatures!==false}" ${state.fontLigatures!==false?'checked':''}><span>${busyText('编程连字','Programming ligatures')}</span></label><code aria-label="${busyText('连字示例','Ligature sample')}">!= =&gt; -&gt;</code></div>
+                    <div class="studio-settings-choice"><h3>${t('language')}</h3><div class="segmented" role="group" aria-label="${t('language')}">${language}</div></div>
+                </section>
+                <section class="studio-settings-surface graphics-settings">
+                    <header><span class="integration-symbol">${icon('model')}</span><h2>${busyText('三维渲染','3D rendering')}</h2></header>
+                    <div id="graphics-settings-body">${graphicsSettingsBodyHtml()}</div>
+                </section>
+            </div>
+        </div>`;
 }
 async function mountDescriptionView() {
     return mountPageModelView('description', 'description-viewport', () => state.descriptionAnalysis?.preview, view => {
@@ -7995,9 +8153,11 @@ async function openLibraryEntry(id) {
     state.profileDirty = false; clearProfileFormState(); state.profileGroup = 'model';
     const modelError = await preloadAvailableProfileModel();
     if (!profileContextCurrent(context) || profileSelectionLocked()) return false;
+    const previewUnavailable = modelError && graphicsState.current?.payload === state.modelData && graphicsState.current?.fault?.category === 'graphics';
     state.page = 'lifecycle';
     await save(); shell();
-    if (modelError) toast(modelError,true);
+    if (previewUnavailable) toast(busyText('三维预览不可用，可继续配置','3D preview is unavailable. Configuration can continue'));
+    else if (modelError) toast(modelError,true);
 }
 async function importProfileSource(source) {
     const found = await blockingOperation(busyText('正在检查 Profile', 'Inspecting Profile'), () => api.request('profile_source_inspect', { source }));
@@ -8007,7 +8167,8 @@ async function importProfileSource(source) {
     if (candidates.length > 1) {
         selected = await new Promise(resolve => {
             const dialog = $('confirm-dialog');
-            dialog.innerHTML = `<h3>${t('importExternalProfile')}</h3><p>${state.language === 'en' ? 'Choose the Profile to register' : '选择要加入 Profile Library 的 Profile'}</p><div class="field"><select id="import-profile-choice">${candidates.map((x, i) => `<option value="${i}">${esc(x.profile)}　${esc(x.profile_file)}</option>`).join('')}</select></div><div class="actions"><button id="import-cancel" class="button">${t('cancel')}</button><button id="import-confirm" class="button primary">${t('addToLibrary')}</button></div>`;
+            dialog.innerHTML = `<h3>${t('importExternalProfile')}</h3><p>${state.language === 'en' ? 'Choose the Profile to register' : '选择要加入 Profile Library 的 Profile'}</p><div class="field"><select id="import-profile-choice">${candidates.map((x, i) => `<option value="${i}">${esc(x.profile)}　${esc(studioFileName(x.profile_file || ''))}</option>`).join('')}</select></div><div id="import-profile-file">${studioFilePathHtml(candidates[0].profile_file)}</div><div class="actions"><button id="import-cancel" class="button">${t('cancel')}</button><button id="import-confirm" class="button primary">${t('addToLibrary')}</button></div>`;
+            $('import-profile-choice').onchange = event => { $('import-profile-file').innerHTML=studioFilePathHtml(candidates[Number(event.target.value)]?.profile_file); };
             showWorkspaceDialog(dialog);
             $('import-cancel').onclick = () => { dialog.close(); resolve(null); };
             $('import-confirm').onclick = () => { const choice = candidates[Number($('import-profile-choice').value) || 0]; dialog.close(); resolve(choice); };
@@ -8220,7 +8381,7 @@ function capturePageView(root = $('page')) {
     const locate=node=>{
         if(node===root)return {root:true};
         if(!root.contains(node))return {outside:true};
-        for(const attr of ['id','data-readiness-section','data-lifecycle-stage','data-commissioning-path','data-profile-field','data-review-stage','data-profile-group','data-profile-parking-path','data-gain-purpose','data-gain-result','data-tool-query']){
+        for(const attr of ['id','data-readiness-section','data-lifecycle-stage','data-commissioning-path','data-profile-field','data-review-stage','data-profile-group','data-profile-parking-path','data-gain-purpose','data-gain-result','data-tool-query','data-studio-file-path']){
             if(!node.hasAttribute(attr))continue;
             const selector=`[${attr}="${CSS.escape(node.getAttribute(attr))}"]`;
             return {selector,index:[...root.querySelectorAll(selector)].indexOf(node)};
@@ -8331,7 +8492,8 @@ function syncRuntimePanel() {
     if (!page || !runtime) return;
     const visible = state.page==='run' && (!active() || state.session.mode===state.mode);
     runtime.classList.toggle('is-hidden', !visible);
-    placeRuntimePanel(visible ? page.querySelector(':scope > .studio-page-body') || page : page.parentElement);
+    const host = page.querySelector('.integration-runtime-host') || page.querySelector(':scope > .studio-page-body') || page;
+    placeRuntimePanel(visible ? host : page.parentElement);
 }
 function render(options = {}) {
     if (renderedPage === state.page && refreshWorkspacePanel(options.resetScroll===true)) { syncRuntimePanel(); return; }
@@ -8546,7 +8708,6 @@ async function navigate(page) {
             const readiness = await api.request('readiness', { config }); if (!current()) return;
             state.readiness = readiness;
         }
-        if(page==='studio_directory'&&state.studioDirectory==='geometry-fixed')await refreshGeometryState({list_records:true});
         if (page === 'geometry' && state.config.profile) {
             await refreshGeometryState();
             if(!current())return;
@@ -8575,7 +8736,7 @@ function bindPage() {
     bindGraphicsActions();
     wireCalibrationQuickControls();
     observeRobotOperationHeader();
-    bindWorkspaceLayout();
+    syncWorkspaceLayout();
     document.querySelectorAll('[data-start-intent]').forEach(button => button.onclick = () => operation(() => startIntent(button.dataset.startIntent)));
     bindProfileManager($('page'));
     if ($('library-home')) $('library-home').onclick = () => state.config.profile ? studioNavigate('lifecycle') : resetToStart();
@@ -8617,8 +8778,6 @@ function bindPage() {
         switchProfileGroup(button.dataset.profileGroup);
     });
     if ($('profile-group-select')) $('profile-group-select').onchange = event => switchProfileGroup(event.target.value);
-    const sourcePanel = document.querySelector('.model-inspector') || document.querySelector('.parameter-card');
-    if (sourcePanel) sourcePanel.onclick = event => {if (event.target.closest('[data-urdf-source]')) operation(()=>api.revealFile(state.page === 'model' ? state.modelData.urdf : state.profileEditor.urdf_path));};
     document.querySelectorAll('[data-choice-selector]').forEach(select => select.addEventListener('change', () => {
         const wrapper = select.closest('.hardware-choice');
         const input = wrapper?.querySelector('[data-profile-field]');
@@ -8810,7 +8969,7 @@ function bindPage() {
             const reason=receipt?.receipt?.summary?.binding_error || receipt?.receipt?.summary?.reason || '';
             refreshCapabilityDiagnostics();
             const message=receipt?.response_validated===true?busyText('响应验收已保存，重新连接后应用','Response acceptance saved; reconnect to apply'):receipt?busyText('响应记录已保存，尚未通过验收','Response recording saved; acceptance not passed'):busyText('响应记录已导出','Response recording exported');
-            toast(`${message}${receipt?.requires_reconnect&&receipt.response_validated!==true?busyText('；重新连接后应用当前许可','; reconnect to apply current permissions'):''}${reason?'　'+reason:''}　${result.path}`);
+            toast(`${message}${receipt?.requires_reconnect&&receipt.response_validated!==true?busyText('；重新连接后应用当前许可','; reconnect to apply current permissions'):''}${reason?'　'+reason:''}`,false,result.path);
         });
         document.querySelectorAll('[data-target-joint]').forEach(input => {
             input.oninput = () => editWorkbenchTarget(Number(input.dataset.targetJoint), input.value);
@@ -8856,7 +9015,7 @@ function bindPage() {
         if ($('friction-record-start')) $('friction-record-start').onclick = () => blockingOperation(busyText('正在开始示教记录', 'Starting demonstration recording'), async () => { if (state.calibrationFlow === 'friction-ready') state.calibrationFlow = 'friction'; await workbenchRequest('friction_record_begin'); render(); });
         if ($('friction-record-stop')) $('friction-record-stop').onclick = () => blockingOperation(busyText('正在结束示教并处理轨迹', 'Stopping demonstration and processing trajectory'), () => workbenchRequest('friction_record_stop'));
         if ($('friction-replay')) $('friction-replay').onclick = () => frictionConfirm();
-        if ($('export-session')) $('export-session').onclick = () => artifactExport($('export-session'), async () => { const r = await api.request('workbench_export', { profile: state.config.profile, core: state.info?.resources?.core || '' }); toast(`Exported ${r.samples} samples　${r.path}`); });
+        if ($('export-session')) $('export-session').onclick = () => artifactExport($('export-session'), async () => { const r = await api.request('workbench_export', { profile: state.config.profile, core: state.info?.resources?.core || '' }); toast(busyText(`已导出 ${r.samples} 个样本`,`Exported ${r.samples} samples`),false,r.path); });
         const gravityAction = async (method, params = {}) => {
             const snapshot = await workbenchRequest(method, params);
             if (snapshot && typeof snapshot === 'object') applyWorkbenchSnapshot(snapshot);
@@ -8940,7 +9099,7 @@ function bindPage() {
             const gainPurposes = kind === 'gain' ? selectedGainPurposes() : null;
             if (gainPurposes && !gainPurposes.length) throw new Error(busyText('请先勾选已完成测量的用途','Select measured gain uses first'));
             const result = await api.request('calibration_tool_export', { kind, directory, destination, report, candidate_source: kind === 'gravity' ? state.modelCalibrationCandidateSource : 'online', ...selectedCandidateParams(kind), ...(gainPurposes ? {gain_purposes:gainPurposes} : {}) });
-            toast((state.language === 'en' ? 'Calibration result exported: ' : '标定成果已导出 ') + result.path + (result.context_warnings?.length ? busyText('　当前配置已变化或无法完整核对；导出采用标定时配置，详情见包内 README.txt', '　Current settings changed or could not be fully checked; exported settings come from the calibration snapshot. See README.txt in the archive') : '') + (result.review_required ? (state.language === 'en' ? '　Review only, friction disabled when unverified' : '　仅供人工审核，未通过的摩擦补偿已禁用') : ''));
+            toast(busyText('标定成果已导出','Calibration result exported') + (result.context_warnings?.length ? busyText('　当前配置已变化或无法完整核对；导出采用标定时配置，详情见包内 README.txt', '　Current settings changed or could not be fully checked; exported settings come from the calibration snapshot. See README.txt in the archive') : '') + (result.review_required ? (state.language === 'en' ? '　Review only, friction disabled when unverified' : '　仅供人工审核，未通过的摩擦补偿已禁用') : ''),false,result.path);
         }));
         if ($('calibration-finish-teaching')) $('calibration-finish-teaching').onclick = () => blockingOperation(busyText('正在保存示教任务', 'Saving demonstration'), async () => {
             const result = await workbenchRequest('model_calibration_finish_teaching', modelCalibrationTaskParams());

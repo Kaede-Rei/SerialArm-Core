@@ -183,10 +183,13 @@ summary:hover { color: var(--accent-text); }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):hover { background-color:var(--hover); border-radius:6px; }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):active { background-color:var(--selected); }
 :where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):not(:where(.primary,.danger,.title-button.close,[data-studio-selection])):active { background-color:var(--selected); }
-summary { transition:color var(--motion-feedback) var(--motion-ease),background-color var(--motion-feedback) var(--motion-ease); }
-summary:hover { background-color:var(--hover); }
-summary:active { background-color:var(--selected); }
-summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; border-radius: 4px; }
+summary {
+  max-inline-size:100%; padding:7px 10px; border-radius:8px; overflow-wrap:anywhere;
+  transition:color var(--motion-feedback) var(--motion-ease),background-color var(--motion-feedback) var(--motion-ease);
+}
+summary:hover { background-color:color-mix(in srgb,var(--brand-surface) 64%,var(--card)); }
+summary:active { background-color:var(--nav-active-bg); }
+summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
 /* One native disclosure indicator across rows, cards and diagnostics. */
 :root details { --studio-disclosure-progress:0; }
 :root details[open] { --studio-disclosure-progress:1; }
@@ -196,7 +199,8 @@ summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3
 :root details > summary::before { content:''; display:inline-block; flex:none; width:8px; height:8px; margin-inline:2px 12px; border:0; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; background:none; vertical-align:2px; transform:rotate(calc(-45deg + 90deg * var(--studio-disclosure-progress))); transform-origin:center; transition:none; }
 :root :is(.readiness-fold,.profile-setup-guide,.model-pose-controls,.model-display-options,.hardware-subgroup) > summary::before { margin:0; }
 :root details.hardware-subgroup > summary { justify-content:flex-start; }
-:root details.hardware-subgroup > summary small { margin-inline-start:auto; }
+:root details.hardware-subgroup > summary > span { min-inline-size:0; }
+:root details.hardware-subgroup > summary > small { flex:none; margin-inline-start:auto; white-space:nowrap; }
 .button.icon { padding: 5px; }
 .segmented button { font-size:12px; }
 .segmented button.active { background: var(--card); color: var(--accent-text); box-shadow: inset 0 0 0 .5px var(--line); }
@@ -204,19 +208,18 @@ summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3
 [data-studio-segmented] > button { position:relative; z-index:1; }
 [data-studio-segmented] > label,[data-studio-segmented] > .switch-value { position:relative; z-index:1; }
 [data-studio-segmented] > .studio-segment-indicator { position:absolute; left:0; z-index:0; pointer-events:none; border:.5px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 1px 3px rgb(0 0 0 / 6%); }
-[data-studio-segmented]:not([data-studio-subpage-nav]) > .studio-segment-indicator { top:0; }
+[data-studio-segmented]:is(:not([data-studio-subpage-nav]),[data-studio-nav-axis="vertical"]) > .studio-segment-indicator { top:0; }
 [data-studio-segmented]:is(.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav]) > button:is(.active,[aria-pressed="true"],[aria-selected="true"],[aria-current]) { background-color:transparent; box-shadow:none; }
 .mode-buttons[data-studio-segmented] > button:is(.active,[aria-pressed="true"]),
 .parameter-switch[data-studio-segmented] .switch-value,
 .inertia-source-options[data-studio-segmented] > label:has(input:checked) { background:transparent; box-shadow:none; }
-.parameter-switch[data-studio-segmented] .switch-value { transition:none; }
 input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) calc(var(--studio-switch-progress) * 18%),transparent); }
 .mode-card[data-studio-selection],.mode-card[data-studio-selection]:hover { --studio-card-base:var(--card); --studio-card-selected:var(--tint); background:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--studio-card-base)); border-color:color-mix(in srgb,var(--brand-solid) calc(var(--studio-selection) * 100%),var(--line)); transition:box-shadow var(--motion-feedback) var(--motion-ease); }
 .mode-card[data-studio-selection]:hover { --studio-card-base:var(--hover); --studio-card-selected:var(--nav-active-hover); }
 .mode-card[data-studio-selection]:active { --studio-card-base:var(--selected); --studio-card-selected:var(--nav-active-pressed); }
 [data-studio-segmented] > button:not(:disabled):not([aria-disabled="true"]):hover { background-color:var(--hover); }
 [data-studio-segmented] > button:not(:disabled):not([aria-disabled="true"]):active { background-color:var(--selected); }
-[data-studio-subpage-nav] > .studio-segment-indicator { top:auto; bottom:0; height:2px; border:0; border-radius:2px; background:var(--accent-text); box-shadow:none; }
+[data-studio-subpage-nav]:not([data-studio-nav-axis="vertical"]) > .studio-segment-indicator { top:auto; bottom:0; z-index:2; height:2px; border:0; border-radius:2px; background:var(--accent-text); box-shadow:none; }
 /* JS drives current height with the ATIL panel spring. Native open semantics
    and mounted editors are retained; hidden children are inert while closing. */
 @supports selector(details::details-content) {
@@ -539,7 +542,7 @@ select.studio-native-select { position: absolute; width: 1px !important; height:
 .readiness-gain-checks p { margin: 0; font-size:12px; line-height: 1.7; }
 .readiness-inspection-records { display: grid; gap: 12px; }
 .readiness-inspection-records .readiness-record { padding: 14px 16px; line-height: 1.7; }
-.readiness-joint-check > summary { cursor: pointer; padding: 4px 0; font-weight: 600; }
+.readiness-joint-check > summary { cursor: pointer; font-weight: 600; }
 .readiness-joint-check[open] > summary { margin-bottom: 18px; }
 .readiness-joint-check .kv { grid-template-columns: minmax(140px,1fr) minmax(0,1.5fr); gap: 12px 18px; line-height: 1.7; }
 .readiness-joint-check dd { overflow-wrap: anywhere; }
@@ -579,7 +582,6 @@ select.studio-native-select { position: absolute; width: 1px !important; height:
 .graphics-diagnostic-section:last-child { margin-bottom: 0; }
 .graphics-diagnostic-section h4 { margin: 0 0 14px; font-size:14px; font-weight: 550; }
 details.graphics-diagnostic-section > summary { cursor: pointer; font-size:14px; font-weight: 550; line-height: 1.6; overflow-wrap: anywhere; }
-details.graphics-diagnostic-section > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 5px; border-radius: 2px; }
 details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .graphics-diagnostic-kv { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); gap: 10px 18px; margin: 0; font-size:12px; line-height: 1.7; }
 .graphics-diagnostic-kv dt { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
@@ -706,7 +708,6 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .gain-experiment-detail .calibration-step { padding: 0; margin: 0; border: 0; border-radius: 0; background: none; }
 .gain-record-json { max-height: 320px; overflow: auto; padding: 12px; background: var(--subtle); border: .5px solid var(--line); font:12px/1.6 ui-monospace,monospace; }
 .gain-diagnostic-warnings { padding-inline-start: 20px; font-size:12px; color: var(--muted); line-height: 1.7; }
-.gain-task-path { display: block; font-size:12px; overflow-wrap: anywhere; }
 :root:not(.light) .gain-page-heading h3 { font-weight: 500; }
 :root:not(.light) .gain-results h4,:root:not(.light) .gain-purpose-name h5 { font-weight: 400; }
 @media(max-width:600px) { .gain-calibration-page { padding: 16px; } .gain-live-times,.gain-time-summary { gap: 16px 24px; } .gain-purpose-summary { align-items: flex-start; } .gain-purpose-metric { width: 100%; } .gain-task-actions > .button { max-width: 100%; white-space: normal; } }
@@ -749,7 +750,8 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .parameter-switch { border-width: 1px; border-color: var(--line-strong); border-radius: 6px; height: 36px; }
 .parameter-subgroup,.parameter-subgroup.hardware-subgroup,.parameter-subgroup .parameter-subgroup { padding: 0; border: 0; border-radius: 0; background: none; }
 .parameter-subgroup + .parameter-subgroup { margin-top: 8px; }
-.parameter-subgroup > summary,.parameter-subgroup > legend { padding: 0; font-size:14px; line-height: 1.5; font-weight: 550; }
+.parameter-subgroup > summary,.parameter-subgroup > legend { font-size:14px; line-height:1.5; font-weight:550; }
+.parameter-subgroup > legend { padding:0; }
 .parameter-subgroup > summary small { margin-left: 8px; font-size:12px; font-weight: 400; color: var(--muted); }
 .parameter-subgroup > .parameter-fields { margin-top: 16px; }
 .parameter-subgroup .parameter-subgroup { padding-top: 16px; border-top: .5px solid var(--line); }
@@ -803,7 +805,7 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .workbench-model:has(#workbench-viewport > .empty-state) .workbench-model-note { position: absolute; left: 20px; bottom: 16px; background: none; padding: 0; color: var(--muted); font-size:12px; line-height: 1.6; font-family: inherit; letter-spacing: 0; }
 .model-toolbar label,.model-toolbar .model-offline,.model-legend,.tree-section > b,
 .tree-item,.tree-item small,.model-empty p,.joint-preview-head,.joint-preview-row label,
-.model-inspector .kv,.mono-block,.path-chip,.launch-command,.workbench-model-note,
+.model-inspector .kv,.mono-block,.launch-command,.workbench-model-note,
 .workspace-provenance,.workspace-provenance span,.workspace-meta,.status-strip,
 .calibration-locks > summary,.calibration-step > b,.geometry-step > b { font-size:12px; line-height: 1.6; }
 .joint-number { font-size:12px !important; }
@@ -816,8 +818,8 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 #page h3,#page h4,#page .calibration-entry-title,#page .capability-behavior .calibration-entry-title { font-size:14px; line-height: 1.5; }
 #page .summary-name,#page .geometry-stats strong,.robot-manager-heading h2 { font-size:16px; line-height: 1.5; }
 #page .geometry-note { border: .5px solid var(--line); padding: 12px; background: var(--subtle); border-radius: 6px; }
-code,pre,.mono-block,.path-chip,.launch-command,.joint-number,.summary-name,
-.gain-task-path,.gain-record-json,.task-directory,.model-calibration-summary b { font-family: var(--studio-mono-font); }
+code,pre,.mono-block,.launch-command,.joint-number,.summary-name,
+.gain-record-json,.task-directory,.model-calibration-summary b { font-family: var(--studio-mono-font); }
 #page .workspace-provenance b,#page .state { font-size:12px; line-height: 1.6; }
 :root:not(.light) .card-head :is(h3,.section-title),:root:not(.light) .workspace-section-head h3,
 :root:not(.light) .parameter-subgroup > summary,:root:not(.light) .parameter-subgroup > legend { font-weight: 450; }
@@ -1074,8 +1076,8 @@ code,pre,.mono-block,.path-chip,.launch-command,.joint-number,.summary-name,
 }
 
 /* Selection surfaces for the workspaces added after the original motion engine. */
-:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation)[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border-color:var(--nav-active-indicator); box-shadow:none; }
-:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation)[data-studio-segmented] > button:is(.active,.selected,[aria-selected="true"],[aria-current]) { background:transparent; box-shadow:none; }
+:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory)[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border-color:var(--nav-active-indicator); box-shadow:none; }
+:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory)[data-studio-segmented] > button:is(.active,.selected,[aria-selected="true"],[aria-current]) { background:transparent; box-shadow:none; }
 [data-studio-spring-surface] { animation:none !important; transition:none !important; }
 .toast { animation:none; }
 dialog[data-studio-spring-surface]::backdrop { opacity:var(--studio-surface-opacity,1); transition:none; }

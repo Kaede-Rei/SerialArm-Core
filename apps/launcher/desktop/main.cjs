@@ -284,12 +284,16 @@ async function start() {
     ipcMain.handle('launcher:save-prefs', (event, values) => { trusted(event); return savePrefs(values); });
     ipcMain.handle('launcher:select-profile', async event => { trusted(event); const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Robot Profiles', extensions: ['yaml', 'yml'] }] }); return result.canceled ? '' : result.filePaths[0]; });
     ipcMain.handle('launcher:select-gain-candidate', async event => { trusted(event); const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Gain candidate', extensions: ['json'] }] }); return result.canceled ? '' : result.filePaths[0]; });
-    ipcMain.handle('launcher:reveal-file', (event, file) => {
+    ipcMain.handle('launcher:reveal-file', async (event, file) => {
         trusted(event);
         if (typeof file !== 'string' || file.length > 8192 || !path.isAbsolute(file) || /[\0\n]/.test(file)) throw new Error('Invalid file path');
         const resolved = fs.realpathSync(file);
-        if (!fs.statSync(resolved).isFile()) throw new Error('Source file is unavailable');
-        shell.showItemInFolder(resolved);
+        const item = fs.statSync(resolved);
+        if (item.isDirectory()) {
+            const error = await shell.openPath(resolved);
+            if (error) throw new Error(error);
+        } else if (item.isFile()) shell.showItemInFolder(resolved);
+        else throw new Error('Source file is unavailable');
         return true;
     });
     ipcMain.handle('launcher:select-trajectory', async event => { trusted(event); const result = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'SerialArm trajectory', extensions: ['zip'] }] }); return result.canceled ? '' : result.filePaths[0]; });

@@ -1,0 +1,75 @@
+.studio-page > .page-head .page-heading { min-width:0; }
+.studio-page > .page-head .page-title { overflow-wrap:anywhere; }
+.studio-page > .page-head .page-head-actions { min-width:0; max-width:100%; }
+.studio-page > .page-head .page-head-actions > .button { max-width:100%; white-space:normal; }
+.studio-page-context .workspace-status > div { min-width:0; flex-wrap:wrap; }
+.studio-page-context .workspace-status dd { min-width:0; overflow-wrap:anywhere; }
+#page:is([data-studio-route="settings"],[data-studio-route="native"],[data-studio-route="delivery"],[data-studio-route^="run:"])
+  > .studio-page-context:not(:has(.workspace-operation-panel,#workspace-recovery-notice:not(:empty))) { display:none; }
+@media (max-width:1100px) {
+  .studio-page > .page-head:has(> .page-head-actions .workspace-connection) > .page-heading { flex:1 1 185px; }
+  .studio-page > .page-head:has(> .page-head-actions .workspace-connection) > .page-head-actions { flex:0 1 auto; gap:8px; }
+  #page[data-studio-route="diagnostics"] > .page-head { flex-wrap:wrap; gap:6px 14px; }
+  #page[data-studio-route="diagnostics"] > .page-head > .page-heading { flex:0 0 auto; max-width:100%; }
+  #page[data-studio-route="diagnostics"] > .page-head > .page-head-actions { justify-content:flex-start; }
+}
+
+.integration-child-grid,.studio-app-settings-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; }
+.integration-child-surface,.studio-settings-surface {
+  min-width:0; padding:clamp(16px,2.2cqi,24px); border:1px solid var(--line); border-radius:12px; background:var(--card);
+}
+.integration-child-surface > header,.studio-settings-surface > header { display:flex; align-items:center; gap:10px; }
+.integration-child-surface > header h2,.studio-settings-surface > header h2 { margin:0; font-size:16px; font-weight:600; }
+.integration-child-surface > header .integration-symbol,.studio-settings-surface > header .integration-symbol { flex:none; }
+.integration-child-surface > .hint { margin:10px 0 12px; }
+.integration-native-interfaces { display:grid; gap:0; margin:12px 0 14px; }
+.integration-native-interfaces > div { display:grid; grid-template-columns:minmax(55px,auto) minmax(0,1fr); gap:8px 16px; align-items:baseline; padding:10px 0; border-block-end:1px solid var(--line); }
+.integration-native-interfaces dt { font-weight:600; }
+.integration-native-interfaces dd { min-width:0; margin:0; }
+.integration-native-interfaces code { display:block; color:var(--text-secondary); overflow-wrap:anywhere; }
+.integration-child-actions { display:flex; flex-wrap:wrap; margin-block-start:12px; gap:8px; }
+.integration-record-links { display:grid; gap:2px; padding:0; margin:12px 0 0; list-style:none; }
+.integration-record-links > li { position:relative; border-block-end:1px solid var(--line); }
+.integration-record-links > li > svg { position:absolute; inset-inline-end:10px; inset-block-start:50%; width:15px; height:15px; color:var(--muted); translate:0 -50%; pointer-events:none; }
+.integration-record-links .integration-record-link { width:100%; justify-content:flex-start; padding-inline:10px 34px; border:0; border-radius:7px; background:transparent; min-height:38px; white-space:normal; text-align:start; }
+.integration-record-links .integration-record-link:hover:not(:disabled) { background:var(--brand-surface); color:var(--accent-text); }
+.integration-record-links .integration-record-link:focus-visible { outline-offset:-2px; }
+.integration-child-grid .integration-files > dl { margin-block:10px 12px; }
+.integration-child-grid .integration-file:last-child,.integration-record-links > li:last-child { border-block-end:0; }
+.integration-child-grid .studio-adapter-status > div { display:block; padding:0; border:0; }
+.integration-child-grid .studio-adapter-status > div > dt { display:none; }
+.integration-child-grid .studio-adapter-status dl { grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); gap:6px 14px; }
+.integration-child-grid .studio-adapter-status dl > div { min-width:0; padding-block:8px; border-block-end:1px solid var(--line); }
+.integration-child-grid .studio-adapter-status dl > div:nth-child(3) { grid-column:1 / -1; grid-row:1; padding:8px 12px; border:1px solid var(--line); border-radius:7px; background:var(--card); }
+.integration-child-grid .studio-adapter-status dl dd { overflow-wrap:anywhere; margin-block-start:3px; }
+.integration-run-main { min-width:0; display:grid; gap:14px; }
+.integration-runtime-host { min-width:0; }
+.integration-runtime-host:empty { display:none; }
+.integration-runtime-host > .terminal-card { min-width:0; margin:0; }
+.terminal-head .terminal-state { flex:1 1 max-content; }
+.terminal-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; margin-inline-start:auto; }
+@container integration (min-width:800px) {
+  .integration-child-grid { grid-template-columns:minmax(0,1fr) minmax(270px,34%); }
+  .integration-child-grid .integration-files > dl { grid-template-columns:minmax(0,1fr); }
+}
+
+.studio-app-settings { container:app-settings / inline-size; }
+.studio-settings-surface { display:grid; gap:16px; }
+.studio-settings-surface.graphics-settings { grid-column:auto; }
+.studio-settings-surface > header + .studio-settings-choice { margin-block-start:1px; }
+.studio-settings-choice { min-width:0; display:grid; gap:7px; }
+.studio-settings-choice h3 { margin:0; font-size:13px; font-weight:600; }
+.studio-settings-choice .segmented { width:100%; }
+.studio-settings-choice .segmented > button { min-width:0; white-space:normal; }
+.studio-settings-surface .font-ligature-setting { gap:10px; flex-wrap:wrap; margin:0; padding:0 0 14px; border-block-end:1px solid var(--line); }
+.studio-app-settings .graphics-current-mode { margin-bottom:10px; }
+.studio-app-settings .graphics-mode-option { gap:6px; padding:12px; }
+.studio-app-settings .graphics-mode-title { font-size:13px; line-height:1.45; }
+.studio-app-settings .graphics-mode-description { overflow-wrap:anywhere; }
+.studio-app-settings .graphics-diagnostics-row { gap:10px; margin-top:16px; padding-top:14px; }
+@container app-settings (min-width:790px) {
+  .studio-app-settings-layout { grid-template-columns:minmax(260px,.75fr) minmax(0,1.6fr); }
+}
+@container app-settings (max-width:1020px) {
+  .studio-app-settings .graphics-mode-options { grid-template-columns:minmax(0,1fr); gap:7px; }
+}

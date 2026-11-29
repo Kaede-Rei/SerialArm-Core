@@ -1,14 +1,67 @@
 'use strict';
 
+function studioFileName(file) {
+    return String(file).split(/[\\/]/).filter(Boolean).at(-1) || String(file);
+}
+function studioIsAbsolutePath(file) {
+    return /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(file);
+}
+function studioFilePathHtml(file, label = '', revealable = true) {
+    if(!file)return '';
+    const filename=studioFileName(file);
+    const reveal=busyText(`在文件管理器中显示 ${filename}`,`Reveal ${filename} in file manager`);
+    const folder=revealable && studioIsAbsolutePath(file)
+        ? `<button type="button" class="button icon-button" data-studio-reveal="${esc(file)}" title="${esc(reveal)}" aria-label="${esc(reveal)}">${icon('folder')}</button>`
+        : '';
+    return `<div class="studio-file-reference">${label?`<small class="studio-file-label">${esc(label)}</small>`:''}
+        <div class="studio-file-row"><details class="studio-file-path" data-studio-file-path="${esc(file)}"><summary title="${esc(filename)}"><span>${esc(filename)}</span></summary><code>${esc(file)}</code></details>${folder}</div>
+    </div>`;
+}
+function studioRevealFromClick(event) {
+    const button=event.target.closest?.('button[data-studio-reveal]');
+    if(button)return operation(()=>api.revealFile(button.dataset.studioReveal));
+}
+document.addEventListener('click',studioRevealFromClick);
+
 function studioIntegrationContent(route) {
     if(route==='native'){
-        return `<p class="hint">${busyText('C++ 与 Python 使用当前 Core 配置创建机械臂实例','C++ and Python use the linked Core configuration')}</p>
-            <div class="studio-native-interfaces"><code>serial_arm::load_robot_profile_core</code><code>serial_arm.RobotSession.from_profile</code></div>${studioDeliveryResources()}`;
+        const interfaces=[
+            ['C++','serial_arm::load_robot_profile_core'],
+            ['Python','serial_arm.RobotSession.from_profile'],
+        ];
+        return `<div class="studio-integration studio-integration-child"><div class="integration-child-grid">
+            <section class="integration-child-surface">
+                <header><span class="integration-symbol">${icon('adapter')}</span><h2>${busyText('使用当前机械臂配置','Use the current robot configuration')}</h2></header>
+                <dl class="integration-native-interfaces">${interfaces.map(([name,identifier])=>`<div><dt>${name}</dt><dd><code>${identifier}</code></dd></div>`).join('')}</dl>
+                <div class="integration-child-actions">${studioRouteButton('run:terminal','button primary',busyText('打开终端','Open terminal'))}</div>
+            </section>
+            ${studioIntegrationFiles()}
+        </div></div>`;
     }
     if(route==='delivery'){
-        return studioDeliveryResources()+`<div class="workspace-actions">${['geometry-fixed','calibration:gravity','calibration:dynamics','workbench:replay','lifecycle'].map(key=>studioRouteButton(key)).join('')}</div>`;
+        const records=['geometry:fixed','calibration:gravity','calibration:dynamics','workbench:replay','lifecycle'];
+        return `<div class="studio-integration studio-integration-child"><div class="integration-child-grid">
+            ${studioIntegrationFiles(null)}
+            <section class="integration-child-surface">
+                <header><span class="integration-symbol">${icon('readiness')}</span><h2>${busyText('实验与接入记录','Experiments and commissioning')}</h2></header>
+                <ul class="integration-record-links">${records.map(key=>`<li>${studioRouteButton(key,'button integration-record-link')}${icon('arrow')}</li>`).join('')}</ul>
+            </section>
+        </div></div>`;
     }
     return '';
+}
+function studioIntegrationRunHtml(mode) {
+    return `<div class="studio-integration studio-integration-child"><div class="integration-child-grid">
+        <div class="integration-run-main">
+            <section class="integration-child-surface">
+                <header><span class="integration-symbol">${icon(mode==='terminal'?'adapter':mode==='moveit'?'moveit':'plug')}</span><h2>${busyText('启动条件与进程','Launch requirements and process')}</h2></header>
+                <p class="hint">${esc(t(mode+'Desc'))}</p>
+                <div id="studio-run-status">${studioAdapterStatus(mode)}</div>
+            </section>
+            <div class="integration-runtime-host"></div>
+        </div>
+        ${studioIntegrationFiles()}
+    </div></div>`;
 }
 function studioIntegrationOverview() {
     const profile=state.config.profile || state.info?.profile || '—';
@@ -87,21 +140,13 @@ function studioResourceEntries() {
 function studioIntegrationFiles(destination = 'delivery') {
     const files=studioResourceEntries().map(([name,path])=>{
         if(!path)return `<div class="integration-file"><dt>${esc(name)}</dt><dd class="integration-unlinked">${busyText('未关联','Not linked')}</dd></div>`;
-        const filename=String(path).split(/[\\/]/).filter(Boolean).at(-1)||path;
-        const reveal=busyText(`在文件管理器中显示 ${filename}`,`Reveal ${filename} in file manager`);
-        return `<div class="integration-file"><dt>${esc(name)}</dt><dd>
-            <details class="integration-file-path"><summary title="${esc(filename)}"><span>${esc(filename)}</span></summary><code>${esc(path)}</code></details>
-            <button type="button" class="button icon-button" data-studio-reveal="${esc(path)}" title="${esc(reveal)}" aria-label="${esc(reveal)}">${icon('folder')}</button>
-        </dd></div>`;
+        return `<div class="integration-file"><dt>${esc(name)}</dt><dd>${studioFilePathHtml(path)}</dd></div>`;
     });
     return `<section class="integration-files" aria-labelledby="integration-files-title">
         <header><span class="integration-symbol">${icon('folder')}</span><h2 id="integration-files-title">${busyText('机械臂资源','Robot resources')}</h2></header>
         <dl>${files.join('')}</dl>
-        ${studioRouteButton(destination)}
+        ${destination ? studioRouteButton(destination) : ''}
     </section>`;
-}
-function studioDeliveryResources() {
-    return `<section class="studio-resources"><h2>${busyText('当前机械臂资源','Current robot resources')}</h2><dl>${studioResourceEntries().map(([name,path])=>`<div><dt>${esc(name)}</dt><dd>${path?`<button type="button" class="studio-path" data-studio-reveal="${esc(path)}" title="${esc(path)}">${esc(path)}</button>`:esc(busyText('未关联','Not linked'))}</dd></div>`).join('')}</dl></section>`;
 }
 function studioAdapterStatus(mode = null) {
     const modes=mode?[mode]:['terminal','hardware','moveit'];

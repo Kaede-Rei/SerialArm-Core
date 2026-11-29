@@ -66,7 +66,7 @@
 .studio-workspace-task .hint { margin-block: 8px; }
 .studio-workspace-task :is(.hint,.workspace-error):empty { display: none; }
 .studio-workspace-task .workspace-context-note { margin: 16px 0 0; padding: 12px 0 0; border-top: .5px solid var(--line); color: var(--muted); font-size: 12px; }
-.workspace-context-note > summary { width: fit-content; cursor: pointer; }
+.workspace-context-note > summary { width:fit-content; }
 .workspace-context-note .hint { max-width: 60ch; font-size: 12px; }
 
 /* Subpages share one navigation treatment; the motion engine owns the active line. */

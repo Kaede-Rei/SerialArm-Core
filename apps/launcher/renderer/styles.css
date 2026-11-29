@@ -418,7 +418,6 @@
 .gain-probe-evidence-grid dt{color:var(--muted);font-size:12px;line-height:1.5}
 .gain-probe-evidence-grid dd{margin:4px 0 0;font-size:12px;line-height:1.5;white-space:normal;word-break:normal;overflow-wrap:anywhere}
 .gain-evidence-reason{margin:10px 0;font-size:12px;line-height:1.6}
-.gain-evidence-path{word-break:normal;overflow-wrap:anywhere}
 #priority-error-evidence{max-height:42dvh;overflow:auto;overscroll-behavior:contain}
 #priority-error-evidence[hidden]{display:none}
 .gain-qualification-error{max-width:240px;white-space:normal;font-weight:400;overflow-wrap:anywhere}
@@ -560,7 +559,6 @@
 .model-calibration-card .workspace-actions,.calibration-advanced-card .workspace-actions{min-width:0;align-items:center}
 .model-calibration-card .workspace-actions .button,.calibration-advanced-card .workspace-actions .button{white-space:normal;text-align:center;line-height:1.4}
 .gravity-export-hint{flex-basis:100%;font-size:12px;line-height:1.6;color:var(--muted)}
-.model-calibration-card .path-chip,.calibration-advanced-card .path-chip{max-width:100%;overflow-wrap:anywhere}
 .model-calibration-card .task-directory{min-width:0}
 .calibration-advanced-link{min-width:0;overflow-wrap:anywhere;cursor:pointer}
 .calibration-advanced-links{grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr))}
@@ -860,9 +858,6 @@ dialog .robot-reminder-choice input{width:16px;height:16px;flex:none;accent-colo
 .teach-ghost-legend:before{content:'';width:9px;height:9px;border:1px dashed var(--viz-reference);border-radius:1px;background:var(--reference-surface);transform:rotate(45deg)}
 
 .teach-storage-location{display:flex;flex-direction:column;gap:6px;padding:10px 12px;margin:9px 0;border-radius:9px;background:var(--subtle);min-width:0}
-.teach-storage-location>span,.teach-path-label{font-size:12px;opacity:.75}
-.teach-file-path{display:block;overflow-wrap:anywhere;word-break:break-all;white-space:normal;line-height:1.6;font-size:12px;user-select:text}
-.teach-trajectory-item .teach-file-path{color:var(--muted)}
 
 /* Geometry calibration uses the same card language as the control workspace */
 .geometry-task-flow{display:flex;flex-direction:column;gap:14px;min-width:0}

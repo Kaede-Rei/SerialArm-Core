@@ -127,13 +127,28 @@
 .profile-center .profile-subtabs > button.active { color:var(--nav-active-fg); }
 .profile-center .profile-subtabs > button:focus-visible { outline-offset:-3px; }
 .profile-subtabs[data-studio-segmented] > .studio-segment-indicator { z-index:2; background:var(--nav-active-indicator); }
-.parameter-switch{width:min(100%,160px)}
+.parameter-switch {
+  width:min(100%,160px);
+}
+.parameter-switch > input { pointer-events:none; }
+.parameter-switch > .switch-value {
+  min-width:0;
+  transition:background-color var(--motion-feedback) var(--motion-ease),color var(--motion-feedback) var(--motion-ease);
+}
+.parameter-switch:has(> input:enabled) > .switch-value { cursor:pointer; }
+.parameter-switch:has(input:focus-visible) { outline-offset:-2px; }
 .parameter-switch[data-studio-segmented][data-switch-state="on"] > .studio-segment-indicator{background:var(--nav-active-bg);border-color:var(--brand-border);box-shadow:none}
 .parameter-switch[data-switch-state="on"] .switch-on{color:var(--nav-active-fg)}
-.parameter-switch[data-studio-segmented][data-switch-state="on"]:has(input:enabled:hover) > .studio-segment-indicator{background:var(--nav-active-hover)}
-.parameter-switch[data-studio-segmented][data-switch-state="on"]:has(input:enabled:active) > .studio-segment-indicator{background:var(--nav-active-pressed)}
-.parameter-switch[data-studio-segmented][data-switch-state="off"]:has(input:enabled:hover) > .studio-segment-indicator{background:var(--hover)}
-.parameter-switch[data-studio-segmented][data-switch-state="off"]:has(input:enabled:active) > .studio-segment-indicator{background:var(--selected)}
+.parameter-switch[data-switch-state="on"]:has(> input:enabled) > .switch-off:hover,
+.parameter-switch[data-switch-state="off"]:has(> input:enabled) > .switch-on:hover {
+  background-color:var(--brand-surface); color:var(--nav-active-fg);
+}
+.parameter-switch[data-switch-state="on"]:has(> input:enabled):has(> .switch-on:hover) > .studio-segment-indicator {
+  background:var(--nav-active-hover);
+}
+.parameter-switch[data-switch-state="off"]:has(> input:enabled):has(> .switch-off:hover) > .studio-segment-indicator {
+  background:var(--hover);
+}
 .profile-control-context{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 0 20px;margin-bottom:20px;border-bottom:1px solid var(--border-medium)}
 .profile-center .parameter-field.is-modified>span:first-child::after{content:'';display:inline-block;width:6px;height:6px;margin-inline-start:7px;border-radius:50%;background:var(--accent)}
 .profile-review{width:min(100%,1120px);min-width:0;padding:0 0 12px}
@@ -309,7 +324,7 @@
 .response-workflow .admittance-validation>.workspace-actions{grid-column:2;grid-row:1 / 3;margin:0;align-self:center;gap:6px}
 .response-workflow .admittance-validation .button{font-size:12px;min-height:34px;padding:6px 10px}
 .response-workflow .response-live-diagnostics{padding:0;border:0;border-top:1px solid var(--border-medium);border-radius:0;background:none}
-.response-workflow .response-live-diagnostics>summary{padding:12px 0;font-size:13px}
+.response-workflow .response-live-diagnostics > summary { padding:8px 10px; font-size:13px; }
 .response-workflow .tuning-parameters{padding:0;border:0;background:none}
 .response-workflow .tuning-parameters-body{padding-top:12px}
 .response-record-list{display:grid;gap:8px}

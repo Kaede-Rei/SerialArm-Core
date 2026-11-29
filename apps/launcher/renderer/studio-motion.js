@@ -73,7 +73,7 @@
     reduced.addEventListener('change', resetMotion);
     new MutationObserver(resetMotion).observe(document.documentElement, {attributes:true,attributeFilter:['data-reduce-motion']});
     const contentChanges = new WeakMap();
-    const contentExcluded = '.page-head,nav,.studio-page-context,.workspace-operation-panel,.robot-operation-bar,.workspace-preview-disclosure,.workbench-model,.model-center,.description-preview,#model-viewport,#workbench-viewport,#description-viewport,#runtime-panel,.xterm,canvas';
+    const contentExcluded = '.page-head,nav,[data-studio-subpage-nav],.studio-page-context,.workspace-operation-panel,.robot-operation-bar,.workspace-preview-disclosure,.workbench-model,.model-center,.description-preview,#model-viewport,#workbench-viewport,#description-viewport,#runtime-panel,.xterm,canvas';
     function contentTargets(host) {
         const targets=[];
         function visit(node) {
@@ -114,9 +114,11 @@
             ? {node:active,selector:['data-studio-subpage-key','data-profile-group'].filter(name=>active.hasAttribute(name)).map(name=>`[${name}="${CSS.escape(active.getAttribute(name))}"]`).join('')}
             : null;
         const current=motions.get(record.channel);
-        // The caller replaces content synchronously. A rapid switch continues
-        // the incoming presentation and velocity; no outgoing DOM is retained.
-        record.from=current?.value??0;
+        // Continue a fast reversal, but give a new page its own entrance once
+        // the previous one is visually settled, even while its spring tails off.
+        const retarget=current && current.value<.9;
+        if(!retarget)motions.delete(record.channel);
+        record.from=retarget?current.value:0;
         clearContentPresentation(record);
         record.key=key;
     }
@@ -282,9 +284,10 @@
         if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group]')];
         if (group.matches('.parameter-switch')) return [...group.querySelectorAll(':scope > .switch-value')];
         if (group.matches('.model-tree .tree-section,.control-joint-table tbody')) return [...group.children].filter(node=>node.matches('.tree-row,[data-target-row]'));
-        return [...group.children].filter(node=>node instanceof HTMLButtonElement || node.tagName==='LABEL'&&node.querySelector('input[type=radio]'));
+        return [...group.children].filter(node=>node instanceof HTMLButtonElement || node.hasAttribute('data-studio-nav-item') || node.tagName==='LABEL'&&node.querySelector('input[type=radio]'));
     }
     function itemKey(node) {
+        if (node.hasAttribute('data-studio-nav-item')) return node.dataset.studioNavItem;
         if (node.matches('.tree-row')) return `model:${node.querySelector('[data-model-select]')?.dataset.modelSelect || ''}`;
         if (node.matches('[data-target-row]')) return `joint:${node.dataset.targetRow}`;
         const input=node.querySelector('input[type=radio]');
@@ -362,7 +365,7 @@
         }
         for (const group of document.querySelectorAll(segmentSelector)) {
             const items=selectionItems(group),active=selectedItem(group,items);
-            if (group.matches('.parameter-groups,.studio-shell-sidebar')) {
+            if (group.matches('.parameter-groups,.studio-shell-sidebar,[data-studio-nav-axis="vertical"]')) {
                 if (group.getClientRects().length) updateNavigation(group,items,active);
                 continue;
             }
@@ -384,8 +387,9 @@
                 continue;
             }
             const bounds=group.getBoundingClientRect(),selected=active.getBoundingClientRect(),style=getComputedStyle(group);
-            const values={x:selected.left-bounds.left-parseFloat(style.borderLeftWidth||0)+group.scrollLeft,
-                y:selected.top-bounds.top-parseFloat(style.borderTopWidth||0)+group.scrollTop,width:selected.width,height:selected.height};
+            const scale=Number(active.style.scale)||1,width=selected.width/scale,height=selected.height/scale;
+            const values={x:selected.left+(selected.width-width)/2-bounds.left-parseFloat(style.borderLeftWidth||0)+group.scrollLeft,
+                y:selected.top+(selected.height-height)/2-bounds.top-parseFloat(style.borderTopWidth||0)+group.scrollTop,width,height};
             let indicator=group.querySelector(':scope > .studio-segment-indicator');
             if (!indicator) { indicator=document.createElement('span');indicator.className='studio-segment-indicator';indicator.setAttribute('aria-hidden','true');group.append(indicator); }
             group.dataset.studioSegmented='true';

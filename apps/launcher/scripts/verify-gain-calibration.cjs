@@ -76,9 +76,10 @@ alertContext.snapshot={robot_state:'ACTIVE'};vm.runInContext('checkRuntimeAlerts
 alertContext.snapshot={...responseFault,fault:{code:'SAFETY_FAILED',safety_code:'CMD_TIMEOUT'}};vm.runInContext('checkRuntimeAlerts(snapshot)',alertContext);
 assert.equal(alertContext.alerts.at(-1).title,'机械臂安全故障','Actual Safety errors keep the existing fault presentation');
 const context = vm.createContext({state:{language:'zh-CN',gainMode:'all',gainTuningMode:'quick',gainFinePurpose:'rigid'},
-  esc:String, busyText:(zh)=>zh, capabilityNumber:String, gainCalibrationHasLinearAxes:()=>false,
+  esc:String, icon:()=>'', document:{addEventListener(){}}, busyText:(zh)=>zh, capabilityNumber:String, gainCalibrationHasLinearAxes:()=>false,
   gainProbeStatusHtml:()=>'',calibrationTaskLoaded:()=>true,
   gainCandidateReviewHtml:()=>'',gainTaskWarningsHtml:()=>'',gainModelInitializationHtml:()=>''});
+vm.runInContext(fs.readFileSync(path.join(root,'renderer/studio-integration.js'),'utf8'),context);
 for (const name of ['gainTimeText','gainBudgetValues','gainBudgetHtml','gainCalibrationOptionsHtml','gainCandidateGroups','gainCandidatePurposeAvailable','gainCandidateReviewReady','gainCandidateDeployable']) vm.runInContext(extract(name),context);
 const html = vm.runInContext('gainCalibrationOptionsHtml({gain_budget_source_duration_s:25},null,false)',context);
 assert(html.includes('三组参数快速标定') && html.includes('目标用时') && html.includes('7 分 30 秒') && html.includes('10 分 0 秒'));
@@ -131,7 +132,7 @@ Object.assign(context,{t:key=>key,localizedError:String,gainProbeMessageLabel:St
   gainPathValidationHtml:()=>'',gainTaughtPathMetricsHtml:()=>'',gainObserverAndBoundsHtml:()=>'',
   gainQualificationScopeHtml:()=>'',selectedGainPurposes:()=>['rigid'],setupActionHtml:()=>'',gainCalibrationPhaseText:()=>'任务已结束'});
 context.state.calibrationRuntimeCandidates={};
-for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','bindGainEvidencePaths','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainCandidateReviewHtml'])vm.runInContext(extract(name),context);
+for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainCandidateReviewHtml'])vm.runInContext(extract(name),context);
 assert(vm.runInContext("gainProbeMessageLabel('bounded_endpoint_transition')",context).includes('最新实测位置平滑过渡'));
 assert(vm.runInContext("gainProbeStageLabel('trajectory_discovery')",context).includes('沿示教路径建立响应'));
 for(const message of ['taught_path_original_speed_discovery','taught_path_feedback_bounded_discovery','taught_path_candidate_window','taught_path_discovery_complete']) {
@@ -918,7 +919,7 @@ for(const language of ['zh-CN','en']) {
   assert.notEqual(translateError(reason,language),reason);
  }
  const drag=vm.runInContext('gainDragScopeEvidenceHtml(dragRelease)',context);
- assert(drag.includes(language==='en'?'Taught-motion release':'示教带动后释放')&&drag.includes('data-gain-evidence-path="/tmp/gain-current/drag-taught-release.csv"')&&drag.includes('/tmp/gain-current/drag-pulse.csv'),'Actual release CSV resolves against its own pulse record rather than a different live task');
+ assert(drag.includes(language==='en'?'Taught-motion release':'示教带动后释放')&&drag.includes('data-studio-reveal="/tmp/gain-current/drag-taught-release.csv"')&&drag.includes('/tmp/gain-current/drag-pulse.csv'),'Actual release CSV resolves against its own pulse record rather than a different live task');
  const event=vm.runInContext('gainExperimentHtml(taughtReleaseEvent)',context);
  assert(event.includes('data-gain-taught-release')&&event.includes(language==='en'?'Release not resolved':'释放尚未分辨')&&event.includes('/tmp/gain-current/drag-taught-release.csv'));
  const directions=vm.runInContext('gainCompliantScopeEvidenceHtml(directionEvidence)',context);
@@ -926,12 +927,14 @@ for(const language of ['zh-CN','en']) {
  const trial=vm.runInContext('gainExperimentHtml(responseTrial)',context);
  assert(trial.includes(language==='en'?'Bounded Kp response trial; Kd retained, model not identified':'有界 Kp 响应试探，Kd 保持；尚未辨识模型')&&trial.includes(language==='en'?'response trial record':'响应试探记录')&&!trial.includes('98765')&&!trial.includes('87654'),'A bounded response trial never claims a successful model or exposes stale prediction results');
  assert(trial.includes(language==='en'?'Recorded Kd before → proposed':'记录 Kd 原值 → 拟值'));
- assert(!vm.runInContext('gainEvidenceRecordHtml("ambiguous.csv")',context).includes('data-gain-evidence-path'),'An ambiguous old/live task directory does not produce a wrong raw-record link');
+ assert(!vm.runInContext('gainEvidenceRecordHtml("ambiguous.csv")',context).includes('data-studio-reveal'),'An ambiguous old/live task directory does not produce a wrong raw-record link');
 }
 assert.equal(JSON.stringify([context.dragRelease,context.directionEvidence,context.responseTrial]),untouchedEvidence,'New evidence renderers preserve original records');
-const recordButton={dataset:{gainEvidencePath:'/tmp/gain-current/drag-taught-release.csv'}};
-context.recordRoot={querySelectorAll:selector=>selector==='[data-gain-evidence-path]'?[recordButton]:[]};
+context.recordButton={
+  closest(selector){return selector==='button[data-studio-reveal]'?this:null;},
+  dataset:{studioReveal:'/tmp/gain-current/drag-taught-release.csv'}
+};
 context.operation=fn=>fn();context.api={revealFile:path=>{context.revealedRecord=path;}};
-vm.runInContext('bindGainEvidencePaths(recordRoot)',context);recordButton.onclick();
+vm.runInContext('studioRevealFromClick({target:recordButton})',context);
 assert.equal(context.revealedRecord,'/tmp/gain-current/drag-taught-release.csv','Raw-record action uses the existing desktop reveal command without writing files');
 console.log('New taught-release, directional-input and bounded-response UI checks passed');

@@ -7,7 +7,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const arg=process.argv.indexOf('--out'),output=path.resolve(arg<0?'/tmp/serialarm-workspace-navigation':process.argv[arg+1]);
 if(!output.startsWith('/tmp/'))throw Error('Fixture output must be inside /tmp');
-const fixture=buildFixture(path.join(output,'fixture'),{commissioning:true,model:true});
+const fixture=buildFixture(path.join(output,'fixture'),{commissioning:true,model:true,fixedPointRecord:true});
 app.setPath('userData',path.join(output,'electron-userdata'));
 function seedWorkspace(page='lifecycle',tab='control') {
  const data=window.studioUiData;state.studioHardwareSection='driver';state.studioHardwareObject='driver';
@@ -17,9 +17,22 @@ function seedWorkspace(page='lifecycle',tab='control') {
 async function verifyWorkspaces(){
  const checks=[],assert=(ok,name,evidence)=>{if(!ok)throw Error(name+' '+JSON.stringify(evidence));checks.push({name,...(evidence?{evidence}:{})});};
  const tick=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ const sharedReference=()=>{
+  const preview=document.querySelector('#studio-model-reference[data-layout-preview-managed]');
+  const toggle=document.querySelector('#page > .page-head [data-layout-action="preview-toggle"]');
+  return !!preview&&toggle?.getAttribute('aria-controls')===preview.id&&toggle.getAttribute('aria-expanded')===String(preview.open);
+ };
+ for(const entry of studioUiData.library){
+  window.seedWorkspace('start');state.config.profile='';state.profileEditor=null;render();await tick();
+  document.querySelector(`[data-library-open="${CSS.escape(entry.id)}"]`).click();
+  for(let frame=0;frame<90&&state.blockingBusy;frame++)await tick();
+  await tick();
+  assert(studioRouteKey()==='lifecycle'&&$('page').dataset.studioRoute==='lifecycle'&&state.config.profile===entry.profile&&!priorityErrorOpen,
+   'A Profile row click opens commissioning without bubbling back to the startup route',{profile:entry.profile,route:studioRouteKey()});
+ }
  window.seedWorkspace();await tick();
  const routes=studioSections().map(item=>item[4]);
- assert(JSON.stringify(routes)===JSON.stringify(['lifecycle','profile_setup','models','hardware','motion','observation','integration'])&&document.querySelectorAll('[data-studio-section]').length===7,'Two workflow entries and five workspaces are rendered as live navigation controls');
+ assert(JSON.stringify(routes)===JSON.stringify(['lifecycle','profile_setup','models','observation','hardware','motion','integration'])&&document.querySelectorAll('[data-studio-section]').length===7,'Two workflow entries and five workspaces are rendered in their navigation order');
  for(const route of routes){
   const marker=route==='profile_setup'?document.querySelector('.studio-shell-sidebar > .studio-segment-indicator'):null;
   const start=marker?.getBoundingClientRect().top;
@@ -43,13 +56,33 @@ async function verifyWorkspaces(){
  await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
  assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
  await studioNavigate('geometry');
- await document.querySelector('.studio-directory-link[data-studio-route="geometry-fixed"]').onclick();
- await document.querySelector('.studio-directory-link[data-studio-route="geometry:fixed"]').onclick();
+ const waitForGeometryRoute=async route=>{
+  for(let frame=0;frame<90&&$('page').dataset.studioRoute!==route;frame++)await tick();
+  await tick();
+ };
+ document.querySelector('.studio-directory-link[data-studio-route="geometry:fixed"]').click();
+ await waitForGeometryRoute('geometry:fixed');
  assert(studioRouteKey()==='geometry:fixed'&&document.querySelector('#geometry-frame').options.length>0&&document.querySelector('[data-task-stage=training]'),'The model directory reaches the real fixed-point setup and stages');
- assert(document.querySelector('#breadcrumb [data-studio-route="geometry-fixed"]')&&!document.querySelector('.studio-family-nav'),'Experiment breadcrumb preserves its tool parent without another navigation row');
+ assert(document.querySelector('#breadcrumb [data-studio-route="geometry"]')&&document.querySelector('.studio-parent[data-studio-route="geometry"]')&&!document.querySelector('#breadcrumb [data-studio-route="geometry-fixed"]'),'Fixed-point calibration returns directly to Geometry & positioning');
+ const archived=$('geometry-saved-experiments');
+ assert(archived&&!archived.open,'Saved experiments are accessible from a closed disclosure in the fixed-point workspace');
+ archived.querySelector('summary').click();
+ await tick();
+ refreshGeometryPanel();
+ document.querySelector('[data-studio-geometry-record]').click();
+ await waitForGeometryRoute('geometry:record');
+ assert(state.geometryState?.read_only&&document.querySelector('.studio-geometry-record [data-studio-reveal]')&&!$('geometry-begin'),'Saved geometry opens its read-only result after a panel refresh');
+ document.querySelector('.studio-parent[data-studio-route="geometry:fixed"]').click();
+ await waitForGeometryRoute('geometry:fixed');
+ assert(!state.geometryRecordId&&$('geometry-frame')&&$('geometry-saved-experiments'),'Returning from an archived result restores the current fixed-point workspace');
+ document.querySelector('.studio-parent[data-studio-route="geometry"]').click();
+ await waitForGeometryRoute('geometry');
+ assert(studioRouteKey()==='geometry'&&await studioNavigate('geometry-fixed')&&$('page').dataset.studioRoute==='geometry:fixed','The former fixed-point route resolves directly to the experiment');
+ assert(sharedReference(),'Fixed-point geometry uses the shared model comparison and heading control');
  // Model rescue must not recurse through dependent-action/layout refresh.
  for(const page of ['profile_setup','hardware','lifecycle']){
   window.seedWorkspace(page);if(page==='lifecycle')onboardingOpenTask('model_connection');await tick();
+  assert(sharedReference(),'Context workspace uses the shared model comparison and heading control: '+page);
   const disclosure=document.querySelector('[data-workspace-preview]');disclosure.open=true;syncWorkspaceLayout();
   const host=document.querySelector('#workbench-viewport');assert(!!host,'Context workspace owns a real preview host: '+page);
   await mountWorkbenchView();const panel=host.querySelector('[data-graphics-panel]');
@@ -66,7 +99,10 @@ async function verifyWorkspaces(){
  if(!profilePreview.open){previewToggle.click();await tick();}
  previewToggle.click();await tick();assert(!profilePreview.open&&previewToggle.textContent.includes('显示模型'),'Parameter heading collapses the model and updates its label');
  profilePreview.querySelector(':scope > summary').click();await tick();assert(profilePreview.open&&previewToggle.textContent.includes('收起模型'),'Opening from the model header updates the parameter heading control');
+ window.seedWorkspace('calibration');await tick();
+ assert(sharedReference(),'Calibration uses the shared model comparison and heading control');
  window.seedWorkspace('workbench','monitor');await tick();
+ assert(sharedReference(),'Workbenches use the shared model comparison and heading control');
  const name=state.profileEditor.joint_names[0];
  state.session={state:'running',mode:'workbench'};
  state.telemetry={valid:true,robot_state:'INACTIVE',joint_names:[name],joint:{pos:[.1],vel:[.2],tor:[.3],ref_pos:[.4],residual_raw:[.5]},monotonic_ns:3e9,feedback_age_ms:0,observer_valid:true};

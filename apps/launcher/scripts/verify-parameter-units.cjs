@@ -72,16 +72,19 @@ function verify(kind,language){
  state.modelData=structuredClone(data.model);
  for(const joint of state.modelData.model.joints)if(editor.urdf_joint_limits[joint.name])joint.type=editor.urdf_joint_limits[joint.name].type;
  const inspector=document.createElement('div'),value=label=>[...inspector.querySelectorAll('dt')].find(node=>node.textContent===label)?.nextElementSibling.textContent;
+ const inspectorGroup=label=>[...inspector.querySelectorAll('.inspector-data-group')].find(group=>group.querySelector('h5')?.firstChild.textContent.trim()===label);
+ const inspectorUnit=label=>inspectorGroup(label)?.querySelector('.inspector-unit')?.textContent;
+ const matrixUnit=label=>inspectorGroup(label)?.querySelectorAll('tbody td').length===9&&inspectorUnit(label)==='kg·m²';
  const effective=state.modelData.native.info.effective_inertias[0],joint=state.modelData.model.joints.find(j=>j.name===effective.joint_name);
  state.modelSelection=joint.child;inspector.innerHTML=modelInspectorHtml();
- assert(value('<origin xyz>').endsWith(' m')&&value('<origin rpy>').endsWith(' rad'),'URDF inertial origins use m and rad');
- assert(value('<inertia ixx>').endsWith(' kg·m²')&&value('inertia matrix　kg·m²'),'link and reduced inertia carry kg·m²');
- assert(value('center_of_mass').endsWith(' m'),'reduced COM uses m');
+ assert(inspectorUnit('origin xyz')==='m'&&inspectorUnit('origin rpy')==='rad','URDF inertial origins use m and rad');
+ assert(matrixUnit(busyText('惯性矩阵','Inertia matrix'))&&matrixUnit(busyText('约简惯性矩阵','Reduced inertia matrix')),'link and reduced inertia carry kg·m²');
+ assert(inspectorUnit(busyText('质心','Center of mass'))==='m','reduced COM uses m');
  const selected=state.modelData.model.joints.find(j=>j.name===name);selected.mimic={joint:names[0],multiplier:1,offset:.125};
  state.modelSelection=name;inspector.innerHTML=modelInspectorHtml();
- assert(value('<origin xyz>').endsWith(' m')&&value('<origin rpy>').endsWith(' rad'),'joint origins use m and rad for every joint type');
- assert(value('<axis xyz>').endsWith(language==='en'?'dimensionless':'无量纲')&&value('<mimic multiplier>').endsWith(language==='en'?'dimensionless':'无量纲'),'axis and mimic multiplier are dimensionless');
- assert(value('<mimic offset>')===`${Number(.125).toPrecision(7)} ${q}`,'mimic offset retains its value and joint-native position unit');
+ assert(inspectorUnit('origin xyz')==='m'&&inspectorUnit('origin rpy')==='rad','joint origins use m and rad for every joint type');
+ assert(inspectorUnit('axis xyz')===busyText('无量纲','dimensionless')&&value('multiplier')===Number(1).toPrecision(7),'axis and mimic multiplier are dimensionless');
+ assert(value('offset')===`${Number(.125).toPrecision(7)} ${q}`,'mimic offset retains its value and joint-native position unit');
  state.telemetry={joint_names:names,valid:true,feedback_age_ms:0,actuator_info:[{name:'fixture-actuator'}],actuator:{online:[true],enabled:[false],err_code:[0],pos:[.125],vel:[.25],tor:[.5]},frames:[{name:'fixture-frame',position:[.1,.2,.3],quaternion:[0,0,0,1]}],dynamics:{gravity:names.map(()=>2.125),gravity_compensation:names.map(()=>3.125),coriolis:names.map(()=>4.125),inverse_dynamics:names.map(()=>5.125),center_of_mass:[.1,.2,.3],mass_matrix:names.map(()=>names.map(()=>1))}};
  state.session={state:'running',mode:'workbench'};state.telemetryReceivedAt=Date.now();state.page='diagnostics';state.selectedFrame='';
  const diagnostics=document.createElement('div');diagnostics.hidden=true;diagnostics.innerHTML=diagnosticsPanelHtml();document.body.append(diagnostics);
@@ -118,7 +121,7 @@ app.whenReady().then(async()=>{
   report.results.push({...result,screenshot:file});
  }
  const calls=await win.webContents.executeJavaScript('serialArm.fixtureCalls()');
- if(calls.some(name=>!['status','logs','profile_library','hardware_inspect'].includes(name)))throw Error('Unexpected device/write request: '+calls.join(', '));
+ if(calls.some(name=>!['status','logs','profile_library','hardware_inspect','model'].includes(name)))throw Error('Unexpected device/write request: '+calls.join(', '));
  report.api_calls=calls;fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2));
  console.log(JSON.stringify({variants:report.results.length,checks:report.results.reduce((sum,item)=>sum+item.checks.length,0),report:path.join(output,'report.json')}));
  clearTimeout(timeout);win.destroy();app.quit();
