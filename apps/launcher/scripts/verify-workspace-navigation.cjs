@@ -10,7 +10,7 @@ if(!output.startsWith('/tmp/'))throw Error('Fixture output must be inside /tmp')
 const fixture=buildFixture(path.join(output,'fixture'),{commissioning:true,model:true});
 app.setPath('userData',path.join(output,'electron-userdata'));
 function seedWorkspace(page='lifecycle',tab='control') {
- const data=window.studioUiData;
+ const data=window.studioUiData;state.studioHardwareSection='driver';state.studioHardwareObject='driver';
  Object.assign(state,{page,workbenchTab:tab,language:'zh-CN',theme:'light',config:{...data.commissioning.config},info:structuredClone(data.info),profileEditor:structuredClone(data.commissioning.editor),capabilityProfile:structuredClone(data.commissioning.editor),profileGroup:'hardware',profileDirty:false,profileCenterView:'edit',profileReviewSelection:null,profileRawInputs:{},profileFieldErrors:{},modelData:structuredClone(data.model),modelSelection:data.model.model.links[0].name,modelPositions:data.model.native.state.positions.slice(),readiness:structuredClone(data.commissioning.MIT),session:{state:'idle'},telemetry:null,telemetryHistory:[],admittance:null,calibrationEntry:'gain',calibrationToolSelected:{teaching:null,gain:null,gravity:null,dynamics:null},gainPurposeSelections:{},onboarding:null,commissioningDrafts:{},commissioningResults:{},commissioningContext:null,studioHardwareObject:'driver',studioEvents:[],studioEventId:'',studioEventFilter:'all',studioObservedJoint:'',studioObservedSignal:'pos',studioObservedTime:null,teachTrajectories:[],teachSelectedId:'',driverInspection:{plugin:'serial_arm_hardware_damiao',available:true,drivers:[{plugin:'serial_arm_hardware_damiao',available:true,label:'Damiao'}]}});
  graphicsState.effectiveMode='rescue';renderedPage='';renderedPageViewKey='';shell();
 }
@@ -19,15 +19,38 @@ async function verifyWorkspaces(){
  const tick=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  window.seedWorkspace();await tick();
  const routes=studioSections().map(item=>item[4]);
- assert(JSON.stringify(routes)===JSON.stringify(['lifecycle','workbench:control','profile_setup','model','workbench:tuning','hardware','workbench:monitor'])&&document.querySelectorAll('[data-studio-section]').length===7,'Seven approved workspaces are rendered as live navigation controls');
+ assert(JSON.stringify(routes)===JSON.stringify(['lifecycle','profile_setup','models','hardware','motion','observation','integration'])&&document.querySelectorAll('[data-studio-section]').length===7,'Two workflow entries and five workspaces are rendered as live navigation controls');
  for(const route of routes){
-  await studioNavigate(route);await tick();
+  const marker=route==='profile_setup'?document.querySelector('.studio-shell-sidebar > .studio-segment-indicator'):null;
+  const start=marker?.getBoundingClientRect().top;
+  const navigating=studioNavigate(route);
+  if(marker){
+   let travelled=false;
+   for(let frame=0;frame<60&&!travelled;frame++){
+    await tick();
+    const row=document.querySelector('[data-studio-section="profile_setup"].active');
+    if(!row)continue;
+    const y=marker.getBoundingClientRect().top,target=row.getBoundingClientRect().top;
+    travelled=y>Math.min(start,target)+1&&y<Math.max(start,target)-1;
+   }
+   assert(travelled&&document.querySelector('.studio-shell-sidebar > .studio-segment-indicator')===marker,'A single sidebar highlight travels between routes');
+  }
+  await navigating;await tick();
   const active=[...document.querySelectorAll('[data-studio-section].active')];
   assert(studioRouteKey()===route&&active.length===1&&active[0].dataset.studioSection===studioSection(),'Workspace route and selected navigation agree: '+route,{actual:studioRouteKey()});
  }
+ await studioNavigate('integration');
+ await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
+ assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
+ await studioNavigate('geometry');
+ await document.querySelector('.studio-directory-link[data-studio-route="geometry-fixed"]').onclick();
+ await document.querySelector('.studio-directory-link[data-studio-route="geometry:fixed"]').onclick();
+ assert(studioRouteKey()==='geometry:fixed'&&document.querySelector('#geometry-frame').options.length>0&&document.querySelector('[data-task-stage=training]'),'The model directory reaches the real fixed-point setup and stages');
+ assert(document.querySelector('#breadcrumb [data-studio-route="geometry-fixed"]')&&!document.querySelector('.studio-family-nav'),'Experiment breadcrumb preserves its tool parent without another navigation row');
  // Model rescue must not recurse through dependent-action/layout refresh.
  for(const page of ['profile_setup','hardware','lifecycle']){
   window.seedWorkspace(page);if(page==='lifecycle')onboardingOpenTask('model_connection');await tick();
+  const disclosure=document.querySelector('[data-workspace-preview]');disclosure.open=true;syncWorkspaceLayout();
   const host=document.querySelector('#workbench-viewport');assert(!!host,'Context workspace owns a real preview host: '+page);
   await mountWorkbenchView();const panel=host.querySelector('[data-graphics-panel]');
   assert(!!panel,'Rescue mode reports its state in the real model host: '+page);
@@ -39,7 +62,8 @@ async function verifyWorkspaces(){
  }
  window.seedWorkspace('profile_setup');await tick();
  const previewToggle=document.querySelector('[data-profile-toggle-model]'),profilePreview=document.querySelector('[data-workspace-preview]');
- assert(previewToggle&&profilePreview&&profilePreview.open,'Parameter heading exposes the reference model control');
+ assert(previewToggle&&profilePreview,'Parameter heading exposes the reference model control');
+ if(!profilePreview.open){previewToggle.click();await tick();}
  previewToggle.click();await tick();assert(!profilePreview.open&&previewToggle.textContent.includes('显示模型'),'Parameter heading collapses the model and updates its label');
  profilePreview.querySelector(':scope > summary').click();await tick();assert(profilePreview.open&&previewToggle.textContent.includes('收起模型'),'Opening from the model header updates the parameter heading control');
  window.seedWorkspace('workbench','monitor');await tick();
@@ -90,7 +114,10 @@ async function verifyWorkspaces(){
  const frequencyId='core.control.runtime.ctrl_frequency_hz',frequencyField=[...document.querySelectorAll('[data-profile-field]')].find(node=>JSON.parse(node.dataset.profileField).join('.')===frequencyId);
  frequencyField.value=String(Number(frequencyField.value)+1);frequencyField.dispatchEvent(new Event('input',{bubbles:true}));
  await tick();
- const hardwareScroller=document.querySelector('.workbench-task');
+ document.querySelectorAll('.studio-workspace-task details').forEach(node=>node.open=true);
+ await tick();
+ const hardwareScroller=document.querySelector('.studio-page-body')?.scrollHeight>document.querySelector('.studio-page-body')?.clientHeight+1
+  ? document.querySelector('.studio-page-body'):document.querySelector('.content');
  hardwareScroller.scrollTop=Math.min(120,hardwareScroller.scrollHeight-hardwareScroller.clientHeight);
  const hardwareScroll=hardwareScroller.scrollTop;
  assert(hardwareScroll>0,'Hardware review originates from a genuinely scrolled internal task pane',{scroll:hardwareScroll,height:hardwareScroller.clientHeight,contentHeight:hardwareScroller.scrollHeight});
@@ -98,7 +125,7 @@ async function verifyWorkspaces(){
  assert(JSON.stringify(state.profileReviewSelection)===JSON.stringify([frequencyId]),'Driver-object review excludes existing bus and model drafts',{selection:state.profileReviewSelection});
  await document.querySelector('#profile-return-ready').onclick();await tick();
  assert(state.page==='hardware'&&state.studioHardwareObject==='driver','Returning from driver review restores the driver task');
- assert(Math.abs(document.querySelector('.workbench-task').scrollTop-hardwareScroll)<2,'Returning from parameter review restores the hardware task internal scroll position',{before:hardwareScroll,after:document.querySelector('.workbench-task').scrollTop});
+ assert(Math.abs(document.querySelector(hardwareScroller.matches('.content')?'.content':'.studio-page-body').scrollTop-hardwareScroll)<2,'Returning from parameter review restores the hardware task internal scroll position',{before:hardwareScroll,after:document.querySelector('.content').scrollTop});
  window.seedWorkspace('workbench','tuning');await tick();
  await studioReviewScope(['core.control.controller']);await tick();
  await document.querySelector('#profile-return-ready').onclick();await tick();
@@ -134,40 +161,49 @@ async function verifyWorkspaces(){
  assert(changed.length>0&&state.profileReviewSelection.length>0&&state.profileReviewSelection.every(path=>path.startsWith('core.control.')),'Measured gain adoption scopes review to its selected control fields');
  assert(state.profileEditor.hardware.buses[gainBus].device==='/dev/unrelated-gain-draft'&&JSON.stringify(profileSavedValues())===gainSavedBefore&&JSON.stringify(state.telemetry)===runtimeBefore,'Gain adoption preserves unrelated drafts, saved defaults and runtime values');
  assert((await api.fixtureCalls()).length===callsBefore,'Gain adoption issues no device or disk-save request');
- // New R4 navigation and actions use the shared spring engine without delaying state.
+ // The shared spring engine animates pointer feedback while navigation remains responsive.
  window.seedWorkspace('workbench','tuning');await tick();
  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ const waitFrames=async predicate=>{for(let frame=0;frame<60&&!predicate();frame++)await new Promise(requestAnimationFrame);};
  const side=document.querySelector('.sidebar'),tabGroup=document.querySelector('.response-workspace-tabs');
  await sleep(80);
- assert(!!side.querySelector(':scope > .studio-segment-indicator')&&!!tabGroup.querySelector(':scope > .studio-segment-indicator'),'Main navigation and response tabs own spring-driven selection indicators');
+ const navToggle=document.querySelector('[data-layout-action="focus"]');
+ assert(navToggle?.closest('.titlebar')?.firstElementChild===navToggle&&side.id===navToggle.getAttribute('aria-controls'),'Main navigation is controlled from the left edge of the title bar');
+ assert(side.querySelectorAll(':scope > .studio-segment-indicator').length===1&&!!tabGroup.querySelector(':scope > .studio-segment-indicator'),'Main navigation and response tabs each use a single spring indicator');
  const pressButton=document.querySelector('[data-response-view="parameters"]');
- pressButton.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));await sleep(70);
- const down=Number(getComputedStyle(pressButton).scale);
- pressButton.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}));await sleep(300);
- assert(down<.999&&(Number.parseFloat(getComputedStyle(pressButton).scale)||1)>.999,'Secondary tab press springs and returns on keyboard release',{down});
+ pressButton.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true}));
+ await waitFrames(()=>(Number.parseFloat(getComputedStyle(pressButton).scale)||1)<.999);
+ const down=Number.parseFloat(getComputedStyle(pressButton).scale)||1;
+ const pressDetails={down,attached:pressButton.isConnected,disabled:pressButton.disabled,visible:!document.hidden,focused:document.hasFocus(),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,inline:pressButton.style.scale};
+ pressButton.dispatchEvent(new PointerEvent('pointerup',{button:0,bubbles:true}));
+ await waitFrames(()=>(Number.parseFloat(getComputedStyle(pressButton).scale)||1)>.999);
+ assert(down<.999&&(Number.parseFloat(getComputedStyle(pressButton).scale)||1)>.999,'Secondary tab press springs and returns on pointer release',pressDetails);
  document.documentElement.dataset.reduceMotion='true';
  pressButton.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));await sleep(50);
  assert((Number.parseFloat(getComputedStyle(pressButton).scale)||1)>.999,'Reduced motion skips press movement while controls remain available');
  delete document.documentElement.dataset.reduceMotion;
- const surface=document.createElement('div');document.body.append(surface);window.serialArmStudio.enterSurface(surface);const start=Number(surface.style.opacity);await sleep(600);
+ const surface=document.createElement('div');document.body.append(surface);window.serialArmStudio.enterSurface(surface);const start=Number(surface.style.opacity);await waitFrames(()=>!surface.hasAttribute('data-studio-spring-surface'));
  assert(start>=.85&&start<1&&!surface.hasAttribute('data-studio-spring-surface'),'Dialog and toast surface spring stays visible and settles',{start});surface.remove();
  while(priorityErrorOpen) acknowledgePriorityError();
  showPriorityError('Fixture diagnostic','operation');
  const priority=document.querySelector('#priority-error-overlay'),priorityCard=priority.querySelector('.priority-error-card');
  assert(priority.open&&priorityCard.hasAttribute('data-studio-spring-surface')&&Number(priorityCard.style.opacity)>=.85,'Priority error uses the same visible surface spring',{open:priority.open,present:priorityCard.hasAttribute('data-studio-spring-surface'),opacity:priorityCard.style.opacity,active:activePriorityError?.title,queued:priorityErrorQueue.length});
  acknowledgePriorityError();
- window.seedWorkspace('model');await tick();await sleep(750);
- const activeSidebar=document.querySelector('.sidebar .nav-item[data-studio-section].active'),sidebarMark=document.querySelector('.sidebar > .studio-segment-indicator');
- const sideTop=sidebarMark?.getBoundingClientRect().top,activeTop=activeSidebar?.getBoundingClientRect().top;
- assert(sidebarMark&&Math.abs(sideTop-activeTop)<2,'Sidebar spring indicator settles on the selected main navigation row',{sideTop,activeTop});
+ window.seedWorkspace('model');await tick();
+ const activeSidebar=document.querySelector('.sidebar .nav-item[data-studio-section].active');
+ const sidebarMarker=document.querySelector('.sidebar > .studio-segment-indicator');
+ const sidebarAligned=()=>{const mark=sidebarMarker?.getBoundingClientRect(),row=activeSidebar?.getBoundingClientRect();
+  return mark&&row&&['left','top','width','height'].every(axis=>Math.abs(mark[axis]-row[axis])<2);};
+ await waitFrames(sidebarAligned);
+ assert(activeSidebar?.getAttribute('aria-current')==='location'&&sidebarAligned(),'The sidebar spring settles on the active workspace row');
  const layer=document.querySelector('.model-toolbar label:has(input[type=checkbox])'),layerInput=layer?.querySelector('input');
  assert(!!layerInput,'Model layer control is available for keyboard motion');
  layerInput.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));await sleep(70);
  const layerDown=Number.parseFloat(getComputedStyle(layer).scale)||1;
  layerInput.dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}));await sleep(300);
- assert(layerDown<.999&&(Number.parseFloat(getComputedStyle(layer).scale)||1)>.999,'Layer checkbox uses the same spring press and release',{layerDown});
- await studioNavigate('hardware');await tick();await sleep(40);
- assert(!!document.querySelector('.studio-family-nav > .studio-segment-indicator')&&!!document.querySelector('.studio-device-directory > .studio-segment-indicator'),'Family tabs and device directory participate in spring selection');
+ assert(layerDown>=.999,'Layer checkbox responds to keyboard without decorative scale motion',{layerDown});
+ await studioNavigate('hardware:mapping');await tick();await sleep(40);
+ assert(!document.querySelector('.studio-family-nav')&&!!document.querySelector('.studio-device-directory > .studio-segment-indicator'),'The device directory owns selection without a parallel family row');
  // Selection survives the full hardware directory rebuild and moves from
  // its previous screen position to the new object.
  await new Promise(resolve=>setTimeout(resolve,450));
@@ -181,9 +217,9 @@ async function verifyWorkspaces(){
  directory=document.querySelector('.studio-device-directory');marker=directory.querySelector(':scope > .studio-segment-indicator');
  const immediate=marker.getBoundingClientRect().top;
  const destination=directory.querySelector('.selected').getBoundingClientRect().top;
- await new Promise(resolve=>setTimeout(resolve,65));
+ await waitFrames(()=>marker.getBoundingClientRect().top>immediate+1);
  const middle=marker.getBoundingClientRect().top;
- await new Promise(resolve=>setTimeout(resolve,550));
+ await waitFrames(()=>Math.abs(marker.getBoundingClientRect().top-destination)<2);
  const end=marker.getBoundingClientRect().top;
  assert(immediate<destination-1&&middle>immediate+1&&middle<destination-1&&Math.abs(end-destination)<2,
   'Rebuilt hardware directory retains the spring position and animates to the selected object',{before,immediate,middle,end,destination});
@@ -200,11 +236,11 @@ async function verifyWorkspaces(){
  directory=document.querySelector('.studio-device-directory');
  marker=directory.querySelector(':scope > .studio-segment-indicator');
  const reversalImmediate=marker.getBoundingClientRect().top;
- await new Promise(resolve=>setTimeout(resolve,100));
+ await waitFrames(()=>marker.getBoundingClientRect().top>reversalImmediate+1);
  const reversalMiddle=marker.getBoundingClientRect().top;
- await new Promise(resolve=>setTimeout(resolve,500));
+ await waitFrames(()=>Math.abs(marker.getBoundingClientRect().top-reverseDestination)<2);
  const reversalEnd=marker.getBoundingClientRect().top;
- assert(reversalStart<reverseDestination-1&&Math.abs(reversalImmediate-reversalStart)<60&&reversalMiddle>reversalImmediate&&Math.abs(reversalEnd-reverseDestination)<2,
+ assert(reversalStart<reverseDestination-1&&reversalImmediate>=reversalStart-2&&reversalImmediate<reverseDestination-1&&reversalMiddle>reversalImmediate&&Math.abs(reversalEnd-reverseDestination)<2,
   'Rapid reversal keeps current spring presentation and reaches the new object',{reversalStart,reversalImmediate,reversalMiddle,reversalEnd,reverseDestination});
  // A stalled renderer must not catch up the entire pause in a single frame.
  directory.querySelectorAll('[data-studio-hardware-object]')[0].click();await tick();
@@ -222,14 +258,25 @@ async function verifyWorkspaces(){
 app.whenReady().then(async()=>{
  fs.mkdirSync(output,{recursive:true});
  const win=new BrowserWindow({width:1440,height:900,show:false,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
- const errors=[];win.webContents.on('console-message',(_event,level,message)=>{if(level>=3)errors.push(message);});
+ const errors=[];win.webContents.on('console-message',(_event,level,message)=>{if(level>=3){errors.push(message);console.error('RENDERER',message);}});
  win.webContents.on('render-process-gone',(_event,details)=>{console.error('Renderer exited',details);app.exit(1);});
  const deadline=setTimeout(()=>{console.error('Workspace fixture timed out');app.exit(1);},90000);
- await win.loadFile(fixture.index);win.show();
+ await win.loadFile(fixture.index);win.show();win.focus();win.webContents.focus();
+ win.webContents.debugger.attach('1.3');
+ await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  await win.webContents.executeJavaScript(`(async()=>{await document.fonts.ready;await new Promise(resolve=>setTimeout(resolve,300));window.seedWorkspace=${seedWorkspace};return true;})()`);
  const checks=await win.webContents.executeJavaScript(`(${verifyWorkspaces})()`);
  win.setContentSize(900,720);
- const narrow=await win.webContents.executeJavaScript(`(async()=>{window.seedWorkspace('hardware');await new Promise(resolve=>setTimeout(resolve,700));const group=document.querySelector('.studio-device-directory'),marker=group.querySelector(':scope > .studio-segment-indicator'),selected=group.querySelector('.selected'),a=marker.getBoundingClientRect(),b=selected.getBoundingClientRect();return {position:getComputedStyle(group).position,dx:Math.abs(a.left-b.left),dy:Math.abs(a.top-b.top),dw:Math.abs(a.width-b.width),dh:Math.abs(a.height-b.height)};})()`);
+ const narrow=await win.webContents.executeJavaScript(`(async()=>{window.seedWorkspace('hardware');await studioNavigate('hardware:mapping');const group=document.querySelector('.studio-device-directory'),selected=group.querySelector('.selected');
+ let distances={};
+ for(let frame=0;frame<60;frame++){
+   await new Promise(requestAnimationFrame);
+   const a=group.querySelector(':scope > .studio-segment-indicator')?.getBoundingClientRect(),b=selected.getBoundingClientRect();
+   if(!a)continue;
+   distances={dx:Math.abs(a.left-b.left),dy:Math.abs(a.top-b.top),dw:Math.abs(a.width-b.width),dh:Math.abs(a.height-b.height)};
+   if(Math.max(...Object.values(distances))<2)break;
+ }
+ return {position:getComputedStyle(group).position,...distances};})()`);
  if(narrow.position!=='relative'||Math.max(narrow.dx,narrow.dy,narrow.dw,narrow.dh)>2)throw Error('Narrow hardware directory marker must align with the selected item: '+JSON.stringify(narrow));
  checks.push({name:'Narrow hardware directory retains its selection indicator positioning',evidence:narrow});
  if(errors.length)throw Error('Renderer errors: '+errors.join('\n'));

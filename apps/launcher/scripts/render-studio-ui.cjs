@@ -15,7 +15,7 @@ const path=require('node:path');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const args=process.argv.slice(2),arg=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1];};
 const output=path.resolve(arg('--out','/tmp/serialarm-studio-ui/screenshots'));
-const fixture=buildFixture(path.dirname(output),{receipt:arg('--receipt',''),model:args.includes('--with-model'),commissioning:true});
+const fixture=buildFixture(path.join(path.dirname(output),'.'+path.basename(output)+'-fixture'),{receipt:arg('--receipt',''),model:args.includes('--with-model'),commissioning:true});
 if(args.includes('--collision-geometry')){
  const dataPath=path.join(fixture.directory,'data.json'),data=JSON.parse(fs.readFileSync(dataPath,'utf8'));
  if(!data.model)throw Error('--collision-geometry requires --with-model');
@@ -24,7 +24,7 @@ if(args.includes('--collision-geometry')){
 }
 const auditFile=arg('--clip-audit','');
 const audit=auditFile?fs.readFileSync(auditFile,'utf8'):null;
-const scenes=arg('--scenes','start,library,lifecycle,parameters-model,parameters-mapping,parameters-motion,parameters-safety,parameters-shutdown,parameters-hardware,model,workbench,geometry,calibration-teaching,calibration-gain,calibration-gravity,calibration-dynamics,calibration-result,diagnostics,run,settings').split(',');
+const scenes=arg('--scenes','start,description,lifecycle,lifecycle-task,parameters-model,parameters-mapping,parameters-motion,model,models,geometry-index,geometry,geometry-repeat,calibration-teaching,calibration-gain,calibration-gravity,calibration-dynamics,calibration-result,calibration-observation,calibration-response,hardware-index,hardware,hardware-mapping,motion,workbench,workbench-replay,workbench-tuning,workbench-monitor,parking,observation,events,diagnostics,integration,native,run-ros,run-moveit,run,delivery,settings').split(',');
 const widths=arg('--widths','1300,1000').split(',').map(Number),themes=arg('--themes','light,dark').split(',');
 const sizes=arg('--sizes','').split(',').filter(Boolean).map(value=>value.split('x').map(Number));
 if(!sizes.length)for(const width of widths)sizes.push([width,Number(arg('--height','900'))]);
@@ -49,12 +49,24 @@ function setScene(scene,theme,language='zh-CN'){
   state.idimReport={physical_pass:true};
  }
  if(scene==='start'||scene==='library')state.config.profile='';
+ const directories={'geometry-index':'geometry','geometry-fixed':'geometry-fixed','hardware-index':'hardware',models:'models',motion:'motion',observation:'observation',integration:'integration',parking:'parking',native:'native',delivery:'delivery'};
+ if(directories[scene]){state.page='studio_directory';state.studioDirectory=directories[scene];}
+ state.geometryTab=scene==='geometry-repeat'?'repeat':'fixed';
+ if(scene==='geometry'){state.geometryFrame=data.editor.core.model.tool_frame;state.geometryState={active:false,suggested_frame:state.geometryFrame,frame_options:[state.geometryFrame]};}
+ if(scene==='geometry-repeat')state.page='geometry';
+ state.studioHardwareSection=scene==='hardware-mapping'?'mapping':'driver';
+ state.studioHardwareObject='driver';
+ if(scene==='hardware-mapping')state.page='hardware';
+ state.mode=scene==='run-ros'?'hardware':scene==='run-moveit'?'moveit':'terminal';
+ if(scene.startsWith('run-'))state.page='run';
+
  if(['lifecycle','lifecycle-path','lifecycle-task','lifecycle-observation'].includes(scene)){
   state.page='lifecycle';state.config={...state.config,...data.commissioning.config};state.readiness=structuredClone(data.commissioning.MIT);
   state.profileEditor=structuredClone(data.commissioning.editor);state.capabilityProfile=structuredClone(data.commissioning.editor);
   if(scene==='lifecycle-observation'){state.readiness=structuredClone(data.commissioning.CSP);state.profileEditor=structuredClone(data.commissioning.editorCSP);state.capabilityProfile=structuredClone(data.commissioning.editorCSP);}
  }
- if(['calibration-observation','calibration-response'].includes(scene)){state.calibrationEntry=scene.split('-')[1];state.profileEditor.core.control.runtime.control_path='CSP';state.capabilityProfile.core.control.runtime.control_path='CSP';}
+ if(['calibration-gravity-verify','calibration-gravity-consistency'].includes(scene))state.calibrationEntry='gravity_verify';
+ if(['calibration-observation','calibration-response','calibration-gravity-consistency'].includes(scene)){if(scene!=='calibration-gravity-consistency')state.calibrationEntry=scene.split('-')[1];state.profileEditor.core.control.runtime.control_path='CSP';state.capabilityProfile.core.control.runtime.control_path='CSP';}
  if(scene==='workbench'||scene.startsWith('workbench-')){state.workbenchTab=scene.split('-')[1]||'control';state.controlSettingsOpen=false;}
  if(data.receipt){state.readiness.gain_initialization=structuredClone(data.receipt);state.config.profile=data.receiptLabel;}
  renderedPage='';renderedPageViewKey='';shell();
@@ -259,7 +271,7 @@ async function testParkingPaths(){
  const unique=[...document.querySelectorAll('[data-profile-field]')].map(node=>node.dataset.profileField);assert(new Set(unique).size===unique.length,'parking fields have one editor per path');
  set([...base('MIT'),'enabled'],false);await wait();assert(paths.MIT.park_pos.joint1===.234&&!field([...base('MIT'),'strategy']),'turning parking off retains its configured target and strategy');
  assert(!document.querySelector('[data-profile-field*=park_on_exit]')&&!/退出时自动停放|正常断开与退出/.test(document.querySelector('.profile-parking').textContent),'parking editor contains no automatic-exit field or exit section');
- assert(document.querySelector('.setup-editor-head h2').textContent==='停放与退出策略'&&document.querySelector('.profile-parking').textContent.includes('断开工作台和关闭软件都先按此方案停放'),'one parking permission explains manual parking, workspace disconnect and app close');
+ assert(document.querySelector('.setup-editor-head h2').textContent==='停放与退出'&&document.querySelector('.profile-parking').textContent.includes('断开工作台和关闭软件都先按此方案停放'),'one parking permission explains manual parking, workspace disconnect and app close');
  const calls=await api.fixtureCalls();assert(!calls.some(name=>/workbench|profile_editor_save/.test(name)),'editing parking sends no hardware command and performs no Profile write');
  state.modelReloadPending=false;state.telemetry.robot_state='ACTIVE';state.readiness.configuration_summary.parking_by_path.CSP.validated=false;
  assert(!workbenchDisconnectProblem(),'active disconnect uses current-path parking permission without an extra receipt gate');
@@ -292,7 +304,7 @@ async function testCommissioningViews(){
  assert(!!document.querySelector('[data-onboarding-task=admittance_response]')&&!document.querySelector('[data-onboarding-task=gravity_verification]'),'path navigation changes to its actual backend tasks');
  assert(document.querySelector('[data-commissioning-path=MIT] small')?.textContent==='当前配置','current configuration marker stays on MIT while viewing CSP');
  document.querySelector('[data-commissioning-path=MIT]').click();assert(!!document.querySelector('[data-commissioning-task=gravity_verification]'),'switching back restores the configured path task');
- document.querySelector('[data-onboarding-view=goals]').click();assert(document.querySelectorAll('.onboarding-goal-group').length===4&&!document.querySelector('[data-commissioning-save]'),'optimization is organized by positioning, response, models and parking without duplicate check forms');
+ document.querySelector('[data-onboarding-view=overview]').click();document.querySelector('[data-onboarding-view=goals]').click();assert(document.querySelectorAll('.onboarding-goal-group').length===4&&!document.querySelector('[data-commissioning-save]'),'optional tasks are organized by positioning, response, models and parking');
  return checks;
 }
 function testCommissioningCopy(){
@@ -370,24 +382,14 @@ async function testCommissioning(){
  return checks;
 }
 async function testCalibrationNavigation(){
- const checks=[],moves=[],assert=(ok,label)=>{if(!ok)throw Error(label);checks.push(label);};
- const current=()=>document.querySelector('.calibration-subpage-nav');
- const visible=()=>{const nav=current(),item=nav.querySelector('[aria-current="page"]'),a=nav.getBoundingClientRect(),b=item.getBoundingClientRect();return b.left>=a.left-1&&b.right<=a.right+1;};
- assert(state.calibrationEntry==='dynamics'&&visible(),'initial full-dynamics tab is revealed inside the narrow navigation');
- assert(!current().querySelector('.workspace-subpage-status'),'calibration navigation has no verification status dot');
- for(const entry of ['gravity','gain','dynamics']){
-  const nav=current(),button=nav.querySelector(`[data-calibration-entry="${entry}"]`),a=nav.getBoundingClientRect(),b=button.getBoundingClientRect(),before=nav.scrollLeft;
-  const adjustment=b.left<a.left?b.left-a.left:b.right>a.right?b.right-a.right:0;
-  const expected=Math.max(0,Math.min(nav.scrollWidth-nav.clientWidth,before+adjustment));
-  button.click();await new Promise(resolve=>setTimeout(resolve,350));
-  const after=current().scrollLeft;moves.push({entry,before,after,expected});
-  assert(state.calibrationEntry===entry&&visible()&&Math.abs(after-expected)<2,`${entry}: switching tabs preserves horizontal position except the nearest reveal`);
- }
- const nav=current();nav.scrollLeft=Math.max(0,nav.scrollLeft-20);const before=nav.scrollLeft;
- refreshWorkspacePanel();await new Promise(resolve=>setTimeout(resolve,200));
- assert(Math.abs(current().scrollLeft-before)<2,'ordinary workspace refresh retains navigation scrolling');
- const body=document.querySelector('.studio-page-body');assert(body.scrollWidth<=body.clientWidth+1,'navigation scroll remains inside the task panel');
- return {checks,moves};
+ const checks=[],assert=(ok,label)=>{if(!ok)throw Error(label);checks.push(label);};
+ assert(studioRouteKey()==='calibration:dynamics','Full dynamics has its own route');
+ assert(!document.querySelector('.studio-family-nav'),'Task view uses one layer of navigation');
+ assert(document.querySelector('#idim-workflow .task-stage-navigation'),'Task view has a local stage navigator');
+ assert(document.querySelector('#breadcrumb [data-studio-route=models]'),'The breadcrumb links to the model workspace');
+ await studioNavigate('models');
+ assert(document.querySelector('.studio-directory-link[data-studio-route="calibration:dynamics"]'),'Workspace directory links to full dynamics');
+ return {checks};
 }
 app.whenReady().then(async()=>{
  fs.mkdirSync(output,{recursive:true});
@@ -411,11 +413,11 @@ app.whenReady().then(async()=>{
  else if(args.includes('--execution-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestExecutionParameters()'));
  else if(args.includes('--commissioning-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningViews()'));
  else if(!args.includes('--render-only'))checks.push(...await win.webContents.executeJavaScript(`(${testCommissioning})()`));
- const report={runtime:process.versions.electron,deviceScale,graphicsBackend:args.includes('--software')?'bundled SwiftShader':'normal',modelPreview:args.includes('--rescue-model')?'rescue without 3D':args.includes('--collision-geometry')?'actual URDF collision STL as visuals':args.includes('--with-model')?'read-only native model':'not loaded',findings:[],source:'complete production index.html and app.js, read-only fixture API',checks,renders:[]};
+ const report={runtime:'Electron',deviceScale,graphicsBackend:args.includes('--software')?'bundled SwiftShader':'normal',modelPreview:args.includes('--rescue-model')?'rescue without 3D':args.includes('--collision-geometry')?'actual URDF collision STL as visuals':args.includes('--with-model')?'read-only native model':'not loaded',findings:[],source:'complete production index.html and app.js, read-only fixture API',checks,renders:[]};
  const runAudit=()=>win.webContents.executeJavaScript(`(${audit})({root:'#app',viewport:true})`);
  const finding=(name,evidence)=>{report.findings.push({name,...evidence});if(!args.includes('--allow-findings'))throw Error(name+' '+JSON.stringify(evidence));};
  for(const [width,height] of sizes)for(const theme of themes)for(const language of languages)for(const scene of scenes){
-  win.setContentSize(width,height);await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:deviceScale,mobile:false});await win.webContents.executeJavaScript(`window.studioFixtureSetScene(${JSON.stringify(scene)},${JSON.stringify(theme)},${JSON.stringify(language)})`);win.webContents.sendInputEvent({type:'mouseMove',x:0,y:0});await settle();await new Promise(resolve=>setTimeout(resolve,300));
+  win.setContentSize(width,height);await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:deviceScale,mobile:false});await win.webContents.executeJavaScript(`document.documentElement.dataset.reduceMotion='true';window.studioFixtureSetScene(${JSON.stringify(scene)},${JSON.stringify(theme)},${JSON.stringify(language)})`);win.webContents.sendInputEvent({type:'mouseMove',x:0,y:0});await settle();await new Promise(resolve=>setTimeout(resolve,300));
   console.log('STUDIO_SCENE '+JSON.stringify({scene,width,height,theme,language}));
   const dom=await win.webContents.executeJavaScript('window.studioFixtureSnapshot()');
   if(dom.bodyWidth>width||dom.outerOverflow.length)finding('Outer overflow',{scene,width,height,theme,language,dom});
@@ -426,11 +428,11 @@ app.whenReady().then(async()=>{
   if(!fontState.check||!fontState.faces.some(face=>face.status==='loaded')||!platformFonts.some(font=>/MapleMono.*CN.*Italic/i.test(font.postScriptName||'')))finding('Requested Maple Italic font was not used',{scene,width,height,theme,language,platformFonts,fontState});
   const item={scene,width,height,theme,language,dom,platformFonts,fontState,captures:[]};
   const stem=`${scene}-${width}x${height}-${theme}-${language}`;
-  // R4 includes 13px dense controls/body and 18px detail headings.
+  // Dense controls and detail headings use the existing type scale.
   if(dom.fonts.some(size=>![12,13,14,16,18,20,24].includes(parseFloat(size)))||dom.smallText.length)finding('Visible text scale',{scene,width,height,theme,language,fonts:dom.fonts,smallText:dom.smallText});
   if(audit){item.defaultClip=await runAudit();if(item.defaultClip.cut)finding('Default shadow clip',{scene,width,height,theme,language,clip:item.defaultClip});}
   const scroller=await win.webContents.executeJavaScript(`(()=>{const nodes=[...document.querySelectorAll('.studio-page-body,.content')];const node=nodes.find(n=>n.scrollHeight>n.clientHeight+2)||nodes[0];node.dataset.fixtureScroll='true';return {height:node.scrollHeight,viewport:node.clientHeight};})()`);
-  for(const position of [0,Math.max(0,scroller.height-scroller.viewport)]){
+  for(const position of args.includes('--top-only')?[0]:[0,Math.max(0,scroller.height-scroller.viewport)]){
    if(position===0&&item.captures.length)continue;
    const scrollTop=await win.webContents.executeJavaScript(`(()=>{const n=document.querySelector('[data-fixture-scroll]');n.scrollTop=${position};return n.scrollTop;})()`);await settle();
    const shot=await win.webContents.capturePage(),png=shot.toPNG();if(shot.isEmpty()||png.length<10000)throw Error('Empty screenshot');
@@ -442,7 +444,7 @@ app.whenReady().then(async()=>{
   }
   await win.webContents.executeJavaScript(`document.querySelector('[data-fixture-scroll]').scrollTop=0`);
   item.hover=[];
-  for(const [kind,selector] of [['button','#page .button:not(:disabled)'],['navigation','.nav-item:not(.active):not(:disabled)'],['entry','.calibration-entry:not(.selected):not(:disabled),.mode-card:not(.active):not(:disabled)']]){
+  if(!args.includes('--render-only'))for(const [kind,selector] of [['button','#page .button:not(:disabled)'],['navigation','.nav-item:not(.active):not(:disabled)'],['entry','.calibration-entry:not(.selected):not(:disabled),.mode-card:not(.active):not(:disabled)']]){
    win.focus();win.webContents.focus();
    win.webContents.sendInputEvent({type:'mouseMove',x:0,y:0});await settle();
    const target=await win.webContents.executeJavaScript(`(()=>{const n=[...document.querySelectorAll(${JSON.stringify(selector)})].find(n=>{const r=n.getBoundingClientRect();return r.width&&r.top>40&&r.bottom<innerHeight;});if(!n)return null;n.dataset.fixtureHover='true';const r=n.getBoundingClientRect(),s=getComputedStyle(n);return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),text:n.innerText,background:s.backgroundColor,color:s.color};})()`);
@@ -452,13 +454,13 @@ app.whenReady().then(async()=>{
    if(width===1300&&language==='zh-CN'&&['lifecycle','calibration-gain','run','settings'].includes(scene)){entry.file=path.join(output,`${stem}-hover-${kind}.png`);fs.writeFileSync(entry.file,(await win.webContents.capturePage()).toPNG());}
    item.hover.push(entry);
   }
-  if(['parameters-motion','parameters-csp','parameters-hardware','parameters-shutdown','parameters-shutdown-empty','parameters-shutdown-mit','parameters-shutdown-csp','parameters-shutdown-disabled','parameters-safety','calibration-result','diagnostics','lifecycle','workbench'].includes(scene)){
+  if(!args.includes('--render-only')&&['parameters-motion','parameters-csp','parameters-hardware','parameters-shutdown','parameters-shutdown-empty','parameters-shutdown-mit','parameters-shutdown-csp','parameters-shutdown-disabled','parameters-safety','calibration-result','diagnostics','lifecycle','workbench'].includes(scene)){
    await win.webContents.executeJavaScript(`document.querySelectorAll('#page details').forEach(n=>n.open=true)`);await settle();
    item.expandedDom=await win.webContents.executeJavaScript('window.studioFixtureSnapshot()');
    if(item.expandedDom.outerOverflow.length)finding('Expanded overflow',{scene,width,height,theme,language,dom:item.expandedDom});
    if(audit){item.expandedClip=await runAudit();if(item.expandedClip.cut)finding('Expanded shadow clip',{scene,width,height,theme,language,clip:item.expandedClip});}
    const file=path.join(output,`${stem}-expanded.png`);fs.writeFileSync(file,(await win.webContents.capturePage()).toPNG());item.expandedFile=file;
-   const target=scene==='calibration-result'?'[data-gain-model-stages]':scene==='lifecycle'?'[data-commissioning-group=foundation]':scene==='workbench'?'#control-settings':scene.startsWith('parameters-')?'.setup-editor-head':null;
+   const target=scene==='calibration-result'?'[data-task-view]':scene==='lifecycle'?'[data-commissioning-group=foundation]':scene==='workbench'?'#control-settings':scene.startsWith('parameters-')?'.setup-editor-head':null;
    if(target){const position=await win.webContents.executeJavaScript(`(()=>{const n=document.querySelector(${JSON.stringify(target)}),s=document.querySelector('[data-fixture-scroll]');if(!n)return null;if(state.page==='profile_setup'){scrollProfileTarget(n);return s.scrollTop;}const top=s.getBoundingClientRect().top,occluded=Math.max(top,...[...document.querySelectorAll('#page > .page-head,.workspace-operation-panel')].map(node=>node.getBoundingClientRect().bottom));s.scrollTop+=n.getBoundingClientRect().top-occluded-16;return s.scrollTop;})()`);await settle();const detail=path.join(output,`${stem}-detail.png`);fs.writeFileSync(detail,(await win.webContents.capturePage()).toPNG());item.expandedDetail={file:detail,scrollTop:position};}
   }
   if(audit){await settle();item.finalClip=await runAudit();if(item.finalClip.cut)finding('Final shadow clip',{scene,width,height,theme,language,clip:item.finalClip});}
@@ -469,6 +471,7 @@ app.whenReady().then(async()=>{
   report.calibrationNavigation=await win.webContents.executeJavaScript(`(${testCalibrationNavigation})()`);
   report.checks.push(...report.calibrationNavigation.checks);
  }
+ await win.webContents.executeJavaScript("delete document.documentElement.dataset.reduceMotion");
  // Test keyboard focus and reduced-motion using Chromium's real input/media
  // machinery; no device API or production backend exists in this fixture.
  await win.webContents.executeJavaScript(`window.studioFixtureSetScene('settings','light','en')`);await settle();

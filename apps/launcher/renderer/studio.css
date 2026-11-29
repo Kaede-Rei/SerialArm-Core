@@ -202,26 +202,14 @@ summary:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3
 .segmented button.active { background: var(--card); color: var(--accent-text); box-shadow: inset 0 0 0 .5px var(--line); }
 [data-studio-segmented] { position:relative; isolation:isolate; }
 [data-studio-segmented] > button { position:relative; z-index:1; }
-[data-studio-segmented] > label,[data-studio-segmented] > .switch-value,
-.sidebar[data-studio-segmented] .nav-item { position:relative; z-index:1; }
+[data-studio-segmented] > label,[data-studio-segmented] > .switch-value { position:relative; z-index:1; }
 [data-studio-segmented] > .studio-segment-indicator { position:absolute; left:0; z-index:0; pointer-events:none; border:.5px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 1px 3px rgb(0 0 0 / 6%); }
 [data-studio-segmented]:not([data-studio-subpage-nav]) > .studio-segment-indicator { top:0; }
 [data-studio-segmented]:is(.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav]) > button:is(.active,[aria-pressed="true"],[aria-selected="true"],[aria-current]) { background-color:transparent; box-shadow:none; }
-.app.atil-shell .sidebar[data-studio-segmented] .nav-item.active,
-.parameter-groups[data-studio-segmented] .parameter-group.active,
 .mode-buttons[data-studio-segmented] > button:is(.active,[aria-pressed="true"]),
 .parameter-switch[data-studio-segmented] .switch-value,
 .inertia-source-options[data-studio-segmented] > label:has(input:checked) { background:transparent; box-shadow:none; }
 .parameter-switch[data-studio-segmented] .switch-value { transition:none; }
-.sidebar[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border:0; box-shadow:none; }
-/* The moving indicator owns persistent selection; feedback changes that surface. */
-.sidebar[data-studio-segmented]:has(.nav-item.active:hover) > .studio-segment-indicator,
-.parameter-groups[data-studio-segmented]:has(.parameter-group.active:hover) > .studio-segment-indicator { background:var(--nav-active-hover); }
-.sidebar[data-studio-segmented]:has(.nav-item.active:active) > .studio-segment-indicator,
-.parameter-groups[data-studio-segmented]:has(.parameter-group.active:active) > .studio-segment-indicator { background:var(--nav-active-pressed); }
-.parameter-groups[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border:0; box-shadow:none; }
-.sidebar[data-studio-segmented] .nav-item.active:not(:disabled):is(:hover,:active),
-.parameter-groups[data-studio-segmented] .parameter-group.active:not(:disabled):is(:hover,:active) { background:transparent; }
 input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) calc(var(--studio-switch-progress) * 18%),transparent); }
 .mode-card[data-studio-selection],.mode-card[data-studio-selection]:hover { --studio-card-base:var(--card); --studio-card-selected:var(--tint); background:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--studio-card-base)); border-color:color-mix(in srgb,var(--brand-solid) calc(var(--studio-selection) * 100%),var(--line)); transition:box-shadow var(--motion-feedback) var(--motion-ease); }
 .mode-card[data-studio-selection]:hover { --studio-card-base:var(--hover); --studio-card-selected:var(--nav-active-hover); }
@@ -334,9 +322,7 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 .priority-error-card .error-technical summary { font-size:12px; color: var(--muted); }
 .priority-error-card .error-technical pre { max-height: 34vh; overflow: auto; }
 /* Native dialogs reverse from the current presentation; closing never locks input. */
-.page.page-transition-out { animation:none; }
-.page.page-transition-in { animation:none; }
-[data-studio-content-enter] { opacity:calc(.68 + .32 * var(--studio-content-progress,1)); translate:0 calc((1 - var(--studio-content-progress,1)) * 8px); will-change:opacity,translate; }
+[data-studio-content-enter] { opacity:calc(.88 + .12 * var(--studio-content-progress,1)); translate:0 calc((1 - var(--studio-content-progress,1)) * 6px); will-change:opacity,translate; }
 @media(prefers-reduced-motion:reduce) { [data-studio-content-enter] { opacity:1; translate:none; } }
 .studio-dialog,.project-sheet {
   opacity:0; transform:translateY(6px) scale(.99);
@@ -423,7 +409,7 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
   *, *::before, *::after { scroll-behavior: auto !important; }
   .studio-dialog,.project-sheet,.studio-dialog::backdrop,.project-sheet::backdrop { transition:none !important; }
   button, input, select, textarea { transition: none !important; }
-  .page, .page.page-transition-in, .page.page-transition-out, dialog[open],
+  .page, dialog[open],
   .priority-error-overlay[open] .priority-error-card, .operation-progress,
   .model-calibration-task-window, .toast { animation: none !important; transform: none !important; }
 }
@@ -438,10 +424,12 @@ select.studio-native-select { position: absolute; width: 1px !important; height:
 .ros-select-options { min-width: min(250px,calc(100vw - 16px)); max-width: min(440px,calc(100vw - 16px)); padding: 5px; border-radius: 9px; box-shadow: var(--shadow-popover); }
 .ros-select-options:popover-open { display:flex; flex-direction:column; overflow:hidden; }
 .ros-select-scroll { flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.ros-select-scroll > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 10px; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; }
-.ros-select-scroll > button:hover, .ros-select-scroll > button:focus-visible, .ros-select-scroll > button[aria-selected=true] { background: var(--tint); }
+.ros-select-group { margin-block-start:6px; padding-block-start:4px; border-block-start:1px solid var(--line); }
+.ros-select-group-label { padding:5px 10px; color:var(--nav-section-fg); font-size:12px; font-weight:600; }
+:is(.ros-select-scroll,.ros-select-group) > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 10px; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; }
+:is(.ros-select-scroll,.ros-select-group) > button:is(:hover,:focus-visible,[aria-selected=true]) { background: var(--tint); }
 .ros-select-options strong { font-size:12px; font-weight: 450; overflow-wrap: anywhere; }
-.ros-select-scroll > button > span:last-child { color: var(--accent-text); min-width: 12px; }
+:is(.ros-select-scroll,.ros-select-group) > button > span:last-child { color: var(--accent-text); min-width: 12px; }
 .studio-select-search { flex:none; width: 100%; height: 32px; padding: 6px 10px; margin-bottom: 5px; border: .5px solid var(--line); background: var(--subtle); color: var(--text); }
 .settings-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 .toggle { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size:12px; }
@@ -1085,10 +1073,9 @@ code,pre,.mono-block,.path-chip,.launch-command,.joint-number,.summary-name,
   .studio-popover,.studio-dialog,.model-calibration-task-window { background:var(--overlay-solid); backdrop-filter:none; }
 }
 
-.sidebar[data-studio-segmented] > .studio-segment-indicator { box-shadow:inset 3px 0 var(--nav-active-indicator); }
 /* Selection surfaces for the workspaces added after the original motion engine. */
-:is(.response-workspace-tabs,.onboarding-navigation,.onboarding-step-navigation nav,.studio-device-directory,.studio-family-nav,.task-stage-navigation)[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border-color:var(--nav-active-indicator); box-shadow:none; }
-:is(.response-workspace-tabs,.onboarding-navigation,.onboarding-step-navigation nav,.studio-device-directory,.studio-family-nav,.task-stage-navigation)[data-studio-segmented] > button:is(.active,.selected,[aria-selected="true"],[aria-current]) { background:transparent; box-shadow:none; }
+:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation)[data-studio-segmented] > .studio-segment-indicator { background:var(--nav-active-bg); border-color:var(--nav-active-indicator); box-shadow:none; }
+:is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation)[data-studio-segmented] > button:is(.active,.selected,[aria-selected="true"],[aria-current]) { background:transparent; box-shadow:none; }
 [data-studio-spring-surface] { animation:none !important; transition:none !important; }
 .toast { animation:none; }
 dialog[data-studio-spring-surface]::backdrop { opacity:var(--studio-surface-opacity,1); transition:none; }

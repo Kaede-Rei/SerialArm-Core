@@ -29,9 +29,24 @@
 .parameter-fields > .parameter-field > :is(input, select) {
   background: var(--input);
 }
-.parameter-fields > .parameter-field > :is(small, em, .parameter-key) {
+.parameter-fields > .parameter-field > :is(small, em, .parameter-key, .parameter-field-meta) {
   margin: -2px 0 0;
   line-height: 1.55;
+}
+.parameter-field > .parameter-field-meta {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.parameter-field > .parameter-field-meta > small {
+  margin-inline-end: 8px;
+}
+.parameter-field > .parameter-field-meta > :is(small, em) {
+  display: inline;
+  font: inherit;
+  color: inherit;
 }
 .parameter-fields > .parameter-field-wide { grid-column: 1 / -1; }
 @container profile-fields (max-width: 600px) {

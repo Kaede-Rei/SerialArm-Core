@@ -1,105 +1,104 @@
-/* Task stages are views over the existing controls: moving a panel preserves
-   listeners, drafts and live IDs; choosing a stage never issues a command. */
-const studioTaskViewState = new Map();
-function studioTaskViewKey(key) {
-    return JSON.stringify([state.config.profile_file || '',state.config.profile || '',key]);
-}
-function studioTaskStageLayout(host, key, stages, initial = 0) {
-    if (!host || host.dataset.taskStagesReady || !stages.length) return;
-    host.dataset.taskStagesReady = 'true';
-    host.classList.add('task-stage-host');
-    const identity = studioTaskViewKey(key), selected = studioTaskViewState.get(identity) ?? initial;
-    const layout = document.createElement('div'); layout.className = 'task-stage-layout';
-    const nav = document.createElement('nav'); nav.className = 'task-stage-navigation'; nav.setAttribute('aria-label',busyText('任务阶段','Task stages'));
-    const content = document.createElement('div'); content.className = 'task-stage-content';
-    const panels = [], buttons = [];
-    let visibleStage = null;
-    const choose = (index, focus = false) => {
-        const changed=visibleStage!==null && visibleStage!==index;visibleStage=index;
-        studioTaskViewState.set(identity,index);
-        panels.forEach((panel,i) => { panel.hidden=i!==index; buttons[i].classList.toggle('selected',i===index); buttons[i].setAttribute('aria-current',i===index?'step':'false'); });
-        if(changed)window.serialArmStudio?.enterSurface(panels[index]);
-        if(focus)panels[index].querySelector('h3,h4,h5')?.focus({preventScroll:true});
-    };
-    stages.forEach((stage,index) => {
-        const button = document.createElement('button'); button.type='button'; button.className='task-stage-button';
-        const id=`task-stage-${key}-${index}`; button.setAttribute('aria-controls',id);
-        button.innerHTML=`<span class="task-stage-index">${String(index+1).padStart(2,'0')}</span><span>${esc(stage.label)}${stage.caption?`<small>${esc(stage.caption)}</small>`:''}</span>`;
-        button.onclick=()=>choose(index); nav.append(button); buttons.push(button);
-        const panel=document.createElement('section'); panel.className='task-stage-panel'; panel.id=id;
-        stage.nodes.filter(Boolean).forEach(node=>panel.append(node));
-        if(!panel.querySelector('h3,h4')){const heading=document.createElement('h4');heading.textContent=stage.label;panel.prepend(heading);}
-        panel.querySelector('h3,h4')?.setAttribute('tabindex','-1');
-        const footer=document.createElement('div');footer.className='task-stage-footer';
-        if(index>0){const back=document.createElement('button');back.type='button';back.className='button';back.textContent=busyText('上一阶段','Previous stage');back.onclick=()=>choose(index-1,true);footer.append(back);}
-        if(index<stages.length-1){const next=document.createElement('button');next.type='button';next.className='button';next.textContent=busyText('查看下一阶段','View next stage');next.onclick=()=>choose(index+1,true);footer.append(next);}
-        panel.append(footer);content.append(panel);panels.push(panel);
-    });
-    layout.append(nav,content);host.append(layout);choose(Math.max(0,Math.min(selected,stages.length-1)));
-}
+'use strict';
 
-function bindStudioGeometryStages(root) {
-    const flow=root.querySelector('#geometry-task-panel > .geometry-task-flow');if(!flow||flow.dataset.taskStagesReady)return;
-    const cards=[...flow.children].filter(node=>node.matches('.geometry-card'));if(cards.length<2)return;
-    const first=cards[0],second=cards[1];
-    if(state.geometryTab==='fixed') {
-        const steps=[...first.querySelectorAll(':scope > .geometry-step')];if(steps.length!==4)return;
-        const setup=[...first.children].filter(node=>!steps.includes(node));
-        studioTaskStageLayout(flow,'geometry-fixed',[
-            {label:busyText('实验设置','Experiment setup'),nodes:setup},
-            {label:busyText('训练采样','Training poses'),caption:`${state.geometryState?.train||0} / 10`,nodes:[steps[0]]},
-            {label:busyText('求解候选','Fit candidate'),nodes:[steps[1]]},
-            {label:busyText('独立验证','Independent validation'),caption:`${state.geometryState?.validation||0} / 5`,nodes:[steps[2],steps[3]]},
-            {label:busyText('结果与采用','Results and adoption'),nodes:[second]},
-        ],state.geometryState?.report?4:state.geometryState?.candidate?3:state.geometryState?.active?1:0);
-        first.remove();
-    }else{
-        const saved=first.querySelector(':scope > .geometry-step');
-        studioTaskStageLayout(flow,'geometry-repeat',[
-            {label:busyText('触点与示教','Contact and teaching'),nodes:[first]},
-            {label:busyText('轨迹记录','Saved trajectory'),nodes:[saved]},
-            {label:busyText('往返验证','Round-trip validation'),nodes:[second]},
-        ],state.geometryContactReady?2:0);
-    }
+const studioTaskViewState = new Map();
+const studioTaskStages = {
+    'geometry-fixed': [
+        ['setup','实验设置','Experiment setup'],['training','训练采样','Training poses'],
+        ['fit','候选求解','Fit candidate'],['validation','独立验证','Independent validation'],['result','结果与采用','Results & adoption'],
+    ],
+    'geometry-repeat': [
+        ['setup','测试设置与轨迹','Test setup & trajectory'],['capture','执行与采集','Run & capture'],['result','结果与记录','Results & records'],
+    ],
+    gravity: [
+        ['setup','设置与采集','Setup & acquisition'],['fit','候选求解','Fit candidate'],
+        ['validation','独立验证','Independent validation'],['result','采用','Adoption'],
+    ],
+    dynamics: [
+        ['data','数据准备与采集','Data preparation & acquisition'],['fit','拟合','Fit'],
+        ['validation','独立轨迹验证','Independent trajectory validation'],['result','结果与采用','Results & adoption'],
+    ],
+    'dynamics-static': [
+        ['data','已有数据','Saved data'],['fit','辨识设置','Fit settings'],['result','审核与导出','Review & export'],
+    ],
+    gain: [
+        ['setup','条件与设置','Conditions & setup'],['run','整定执行','Tuning run'],
+        ['measurement','用途测量','Use-specific measurements'],['result','结果与应用','Results & application'],
+    ],
+    response: [
+        ['setup','设置','Setup'],['capture','退让与释放记录','Yield & release recording'],
+        ['analysis','分析','Analysis'],['result','验证结果','Validation result'],
+    ],
+    observation: [
+        ['setup','校准设置与采集','Calibration setup & acquisition'],['fit','参数结果','Parameter results'],
+        ['validation','独立验证','Independent validation'],['result','保存验收','Save acceptance'],
+    ],
+};
+function studioTaskViewKey(tool, record='draft') {
+    return JSON.stringify([state.config.profile_file||'',state.config.profile||'',tool,record]);
 }
-function bindStudioCalibrationStages(root) {
-    const idim=root.querySelector('#idim-workflow');
-    if(idim&&!idim.dataset.taskStagesReady){
-        const steps=[...idim.querySelectorAll(':scope > .calibration-step')];
-        studioTaskStageLayout(idim,'dynamics',steps.map((node,index)=>({label:[busyText('采集数据','Acquisition data'),busyText('辨识设置','Identification'),busyText('结果对比','Results'),busyText('导出成果','Export')][index],nodes:[node]})),state.idimReport?2:0);
-    }
-    const supplement=root.querySelector('.idim-supplement > .calibration-advanced-card');
-    if(supplement&&!supplement.dataset.taskStagesReady){
-        const steps=[...supplement.querySelectorAll(':scope > .calibration-step')];
-        studioTaskStageLayout(supplement,'dynamics-static',steps.map((node,index)=>({label:[busyText('已有数据','Saved data'),busyText('辨识设置','Fit settings'),busyText('审核与导出','Review and export')][index],nodes:[node]})),state.advancedReport?2:0);
-    }
-    const gain=root.querySelector('.gain-calibration-page');
-    if(gain&&!gain.dataset.taskStagesReady){
-        const settings=gain.querySelector(':scope > .gain-settings'),progress=gain.querySelector(':scope > .gain-probe-status');
-        const actions=gain.querySelector(':scope > .gain-task-actions');if(actions)actions.classList.add('task-persistent-actions');
-        const resultNodes=[...gain.children].filter(node=>node.matches('.gain-results,.gain-results-empty,.gain-result-actions,#calibration-gain-action-hint'));
-        const setupNodes=[settings,...gain.querySelectorAll(':scope > .calibration-empty-guidance')];
-        const progressNodes=[progress,...gain.querySelectorAll(':scope > .gain-details')];
-        const empty=document.createElement('p');empty.className='hint task-progress-empty';empty.textContent=busyText('导入轨迹并开始后，在此查看采集进度','Import a trajectory and start calibration to view acquisition progress');progressNodes.push(empty);
-        studioTaskStageLayout(gain,'gain',[
-            {label:busyText('任务设置','Task setup'),nodes:setupNodes},
-            {label:busyText('采集与测量','Acquisition'),nodes:progressNodes},
-            {label:busyText('结果与采用','Review and apply'),nodes:resultNodes},
-        ],state.calibrationToolSelected.gain?.gain_candidate?2:modelCalibrationActive()?1:0);
-    }
-    const gravity=root.querySelector('.model-calibration-card');
-    if(gravity&&!gravity.dataset.taskStagesReady){
-        const children=[...gravity.children], heading=gravity.querySelector(':scope > .workspace-section-head'), actions=gravity.querySelector(':scope > .workspace-actions');
-        const result=gravity.querySelector(':scope > .task-gravity-results'), actionIndex=children.indexOf(actions);
-        const setup=children.filter((node,index)=>node!==heading&&node!==actions&&node!==result&&index<actionIndex);
-        const capture=children.filter((node,index)=>node!==heading&&node!==actions&&node!==result&&index>actionIndex);
-        if(actions)actions.classList.add('task-persistent-actions');
-        studioTaskStageLayout(gravity,'gravity',[
-            {label:busyText('任务设置','Task setup'),nodes:setup},
-            {label:busyText('采集与进度','Acquisition'),nodes:capture},
-            {label:busyText('候选与验证','Candidate and validation'),nodes:[result]},
-        ],currentModelCalibration()?.gravity_result?2:modelCalibrationActive()?1:0);
-    }
+function studioStageViewKey(tool,record) {
+    return studioTaskViewKey(tool,record||'draft');
+}
+function studioTaskStagesHtml(tool, record, panels, initial) {
+    const stages=studioTaskStages[tool],identity=studioStageViewKey(tool,record);
+    const selected=studioTaskViewState.get(identity)?.stage||initial||stages[0][0];
+    const id=stage=>'task-stage-'+tool+'-'+stage;
+    return `<div class="task-stage-host" data-task-view="${esc(identity)}">
+        <div class="task-stage-layout">
+            <nav class="task-stage-navigation" aria-label="${busyText('任务阶段','Task stages')}">${stages.map(([key,zh,en])=>
+                `<button type="button" class="task-stage-button ${key===selected?'selected':''}" data-task-stage="${key}" aria-controls="${id(key)}" ${key===selected?'aria-current="step"':''}>${busyText(zh,en)}</button>`).join('')}</nav>
+            <div class="task-stage-content">${stages.map(([key,zh,en])=>
+                `<section class="task-stage-panel" id="${id(key)}" data-task-panel="${key}" ${key===selected?'':'hidden'}>
+                    <h3 tabindex="-1">${busyText(zh,en)}</h3>${panels[key]||''}
+                </section>`).join('')}</div>
+        </div>
+    </div>`;
+}
+function studioTaskScroll(host) {
+    const body=host.closest('.studio-page-body'),main=host.closest('.content');
+    return body&&getComputedStyle(body).overflowY==='auto'?body:main;
+}
+function bindStudioTaskStages(root) {
+    root.querySelectorAll('[data-task-view]').forEach(host=>{
+        if(host.dataset.taskBound)return;
+        host.dataset.taskBound='true';
+        const identity=host.dataset.taskView,stageView=studioTaskViewState.get(identity)||{scroll:{}};
+        const buttons=[...host.querySelectorAll('[data-task-stage]')],panels=[...host.querySelectorAll('[data-task-panel]')];
+        const content=host.querySelector('.task-stage-content');
+        const initial=buttons.find(button=>button.getAttribute('aria-current')==='step')?.dataset.taskStage;
+        stageView.stage=initial;
+        studioTaskViewState.set(identity,stageView);
+        window.serialArmStudio?.finishContentChange(content,identity+':'+initial);
+        const scroll=studioTaskScroll(host),show=button=>{
+            const key=button.dataset.taskStage;
+            if(stageView.stage===key)return;
+            if(scroll)stageView.scroll[stageView.stage]=scroll.scrollTop;
+            const motionKey=identity+':'+key;
+            window.serialArmStudio?.prepareContentChange(content,motionKey);
+            stageView.stage=key;
+            panels.forEach(panel=>panel.hidden=panel.dataset.taskPanel!==key);
+            buttons.forEach(item=>{
+                const active=item===button;
+                item.classList.toggle('selected',active);
+                if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');
+            });
+            if(scroll)scroll.scrollTop=stageView.scroll[key]??Math.min(scroll.scrollTop,Math.max(0,scroll.scrollTop+host.getBoundingClientRect().top-scroll.getBoundingClientRect().top));
+            window.serialArmStudio?.finishContentChange(content,motionKey);
+            drawWorkbenchChart();
+            drawResponseChart();
+            modelView?.resize();
+        };
+        buttons.forEach(button=>button.onclick=()=>show(button));
+        if(scroll&&stageView.scroll[initial]!=null)requestAnimationFrame(()=>{
+            if(host.isConnected&&stageView.stage===initial)scroll.scrollTop=stageView.scroll[initial];
+        });
+    });
+}
+function studioRememberTaskScroll(root=$('page')) {
+    root?.querySelectorAll('[data-task-view]').forEach(host=>{
+        const view=studioTaskViewState.get(host.dataset.taskView),scroll=studioTaskScroll(host);
+        if(view&&scroll&&!host.closest('[hidden]'))view.scroll[view.stage]=scroll.scrollTop;
+    });
 }
 function bindStudioTeachDetails(root) {
     const panel=root.querySelector('.teach-replay-panel');if(!panel||panel.dataset.taskDetailsReady)return;
@@ -122,10 +121,19 @@ function bindStudioTeachDetails(root) {
     const identity=studioTaskViewKey('teach-detail'), selectionKey=identity+':selected';
     if(selected&&studioTaskViewState.get(selectionKey)!==selected.id)studioTaskViewState.set(identity,false);
     studioTaskViewState.set(selectionKey,selected?.id||'');
-    const showDetail=show=>{library.hidden=show;detail.hidden=!show;recording.hidden=show;if(timeline)(show?detail:preview).insertBefore(timeline,show?playback:preview.querySelector('button'));studioTaskViewState.set(identity,show);};
-    back.onclick=()=>{showDetail(false);window.serialArmStudio?.enterSurface(library);list?.querySelector('.selected')?.focus({preventScroll:true});};
+    const showDetail=show=>{
+        const key=identity+':'+(show?selected?.id:'list');
+        window.serialArmStudio?.prepareContentChange(panel,key);
+        library.hidden=show;
+        detail.hidden=!show;
+        recording.hidden=show;
+        if(timeline)(show?detail:preview).insertBefore(timeline,show?playback:preview.querySelector('button'));
+        studioTaskViewState.set(identity,show);
+        window.serialArmStudio?.finishContentChange(panel,key);
+    };
+    back.onclick=()=>{showDetail(false);list?.querySelector('.selected')?.focus({preventScroll:true});};
     if(selected){
-        const open=document.createElement('button');open.type='button';open.className='button';open.textContent=busyText('打开所选记录详情','Open selected record');open.onclick=()=>{showDetail(true);window.serialArmStudio?.enterSurface(detail);};preview.append(open);
+        const open=document.createElement('button');open.type='button';open.className='button';open.textContent=busyText('打开所选记录详情','Open selected record');open.onclick=()=>showDetail(true);preview.append(open);
     }
     root.querySelectorAll('[data-teach-select]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
     showDetail(!!selected&&(studioTaskViewState.get(identity)??false));
@@ -147,18 +155,28 @@ function bindStudioCalibrationRecords(root) {
     const taskNodes=[...panel.children].filter(node=>node!==toolbar&&node!==history);
     const priorHidden=new Map(taskNodes.map(node=>[node,node.hidden]));
     const setView=records=>{
+        const key=identity+':'+(records?'list':'task');
+        window.serialArmStudio?.prepareContentChange(panel,key);
         studioTaskViewState.set(identity,records);history.hidden=!records;open.hidden=records;back.hidden=!records;
         for(const node of taskNodes)node.hidden=records||priorHidden.get(node);
+        window.serialArmStudio?.finishContentChange(panel,key);
     };
     open.onclick=()=>setView(true);back.onclick=()=>setView(false);
     history.querySelectorAll('[data-tool-select],[data-tool-load]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
     setView(studioTaskViewState.get(identity)??false);
 }
+function studioGainMeasurementsHtml(candidate) {
+    return `<dl class="studio-measurements">${Object.entries(gainCandidateGroups(candidate)).map(([key,value])=>{
+        const status=gainCandidatePurposeAvailable(candidate,key)?busyText('测量完成','Measured'):busyText('测量待完成','Measurement incomplete');
+        const samples=value.native_validation?.metrics?.length||value.drag_validation?.samples;
+        return `<div><dt>${esc(gainPurposeLabel(key))}</dt><dd>${esc(status)}${samples?`　${samples} ${busyText('项记录','records')}`:''}</dd></div>`;
+    }).join('')}</dl>`;
+}
 function studioGainDraftChanges(candidate = state.calibrationToolSelected.gain?.gain_candidate) {
     const editor=state.profileEditor,purposes=selectedGainPurposes(candidate),names=editor?.core?.model?.joint_names || editor?.joint_names || [];
     if(!editor)throw Error(busyText('请先加载当前机械臂的参数','Load the current robot configuration first'));
     if(!gainCandidateDeployable(candidate,purposes))throw Error(busyText('请选择已完成测量的增益用途','Select measured gain uses'));
-    if(purposes.some(key=>!['rigid','compliant','drag'].includes(key)))throw Error(busyText('当前参数中心支持刚性、柔性与拖拽用途，请取消旧版独立伺服用途','The parameter center supports rigid, compliant and drag gains; deselect legacy servo-only gains'));
+    if(purposes.some(key=>!['rigid','compliant','drag'].includes(key)))throw Error(busyText('请选择刚性、柔性或拖拽用途','Select rigid, compliant or drag gains'));
     if(JSON.stringify(candidate.joint_names)!==JSON.stringify(names))throw Error(busyText('候选关节顺序与当前机械臂不一致','Candidate joint order differs from the current robot'));
     const currentFingerprint=state.modelData?.native?.config?.urdf_fingerprint;
     if(currentFingerprint&&candidate.urdf_fingerprint&&currentFingerprint!==candidate.urdf_fingerprint)throw Error(busyText('候选来自不同模型，请使用对应机械臂的标定记录','The candidate belongs to a different model; choose its matching robot'));
@@ -200,8 +218,7 @@ function bindStudioGainDraft(root) {
     root.querySelectorAll('[data-gain-candidate-purpose]').forEach(input=>input.addEventListener('change',refresh));refresh();
 }
 function bindStudioTaskDetails(root = document) {
-    bindStudioGeometryStages(root);
-    bindStudioCalibrationStages(root);
+    bindStudioTaskStages(root);
     bindStudioGainDraft(root);
     bindStudioTeachDetails(root);
     bindStudioCalibrationRecords(root);

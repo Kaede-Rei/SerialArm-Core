@@ -32,7 +32,7 @@ The repository includes a Damiao motor driver and DM-Arm examples; other hardwar
 The desktop workspace, Terminal and Python use the C++ Core directly and run without a host ROS2 environment; downstream projects maintain their own models, drivers and calibration results through Profiles
 
 <p align="center">
-  <img src="docs/images/launcher-new-arm.png" alt="Robot import with model preview, control chain selection and configuration" width="94%" />
+  <img src="docs/images/launcher-new-arm.png" alt="Robot import and control chain configuration" width="94%" />
 </p>
 <p align="center"><sub>Create an independent Robot Profile from a model</sub></p>
 
@@ -66,8 +66,8 @@ The desktop workspace, Terminal and Python use the C++ Core directly and run wit
     <td width="50%" align="center"><strong>Dark theme</strong></td>
   </tr>
   <tr>
-    <td><img src="docs/images/launcher-light.png" alt="Control workspace in the light theme" width="100%" /></td>
-    <td><img src="docs/images/launcher-dark.png" alt="Control workspace in the dark theme" width="100%" /></td>
+    <td><img src="docs/images/launcher-light.png" alt="Model viewer in the light theme" width="100%" /></td>
+    <td><img src="docs/images/launcher-dark.png" alt="Model viewer in the dark theme" width="100%" /></td>
   </tr>
 </table>
 
@@ -92,9 +92,11 @@ Applications, robot configuration and hardware drivers share one C++ control and
 
 ![SerialArm-Core architecture](docs/images/architecture.svg)
 
-Commissioning has three stages: common foundation, execution-path validation and optional improvements. Model and mapping checks come first; connection and observation precede enabling. Saved configuration, operator checks, measurements and live state remain distinct.
+Commissioning guides model setup, hardware and mapping checks, basic motion, validation for the configured path, and upstream integration
 
-MIT tuning uses model-based initial gains and measured response. CSP uses separate external-effort and MDK validation. Protocol capabilities, resolution and safety limits constrain execution.
+MIT tuning uses model-based initial gains and measured response, while CSP validates external-effort estimation and MDK separately
+
+Protocol capabilities, resolution and safety limits constrain execution
 
 ![Robot integration workflow](docs/images/workflow.svg)
 
@@ -104,7 +106,7 @@ The architecture and workflow figures currently use Chinese labels
 
 ### Desktop packages
 
-See [Releases](https://github.com/Kaede-Rei/SerialArm-Core/releases) for packages and release notes; AppImage and deb packages target Ubuntu 22.04 x86_64, with installation steps in the [installation guide](docs/install.md#安装发行包)
+See [Releases](https://github.com/Kaede-Rei/SerialArm-Core/releases) for installation packages; AppImage and deb packages target Ubuntu 22.04 x86_64, with installation steps in the [installation guide](docs/install.md#安装发行包)
 
 The default package includes Core, Terminal, Python bindings, DM-Arm support and the GUI; running the desktop workspace requires no separate Node.js, compiler or ROS2 installation, while ROS2 / MoveIt entry points require their optional components and host environment
 
@@ -157,6 +159,7 @@ The detailed guides are currently maintained in Chinese
 | [User guide](docs/guide.md) | Model import, first connection, control, teaching, calibration and export |
 | [Development](docs/development.md) | Architecture, source layout, builds, driver integration and packaging |
 | [API reference](docs/reference/api.md) | C++, Python, control interfaces and extension contracts |
+| [Release history](Release-History.md) | Published changes |
 | [Calibration reference](docs/reference/calibration.md) | Data, algorithms, validation and commands for automatic gains, gravity and full dynamics identification |
 
 ## Contributing

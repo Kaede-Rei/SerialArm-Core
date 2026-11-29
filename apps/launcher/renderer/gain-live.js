@@ -20,11 +20,11 @@ function paintGainMonitor(snapshot=gainSnapshot,now=Date.now()) {
     element('gain-live-source').textContent=text('控制周期实际输出的 Kp / Kd','Actual Kp / Kd from the control-cycle output');
     element('gain-live-purpose-label').textContent=text('当前用途','Current use');
     element('gain-live-phase-label').textContent=text('当前阶段','Current stage');
-    element('gain-live-age-label').textContent=text('反馈年龄','Feedback age');
+    element('gain-live-age-label').textContent=text('距最近反馈','Time since feedback');
     element('gain-live-purpose').textContent=s.purpose||'—';element('gain-live-phase').textContent=s.phase||'—';
     element('gain-live-age').textContent=Number.isFinite(age)?Math.round(age)+' ms':'—';
     element('gain-live-task').textContent=s.task_id||text('尚无标定任务','No calibration task');
-    element('gain-live-note').textContent=text('关闭此窗口不影响标定','Closing this window leaves calibration running');
+    element('gain-live-note').textContent=text('只读监视','Read-only monitor');
     const headings=[text('关节','Joint'),'Kp','Kd',text('实际','Actual'),text('参考','Reference'),text('参考 − 实际','Reference − actual'),text('PD 力矩 Nm','PD torque Nm')];
     const head=element('gain-live-columns');if(head.dataset.language!==String(en)){head.replaceChildren(...headings.map(label=>{const th=document.createElement('th');th.textContent=label;return th;}));head.dataset.language=String(en);}
     const body=element('gain-live-rows'),rows=Array.isArray(s.rows)?s.rows:[],signature=JSON.stringify(rows.map(r=>r.name));

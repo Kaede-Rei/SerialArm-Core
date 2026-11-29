@@ -544,15 +544,31 @@ class Inspector:
                 prefixes = [m.get('install_prefix', ''), *os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep)]
                 return any((Path(p) / 'share/ament_index/resource_index/packages' / package).is_file() for p in prefixes if p)
         adapter_problems = {mode: self.adapter_problem(mode) for mode in ROS_LAUNCH}
-        generic_ros = ament_ready('serial_arm_ros2_control') and installed and 'ros2' in components and 'python' in components and not adapter_problems['hardware']
-        available = {'terminal': installed and 'terminal' in components and bool(self.machine_terminal()) and okay.get('core', False) and okay.get('hardware', False),
-                     'model': okay.get('core', False) and bool(self.model_probe()),
-                     'workbench': okay.get('core', False) and bool(self.machine_terminal()) and (write_enabled is False or okay.get('hardware', False)),
-                     'hardware': generic_ros and all(okay.get(k, False) for k in ('core', 'hardware', 'ros2_control', 'controllers')) and all(ament_ready((profile.get(k) or {}).get('package', '')) for k in ('description', 'controllers'))}
+        ros_installed = (installed and 'ros2' in components and 'python' in components
+                         and ament_ready('serial_arm_ros2_control'))
+        terminal_installed = installed and 'terminal' in components and bool(self.machine_terminal())
+        terminal_configured = all(okay.get(key, False) for key in ('core', 'hardware'))
+        ros_configured = all(okay.get(key, False) for key in ('core', 'hardware', 'ros2_control', 'controllers'))
+        ros_packages = all(ament_ready((profile.get(key) or {}).get('package', '')) for key in ('description', 'controllers'))
         moveit_package = (profile.get('moveit') or {}).get('package', '')
-        try: moveit_ready = bool(moveit_package and (self.share(moveit_package, roots) / 'package.xml').is_file())
-        except ValueError: moveit_ready = False
-        available['moveit'] = available['hardware'] and moveit_ready and ament_ready(moveit_package) and not adapter_problems['moveit']
+        try:
+            moveit_configured = bool(moveit_package and (self.share(moveit_package, roots) / 'package.xml').is_file())
+        except ValueError:
+            moveit_configured = False
+        moveit_installed = ros_installed and bool(moveit_package and ament_ready(moveit_package))
+        available = {
+            'terminal': terminal_installed and terminal_configured,
+            'model': okay.get('core', False) and bool(self.model_probe()),
+            'workbench': okay.get('core', False) and bool(self.machine_terminal())
+                         and (write_enabled is False or okay.get('hardware', False)),
+            'hardware': ros_installed and ros_configured and ros_packages and not adapter_problems['hardware'],
+        }
+        available['moveit'] = available['hardware'] and moveit_configured and moveit_installed and not adapter_problems['moveit']
+        adapter_status = {
+            'terminal': {'installed': terminal_installed, 'configured': terminal_configured},
+            'hardware': {'installed': ros_installed, 'configured': ros_configured},
+            'moveit': {'installed': moveit_installed, 'configured': ros_configured and moveit_configured},
+        }
         model_path = (Path(resources['core']).parent / core['model']['urdf_path']).resolve() if core.get('model') else None
         model_digest = hashlib.sha256(model_path.read_bytes()).hexdigest() if model_path and model_path.is_file() else ''
         joint_units = {}
@@ -574,7 +590,8 @@ class Inspector:
                     'base_frame': (core.get('model') or {}).get('base_frame', ''),
                     'tool_frame': (core.get('model') or {}).get('tool_frame', '')},
                 'profile': c['profile'], 'profile_file': listing['profile_file'], 'resources': resources,
-                'checks': checks, 'available': available, 'unavailable_reasons': adapter_problems, 'write_enabled': write_enabled,
+                'checks': checks, 'available': available, 'adapter_status': adapter_status,
+                'unavailable_reasons': adapter_problems, 'write_enabled': write_enabled,
                 'devices': devices, 'default_port': default_port, 'default_baudrate': selected.get('baudrate', ''),
                 'serial_buses': [{'name': name, 'device': item.get('device', '')} for name, item in buses.items() if isinstance(item, dict)],
                 'joint_units': joint_units, 'bus': bus_name, 'hardware_plugin': (profile.get('hardware') or {}).get('plugin', ''),

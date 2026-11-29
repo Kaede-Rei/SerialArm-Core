@@ -32,7 +32,7 @@ async function rendererChecks(win) {
         'inspect','refreshProfiles','adoptInspectionInfo','openLibraryEntry','collectProfileEditor',
         'profileHasUnsavedChanges','updateMotionCompletion','updateTargetDraftState','editWorkbenchTarget',
         'fillReplayEndpointDraft','workbenchTargetMayMove','synchronizeWorkbenchSession','connectWorkbench','readinessConnectionState',
-        'refreshConnectionPortControls'];
+        'refreshConnectionPortControls','bindWorkbenchFineControl','profileSavedValues','profileChanges','profileGet'];
     const targetStart = renderer.indexOf("        document.querySelectorAll('[data-target-joint]')");
     const targetEnd = renderer.indexOf('        setTimeout(() => refreshWorkbenchTargetFields(true)', targetStart);
     assert(targetStart >= 0 && targetEnd > targetStart);
@@ -114,7 +114,7 @@ async function rendererChecks(win) {
         synchronizeWorkbenchSession({state:'exited',mode:'workbench',session_id:'start'});
         check('disconnect marks original motion interrupted',state.commandState==='interrupted'&&state.pendingMotionId===null);
         document.body.innerHTML='<input data-profile-field="core.value" value="3.5">';
-        state.page='profile_setup';state.profileEditor={core:{value:1}};state.profileDirty=false;state.profileFieldErrors={};
+        state.page='profile_setup';state.profileEditor={core:{value:1},saved_values:{core:{value:1}}};state.profileDirty=false;state.profileFieldErrors={};
         check('close flush sees focused unsaved input',profileHasUnsavedChanges()&&reads===1&&state.profileEditor.core.value===3.5);
         const profile={joint_names:['j1'],core:{model:{gravity:[0,0,-9.81],gravity_scale:{j1:1}},control:{runtime:{write_enabled:true},controller:{rigid:{kp:{j1:10},kd:{j1:1}},drag:{kd:{j1:1}}}},safety_policy:{max_kp_override:{j1:.01},max_kd_override:{j1:.01}}}};
         check('legacy PD user caps do not affect readiness',readinessConnectionState(profile).basic_calibration_prerequisites.find(x=>x.id==='hold_gains').ready);

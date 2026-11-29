@@ -32,7 +32,7 @@ SerialArm-Core 将模型、硬件映射、动力学计算和控制参数组织�
 图形界面、Terminal 和 Python 直接使用 C++ Core，无需宿主 ROS2 环境；ROS2 与 MoveIt 按需接入，下游机械臂在自己的 Profile 中维护模型、驱动和标定结果
 
 <p align="center">
-  <img src="docs/images/launcher-new-arm.png" alt="新机械臂导入页面展示三维模型、控制链与配置步骤" width="94%" />
+  <img src="docs/images/launcher-new-arm.png" alt="新机械臂页面的模型导入与控制链配置步骤" width="94%" />
 </p>
 <p align="center"><sub>新机械臂接入 · 从模型导入开始建立独立机器人 Profile</sub></p>
 
@@ -42,7 +42,7 @@ SerialArm-Core 将模型、硬件映射、动力学计算和控制参数组织�
 
 <table>
   <tr>
-    <td width="33%" align="center"><strong>工作区入口</strong></td>
+    <td width="33%" align="center"><strong>机械臂列表</strong></td>
     <td width="33%" align="center"><strong>机器人配置</strong></td>
     <td width="33%" align="center"><strong>控制整定与模型标定</strong></td>
   </tr>
@@ -53,7 +53,7 @@ SerialArm-Core 将模型、硬件映射、动力学计算和控制参数组织�
   </tr>
   <tr>
     <td>新建机械臂、继续配置或进入已有机器人</td>
-    <td>组织模型、执行器映射、控制参数与准备状态</td>
+    <td>组织模型、执行器映射、控制参数与接入状态</td>
     <td>示教采集、模型校正、独立验证与候选应用</td>
   </tr>
 </table>
@@ -66,8 +66,8 @@ SerialArm-Core 将模型、硬件映射、动力学计算和控制参数组织�
     <td width="50%" align="center"><strong>深色主题</strong></td>
   </tr>
   <tr>
-    <td><img src="docs/images/launcher-light.png" alt="浅色主题控制工作台" width="100%" /></td>
-    <td><img src="docs/images/launcher-dark.png" alt="深色主题控制工作台" width="100%" /></td>
+    <td><img src="docs/images/launcher-light.png" alt="浅色主题模型查看" width="100%" /></td>
+    <td><img src="docs/images/launcher-dark.png" alt="深色主题模型查看" width="100%" /></td>
   </tr>
 </table>
 
@@ -94,7 +94,7 @@ SerialArm-Core 将上层应用、机器人配置与硬件驱动解耦，控制�
 
 ![SerialArm-Core 系统架构](docs/images/architecture.svg)
 
-准备页按共同基础、路径专项、可选提升组织接入；模型与映射先检查，连接与使能分开；配置、自查、实测与实时连接分别记录，重启保留有效结果
+接入流程按描述、硬件、运动、验证和上层集成推进，检查记录随 Profile 保存
 
 MIT 自动整定使用模型初值和实测响应，CSP 单独进行外力与 MDK 验证；协议能力、分辨率和 Safety 限制共同约束执行
 
@@ -104,7 +104,7 @@ MIT 自动整定使用模型初值和实测响应，CSP 单独进行外力与 MD
 
 ### 使用桌面发行包
 
-发行包与版本说明见 [Releases](https://github.com/Kaede-Rei/SerialArm-Core/releases)；AppImage 与 deb 面向 Ubuntu 22.04 x86_64，安装与运行步骤见 [发行包安装](docs/install.md#安装发行包)
+发行包见 [Releases](https://github.com/Kaede-Rei/SerialArm-Core/releases)；AppImage 与 deb 面向 Ubuntu 22.04 x86_64，安装与运行步骤见 [发行包安装](docs/install.md#安装发行包)
 
 默认发行包包含 Core、Terminal、Python Binding、DM-Arm 支持与 GUI，使用工作台无需安装 Node.js、编译工具或 ROS2；ROS2 / MoveIt 入口需要对应的可选组件与宿主环境
 
@@ -155,6 +155,7 @@ cd SerialArm-Core
 | [使用指南](docs/guide.md) | 模型导入、首次连接、控制、示教、标定与导出 |
 | [开发说明](docs/development.md) | 系统架构、源码目录、构建、驱动扩展与发布入口 |
 | [API 参考](docs/reference/api.md) | C++、Python、控制接口与扩展契约 |
+| [发布历史](Release-History.md) | 已发布的变更记录 |
 | [标定参考](docs/reference/calibration.md) | 自动增益、重力与完整动力学辨识的数据、算法、验证和命令 |
 
 ## 参与贡献

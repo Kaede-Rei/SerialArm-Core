@@ -24,7 +24,7 @@ app.whenReady().then(async()=>{
   await win.webContents.executeJavaScript(scene+`;setScene('parameters-hardware','light');bindProfileCenter();`);
   const value=await win.webContents.executeJavaScript(`(async()=>{
    const assert=(value,message)=>{if(!value)throw Error(message);};
-   assert(document.querySelectorAll('[data-profile-group]').length===6,'Six central groups');
+   assert(document.querySelectorAll('[data-profile-group]').length===7,'The parameter directory includes integration and the control subgroups');
    for(const theme of ['light','dark']) {
     state.theme=theme;applyTheme();const header=document.querySelector('.profile-center .setup-save-context'),card=header.closest('.studio-workspace-task');
     assert(getComputedStyle(header).backgroundColor===getComputedStyle(card).backgroundColor,'Save toolbar matches its card surface in '+theme);
@@ -61,7 +61,7 @@ app.whenReady().then(async()=>{
    delete state.profileEditor.saved_values.core.control.hold_compensation;
    const added=profileChanges().filter(item=>item.id.startsWith('core.control.hold_compensation.'));
    assert(added.length===2&&added.every(item=>item.group==='motion'),'Added parameter blocks produce exact field changes in the right group');
-   return {groups:6,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true};
+   return {groups:7,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true};
   })()`);
   console.log(JSON.stringify({out,...value}));win.destroy();app.quit();
  }catch(error){console.error(error);win.destroy();app.exit(1);}

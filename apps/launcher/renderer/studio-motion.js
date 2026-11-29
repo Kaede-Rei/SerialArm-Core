@@ -52,21 +52,17 @@
     }
     function release() { if (pressed?.isConnected) respond(pressed, 1); pressed = null; }
     function press(event) {
-        if (motionReduced() || event instanceof PointerEvent && event.button !== 0) return;
-        if (event instanceof KeyboardEvent && (event.isComposing || event.repeat || ![' ', 'Enter'].includes(event.key))) return;
+        if (motionReduced() || event.button !== 0) return;
         const button = event.target instanceof Element ? event.target.closest('button,label:has(input[type=checkbox]),label:has(input[type=radio])') : null;
         if (!button || button.disabled || button.querySelector('input:disabled') || button.closest('[inert]') || button.dataset.motion === 'none') return;
-        if (!button.matches('.button,.nav-item,.parameter-group,.workspace-subpage-button,.onboarding-task-link,.onboarding-goal-card,.task-stage-button,.response-workspace-tabs > button,.response-record-item,.studio-record-row,.tree-item,.ros-select-trigger,label:has(input[type=checkbox]),label:has(input[type=radio]),[data-motion="press"]') ||
+        if (!button.matches('.button,.nav-item,.parameter-group,.workspace-subpage-button,.studio-directory-link,.onboarding-task-link,.task-stage-button,.response-workspace-tabs > button,.response-record-item,.studio-record-row,.tree-item,.ros-select-trigger,label:has(input[type=checkbox]),label:has(input[type=radio]),[data-motion="press"]') ||
             button.matches('.danger,.title-button,[data-layout-action]') ||
             button.closest('.robot-operation-bar,.task-window-actions,#operation-safety-actions')) return;
-        if (event instanceof KeyboardEvent && event.target !== button && !button.contains(event.target)) return;
         release(); pressed = button; respond(button, button.clientWidth > 160 ? .993 : .985);
     }
     document.addEventListener('pointerdown', press, true);
     document.addEventListener('pointerup', release, true);
     document.addEventListener('pointercancel', release, true);
-    document.addEventListener('keydown', press, true);
-    document.addEventListener('keyup', event => { if (!event.isComposing && [' ', 'Enter'].includes(event.key)) release(); }, true);
     window.addEventListener('blur', release);
     function resetMotion() {
         if (!motionReduced()) return;
@@ -77,12 +73,14 @@
     reduced.addEventListener('change', resetMotion);
     new MutationObserver(resetMotion).observe(document.documentElement, {attributes:true,attributeFilter:['data-reduce-motion']});
     const contentChanges = new WeakMap();
-    const contentExcluded = '.page-head,nav,.workspace-operation-panel,.robot-operation-bar,.workspace-preview-disclosure,.workbench-model,.model-center,.description-preview,#model-viewport,#workbench-viewport,#description-viewport,#runtime-panel,.xterm,canvas,[hidden]';
+    const contentExcluded = '.page-head,nav,.studio-page-context,.workspace-operation-panel,.robot-operation-bar,.workspace-preview-disclosure,.workbench-model,.model-center,.description-preview,#model-viewport,#workbench-viewport,#description-viewport,#runtime-panel,.xterm,canvas';
     function contentTargets(host) {
         const targets=[];
         function visit(node) {
-            if (node.matches(contentExcluded) || !node.getClientRects().length) return;
-            if (node.querySelector(contentExcluded)) { for (const child of node.children) visit(child); }
+            if (node.hidden || node.matches(contentExcluded) || !node.getClientRects().length) return;
+            if ([...node.querySelectorAll(contentExcluded)].some(child=>!child.closest('[hidden]') && child.getClientRects().length)) {
+                for (const child of node.children) visit(child);
+            }
             else targets.push(node);
         }
         // Keep the page header, navigation, preview and safety controls fixed.
@@ -105,10 +103,10 @@
         }
         record.targets=[];
     }
-    function prepareContentChange(host,key) {
+    function prepareContentChange(host,key,previousKey) {
         if(!host)return;
         let record=contentChanges.get(host);
-        if(!record){record={key:undefined,channel:{},targets:[]};contentChanges.set(host,record);}
+        if(!record){record={key:previousKey,channel:{},targets:[]};contentChanges.set(host,record);}
         record.pending=record.key!==undefined&&record.key!==key;
         if(!record.pending){record.key=key;return;}
         const active=document.activeElement;
@@ -128,7 +126,10 @@
         if(!record){record={key,channel:{},targets:[]};contentChanges.set(host,record);return;}
         // A locally refreshed subpage also updates its enclosing page key;
         // that bookkeeping must not start a second content transition.
-        if(record.key!==key){if(!record.pending)record.key=key;return;}
+        if(record.key!==key){
+            record.key=key;
+            if(!record.pending)return;
+        }
         if(!record.pending&&!motions.has(record.channel))return;
         record.pending=false;record.targets=contentTargets(host);
         if(record.focus?.selector&&!record.focus.node.isConnected&&document.activeElement===document.body)host.querySelector(record.focus.selector)?.focus({preventScroll:true});
@@ -156,7 +157,27 @@
             apply:value=>{node.style.blockSize=`${value}px`;},settled:()=>{delete node.dataset.studioLayoutResizing;node.style.removeProperty('block-size');node.style.removeProperty('overflow');}});
         for(const item of scroll){item.node.scrollTop=item.top;item.node.scrollLeft=item.left;}
     }
-    function enterPage() { /* The render hooks hand off only eligible content. */ }
+    const geometryChannels = new WeakMap();
+    function springGeometry(node, properties, settled) {
+        const channels = geometryChannels.get(node) || new Map();
+        geometryChannels.set(node, channels);
+        let remaining = properties.length;
+        for (const [property, from, target] of properties) {
+            if (!channels.has(property)) channels.set(property, {});
+            const channel = channels.get(property), current = motions.get(channel);
+            if (current) current.value = from;
+            move(node,target,{channel,from,response:panelResponse,min:-Infinity,max:Infinity,
+                positionEpsilon:.4,velocityEpsilon:3,apply:value=>node.style.setProperty(property,`${value}px`),
+                settled:()=>{if (--remaining === 0) settled?.();}});
+        }
+    }
+    function clearGeometry(node) {
+        for (const [property,channel] of geometryChannels.get(node) || []) {
+            motions.delete(channel);
+            node.style.removeProperty(property);
+        }
+        geometryChannels.delete(node);
+    }
     function anchorPopover(menu, trigger) {
         const bound = anchors.get(menu);
         if (bound) { bound.trigger = trigger; return; }
@@ -251,13 +272,14 @@
             return;
         }
         const summary = event.target.closest('summary'), node = summary?.parentElement;
-        if (!(node instanceof HTMLDetailsElement) || node.firstElementChild !== summary || event.target.closest('a,button,input,select,textarea,[contenteditable]')) return;
+        if (!(node instanceof HTMLDetailsElement) || node.hasAttribute('data-layout-preview-managed') || node.firstElementChild !== summary || event.target.closest('a,button,input,select,textarea,[contenteditable]')) return;
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);
     });
-    const segments = new Map(), subpages = new Map();
-    const segmentSelector = '.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav],.sidebar,.parameter-groups,.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-navigation,.onboarding-step-navigation nav,.studio-device-directory,.studio-family-nav,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody';
+    const segments = new Map();
+    const segmentSelector = '.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,.studio-shell-sidebar';
     function selectionItems(group) {
-        if (group.matches('.sidebar')) return [...group.querySelectorAll('.nav-item[data-studio-section],.nav-item[data-page]')];
+        if (group.matches('.studio-shell-sidebar')) return [...group.querySelectorAll('.nav-item')];
+        if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group]')];
         if (group.matches('.parameter-switch')) return [...group.querySelectorAll(':scope > .switch-value')];
         if (group.matches('.model-tree .tree-section,.control-joint-table tbody')) return [...group.children].filter(node=>node.matches('.tree-row,[data-target-row]'));
         return [...group.children].filter(node=>node instanceof HTMLButtonElement || node.tagName==='LABEL'&&node.querySelector('input[type=radio]'));
@@ -273,23 +295,84 @@
         if (group.matches('.parameter-switch')) return `${profile}:switch:${group.querySelector('input').dataset.profileField}`;
         // Optional actions may appear beside the choices after selection; they
         // must not replace the group's presentation state mid-flight.
-        return `${profile}:${group.dataset.studioSubpageNav || group.matches('.sidebar') ? 'nav:'+ (group.dataset.studioSubpageNav||'sidebar') : group.classList[0]}:${itemKey(items[0])}`;
+        return `${profile}:${group.dataset.studioSubpageNav ? 'nav:'+group.dataset.studioSubpageNav : group.classList[0]}:${itemKey(items[0])}`;
     }
     function selectedItem(group, items) {
         if (group.matches('.parameter-switch')) return items[group.querySelector('input').checked?0:1];
         return items.find(item=>item.matches('[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"]),.active,.selected,.is-selected') || item.querySelector('input[type=radio]:checked'));
     }
+    const navigationMotion = new WeakMap(), observedNavigation = new Set();
+    const navigationResize = new ResizeObserver(()=>refreshMotion());
+    function updateNavigation(group, items, active) {
+        let state = navigationMotion.get(group);
+        if (!active && !state) return;
+        if (!state) {
+            const indicator = document.createElement('span');
+            indicator.className = 'studio-segment-indicator';
+            indicator.setAttribute('aria-hidden','true');
+            group.dataset.studioSegmented = 'true';
+            group.append(indicator);
+            const observed = [group,...items,...group.querySelectorAll(':scope > .sidebar-project')];
+            state = {indicator, observed, channels:{}, values:{}, target:{}};
+            navigationMotion.set(group,state);
+            for (const node of observed) navigationResize.observe(node);
+            observedNavigation.add(group);
+        }
+        if (!active) {
+            state.active = null;
+            state.indicator.hidden = true;
+            for (const channel of Object.values(state.channels)) motions.delete(channel);
+            return;
+        }
+        const bounds = group.getBoundingClientRect(), row = active.getBoundingClientRect();
+        // The press spring scales the button about its center. Track its layout box.
+        const scale = Number(active.style.scale) || 1;
+        const width = row.width / scale, height = row.height / scale;
+        const target = {
+            x: row.left + (row.width - width) / 2 - bounds.left - group.clientLeft + group.scrollLeft,
+            y: row.top + (row.height - height) / 2 - bounds.top - group.clientTop + group.scrollTop,
+            width,height,
+        };
+        const mode = group.closest('[data-layout-nav]')?.dataset.layoutNav;
+        const reflow = state.width !== group.clientWidth || state.height !== group.clientHeight || state.mode !== mode;
+        const changed = Object.keys(target).some(axis=>Math.abs(target[axis] - (state.target[axis] ?? Infinity)) > .1);
+        const snap = !state.active || reflow || state.active === active && changed;
+        if (!snap && !changed && state.active === active) return;
+        state.active = active;
+        state.width = group.clientWidth; state.height = group.clientHeight; state.mode = mode;
+        state.target = target; state.indicator.hidden = false;
+        for (const [axis,value] of Object.entries(target)) {
+            const channel = state.channels[axis] ||= {};
+            const paint = current => {
+                state.values[axis] = current;
+                if (axis === 'x' || axis === 'y') {
+                    state.indicator.style.transform = `translate(${state.values.x || 0}px,${state.values.y || 0}px)`;
+                } else state.indicator.style[axis] = `${current}px`;
+            };
+            if (snap) { motions.delete(channel); paint(value); continue; }
+            const from = state.values[axis];
+            move(state.indicator,value,{channel,from,response:quickResponse,min:Math.min(from,value),
+                max:Math.max(from,value),positionEpsilon:.1,velocityEpsilon:.5,apply:paint});
+        }
+    }
     function updateSegments() {
+        for (const group of observedNavigation) if (!group.isConnected) {
+            for (const node of navigationMotion.get(group).observed) navigationResize.unobserve(node);
+            observedNavigation.delete(group);
+        }
         for (const group of document.querySelectorAll(segmentSelector)) {
             const items=selectionItems(group),active=selectedItem(group,items);
+            if (group.matches('.parameter-groups,.studio-shell-sidebar')) {
+                if (group.getClientRects().length) updateNavigation(group,items,active);
+                continue;
+            }
             const surfaceRows=group.matches('.model-tree .tree-section,.control-joint-table tbody');
             if ((!active && !surfaceRows) || !items.length || (!surfaceRows && items.length<2) || !group.getClientRects().length) continue;
             const key=segmentKey(group,items);
             let record=segments.get(key);
             if (!record) { record={channels:{},values:{},surfaces:new Map()};segments.set(key,record); }
             if (group.matches('.graphics-mode-options,.mode-grid') || surfaceRows) {
-                // Large cards crossfade their own surfaces; moving a solid panel
-                // away from already-white selected text would make it unreadable.
+                // Keep each surface inside its own row or card while retargeting.
                 for (const item of items) {
                     const id=itemKey(item),target=item===active?1:0;
                     let surface=record.surfaces.get(id);
@@ -313,12 +396,6 @@
                 move(indicator,target,{channel:record.channels[axis],from:record.values[axis],response:quickResponse,min:0,max:Math.max(axis==='height'||axis==='y'?group.scrollHeight:group.scrollWidth,target),positionEpsilon:.1,velocityEpsilon:.5,
                     apply:value=>{record.values[axis]=value;if(axis==='x'||axis==='y')indicator.style.transform=`translate(${record.values.x||0}px,${underline?0:record.values.y||0}px)`;else indicator.style[axis]=`${value}px`;}});
             }
-            if (group.dataset.studioSubpageNav) {
-                const name=group.dataset.studioSubpageNav,panel=[...document.querySelectorAll('[data-studio-subpage-panel]')].find(node=>node.dataset.studioSubpagePanel===name);
-                const selection=panel?.dataset.studioSubpageKey || active.dataset.studioSubpageKey;
-                if(panel&&subpages.has(name)&&subpages.get(name)!==selection)enterPage(panel);
-                subpages.set(name,selection);
-            }
         }
         for(const input of document.querySelectorAll('input[role=switch]:not(.parameter-switch input)')) {
             const key=`switch:${input.id||input.getAttribute('aria-label')}`,target=input.checked?1:0;
@@ -330,7 +407,7 @@
     }
     function enhanceInteractiveMotion() {
         if (detailsSupported) for (const node of document.querySelectorAll('details')) {
-            if (node.firstElementChild?.tagName !== 'SUMMARY') continue;
+            if (node.hasAttribute('data-layout-preview-managed') || node.firstElementChild?.tagName !== 'SUMMARY') continue;
             const record = rememberDisclosure(node);
             if (record.open !== node.open && motions.has(node)) animateDisclosure(node,node.open);
             // Programmatic reveal for a field/anchor stays synchronous; render
@@ -363,7 +440,7 @@
             apply:value=>{node.style.opacity=String(.88+.12*value);node.style.setProperty('--studio-surface-opacity',String(value));node.style.translate=motionReduced()?'none':`0 ${(1-value)*4}px`;},
             settled:()=>{node.style.removeProperty('opacity');node.style.removeProperty('--studio-surface-opacity');node.style.removeProperty('translate');delete node.dataset.studioSpringSurface;}});
     }
-    window.serialArmStudio = {enterPage,anchorPopover,prepareContentChange,finishContentChange,resizeContent,enterSurface};
+    window.serialArmStudio = {anchorPopover,prepareContentChange,finishContentChange,resizeContent,enterSurface,springGeometry,clearGeometry,motionReduced};
 })();
 
 // Progressive enhancement keeps the original selects and their change handlers
@@ -429,11 +506,24 @@
                     search.setAttribute('aria-label', search.placeholder); menu.append(search);
                 }
                 const scroll = document.createElement('div'); scroll.className = 'ros-select-scroll'; menu.append(scroll);
+                const groups = new Map();
                 for (const option of select.options) {
                     if (option.hidden) continue;
+                    const parent = option.parentElement;
+                    if (parent instanceof HTMLOptGroupElement && !groups.has(parent)) {
+                        const group = document.createElement('div');
+                        group.className = 'ros-select-group';
+                        group.setAttribute('role', 'group');
+                        group.setAttribute('aria-label', parent.label);
+                        const heading = document.createElement('div');
+                        heading.className = 'ros-select-group-label';
+                        heading.setAttribute('aria-hidden', 'true');
+                        heading.textContent = parent.label;
+                        group.append(heading); scroll.append(group); groups.set(parent, group);
+                    }
                     const button = document.createElement('button'); button.type = 'button'; button.setAttribute('role', 'option');
                     button.setAttribute('aria-selected', String(option.selected)); button.dataset.value = option.value;
-                    button.disabled = option.disabled || option.parentElement?.disabled === true;
+                    button.disabled = option.disabled || parent.disabled === true;
                     const text = document.createElement('strong'); text.textContent = option.textContent;
                     const check = document.createElement('span'); check.setAttribute('aria-hidden', 'true'); check.textContent = option.selected ? '✓' : '';
                     button.append(text, check);
@@ -446,10 +536,12 @@
                         if (menu.isConnected && menu.matches(':popover-open')) menu.hidePopover();
                         if (trigger.isConnected) { update(); trigger.focus(); }
                     };
-                    scroll.append(button);
+                    (groups.get(parent) || scroll).append(button);
                 }
                 if (search) search.oninput = () => {
-                    for (const option of scroll.children) option.hidden = !option.textContent.toLowerCase().includes(search.value.toLowerCase());
+                    const query = search.value.toLowerCase();
+                    for (const option of scroll.querySelectorAll('[role="option"]')) option.hidden = !option.textContent.toLowerCase().includes(query);
+                    for (const group of groups.values()) group.hidden = !group.querySelector('[role="option"]:not([hidden])');
                     position();
                 };
             }

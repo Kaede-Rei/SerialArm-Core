@@ -61,7 +61,7 @@ app.whenReady().then(async()=>{
   await mouse('mouseMove',point);await mouse('mouseDown',point,{button:'left',clickCount:1});await mouse('mouseMove',moved);await mouse('mouseUp',moved,{button:'left',clickCount:1});
   const committed=await value(name);check(committed.value===before.value+change,name+' release retains width',committed);
   const persisted=await js(`JSON.parse(localStorage.getItem('serialarm-studio-layout-v1')).widths['${name}']`);check(persisted===committed.value,name+' released width persists',persisted);
-  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:224,tree:224,inspector:288,reference:360,referenceHeight:240}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
+  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:208,tree:224,inspector:288,reference:360,referenceHeight:240}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'));const small=await value(name);check(small.value===home.value+direction*8,name+' arrow adjusts eight pixels',{home,small});
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'),['shift']);const fast=await value(name);check(fast.value===Math.max(fast.min,Math.min(fast.max,small.value+direction*24)),name+' Shift arrow adjusts twenty-four pixels',{small,fast});await key('Home');
   report.panes.push({name,before,during,cancelled,committed,home,small,fast});

@@ -13,6 +13,7 @@ import re
 import shutil
 import tempfile
 import time
+from uuid import uuid4
 import xml.etree.ElementTree as ET
 
 import numpy as np
@@ -161,7 +162,6 @@ class TcpCalibration:
     def _directory(self, info, purpose='tcp'):
         readiness = self.library._readiness_path(info['profile_file'], info['profile'])
         directory = readiness.parent.parent / ('geometry-calibration' if purpose == 'diagnostic' else 'tcp-calibration') / info['profile']
-        directory.mkdir(parents=True, exist_ok=True)
         return directory
 
     def begin(self, config, frame, purpose='diagnostic'):
@@ -181,6 +181,7 @@ class TcpCalibration:
         if frame == model['base_frame']:
             raise ValueError('TCP 标定 Frame 不能为机器人基座')
         # Native runtime must know the frame; native feedback determines its pose
+        previous = self.session
         self.session = {'purpose': purpose, 'profile': info['profile'], 'profile_file': info['profile_file'],
                         'core_hash': _digest(core_path), 'urdf_hash': _digest(urdf),
                         'kinematics_hash': self.library._digest(self._kinematics_scope(core)),
@@ -188,8 +189,12 @@ class TcpCalibration:
                         'parent_frame': frame, 'base_frame': model['base_frame'],
                         'tool_frame': model['tool_frame'], 'train': [], 'validation': [],
                         'candidate': None, 'report': None, 'last_sequence': -1,
-                        'created_at': time.time(), 'directory': str(self._directory(info, purpose))}
-        self._save()
+                        'created_at': time.time(), 'directory': str(self._directory(info, purpose) / uuid4().hex)}
+        try:
+            self._save()
+        except OSError:
+            self.session = previous
+            raise
         return self.state(config)
 
     def _save(self):
@@ -296,12 +301,51 @@ class TcpCalibration:
             raise ValueError('URDF 固定关节坐标变换无效')
         return {'name':selected_frame,'position':(r_world@t_tool+t_world).tolist(),'quaternion':(quat/norm).tolist()}
 
-    def state(self, config):
+    def _record_files(self, info):
+        for purpose in ('diagnostic', 'tcp'):
+            directory = self._directory(info, purpose)
+            for path in [directory / 'fixed-point-session.yaml',
+                         *directory.glob('*/fixed-point-session.yaml')]:
+                if path.is_file():
+                    yield f'{purpose}/{path.relative_to(directory).as_posix()}', path
+            legacy = directory / 'tcp-session.yaml'
+            if purpose == 'tcp' and legacy.is_file():
+                yield 'tcp/tcp-session.yaml', legacy
+
+    def _record_data(self, info, path):
+        try:
+            record = yaml.safe_load(path.read_text(encoding='utf-8'))
+            if self._same_session_profile(record, info):
+                record.setdefault('purpose', 'tcp')
+                record['directory'] = str(path.parent)
+                record['last_sequence'] = -1
+                return record
+        except (OSError, ValueError, yaml.YAMLError):
+            pass
+        return None
+
+    @staticmethod
+    def _task_state(session):
+        training, validation = session.get('train') or [], session.get('validation') or []
+        return {'active':True, 'parent_frame':session['parent_frame'],
+                'purpose':session['purpose'], 'train':len(training), 'validation':len(validation),
+                'candidate':session.get('candidate'), 'report':session.get('report'),
+                'directory':session['directory'], 'created_at':session.get('created_at'),
+                'samples': {'train':training, 'validation':validation}}
+
+    def state(self, config, record=None, list_records=False):
         info, core, core_path, urdf = self._profile(config)
         options = self._frame_options(core, urdf)
         default = {'active':False, 'base_frame':core['model']['base_frame'],
                    'tool_frame':core['model']['tool_frame'], 'frame_options':options,
                    'suggested_frame':next((f for f in ('tip', 'tcp', 'tool_tip') if f in options), core['model']['tool_frame'])}
+        if record is not None:
+            path = dict(self._record_files(info)).get(record) if isinstance(record, str) else None
+            saved = self._record_data(info, path) if path else None
+            if not saved or not saved.get('parent_frame'):
+                raise ValueError('当前机械臂没有这项固定点记录')
+            return {**default, **self._task_state(saved), 'read_only':True}
+
         ready = None
         if self.session is not None:
             try:
@@ -309,33 +353,28 @@ class TcpCalibration:
             except ValueError:
                 self.session = None
         if ready is None:
-            paths = [self._directory(info, mode) / 'fixed-point-session.yaml' for mode in ('diagnostic', 'tcp')]
-            # Read previously saved legacy TCP sessions without changing their application rights
-            paths.append(self._directory(info, 'tcp') / 'tcp-session.yaml')
-            for path in sorted((path for path in paths if path.is_file()), key=lambda x: x.stat().st_mtime, reverse=True):
+            paths = sorted((path for _, path in self._record_files(info)), key=lambda path: path.stat().st_mtime, reverse=True)
+            for path in paths:
+                self.session = self._record_data(info, path)
+                if self.session is None:
+                    continue
                 try:
-                    doc = yaml.safe_load(path.read_text(encoding='utf-8'))
-                    if not self._same_session_profile(doc, info):
-                        continue
-                    doc.setdefault('purpose', 'tcp')
-                    self.session = doc
-                    self.session['last_sequence'] = -1
                     ready = self._ensure(config)
-                    # A migrated record still contains its original directory.
-                    # Save, export and discard must affect this local copy only
-                    self.session['directory'] = str(path.parent)
                     break
-                except (OSError, ValueError, yaml.YAMLError):
+                except ValueError:
                     self.session = None
                     continue
-        if ready is None:
-            return default
-        session, info, core, core_path, urdf = ready
-        return {**default, 'active':True, 'parent_frame':session['parent_frame'],
-                'purpose':session.get('purpose', 'tcp'), 'train':len(session['train']), 'validation':len(session['validation']),
-                'candidate':session['candidate'], 'report':session['report'],
-                'directory':session['directory'],
-                'samples': {'train':session['train'], 'validation':session['validation']}}
+        result = {**default, **self._task_state(ready[0])} if ready else default
+        if list_records:
+            items = []
+            for key, path in self._record_files(info):
+                saved = self._record_data(info, path)
+                if saved and saved.get('parent_frame'):
+                    items.append({'id':key, 'purpose':saved['purpose'], 'directory':saved['directory'],
+                                  'created_at':saved.get('created_at') or path.stat().st_mtime,
+                                  'parent_frame':saved['parent_frame'], 'has_result':bool(saved.get('report'))})
+            result['records'] = sorted(items, key=lambda item: item['created_at'], reverse=True)
+        return result
 
     def capture(self, config, phase, status, previous=None):
         session, *_ = self._ensure(config)

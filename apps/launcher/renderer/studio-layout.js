@@ -1,14 +1,15 @@
 'use strict';
-// Panel geometry is direct manipulation. The existing motion engine continues
-// to own buttons, disclosure feedback and page changes; the renderer stays mounted.
+// Keep live views mounted while panels resize and change docks.
 (() => {
     const storageKey = 'serialarm-studio-layout-v1';
-    const defaults = {nav:224, tree:224, inspector:288, reference:360, referenceHeight:240};
+    const navigationDrawerWidth = 1120;
+    const defaults = {nav:208, tree:224, inspector:288, reference:360, referenceHeight:240};
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { /* Use the standard layout when local preferences are unavailable. */ }
     const prefs = {widths:{...defaults,...saved?.widths}, focus:saved?.focus === true, workspaces:saved?.workspaces || {}, tree:saved?.tree !== false, inspector:saved?.inspector !== false};
     for (const key of Object.keys(defaults)) if (!Number.isFinite(prefs.widths[key])) prefs.widths[key] = defaults[key];
-    let options = {}, drag = null, compactPane = '', workspaceFocus = false, layoutKey = '', resizeFrame = 0;
+    let options = {}, drag = null, compactPane = '', workspaceFocus = false, layoutKey = '', resizeFrame = 0, navigationDrawer = false;
+    let previewScroll = 0;
     const actual = {}, ranges = {}, observed = new Set();
     const $ = selector => document.querySelector(selector);
     const text = (zh,en) => options.language === 'en' ? en : zh;
@@ -17,7 +18,7 @@
     const notifyResize = () => options.resize?.();
     function workspacePrefs() {
         const key = options.key || 'workspace';
-        return prefs.workspaces[key] ||= {dock:'side',open:true,reference:options.position==='right'?320:360};
+        return prefs.workspaces[key] ||= {dock:'side',open:options.previewDefault===true,reference:options.position==='right'?320:360};
     }
     function separator(name,label) {
         const node = document.createElement('div');
@@ -47,9 +48,23 @@
         const sidebar = $('.studio-shell-sidebar'), body = sidebar?.parentElement;
         if (!sidebar || !body) return;
         if (!body.querySelector(':scope > [data-layout-split="nav"]')) sidebar.after(separator('nav',text('主导航宽度','Main navigation width')));
-        const controls = $('.title-actions');
-        if (controls && !controls.querySelector('[data-layout-action="focus"]')) {
-            const button = action('focus',text('专注','Focus')); button.classList.add('studio-layout-focus'); controls.prepend(button);
+        const titlebar = $('.titlebar');
+        if (titlebar && !titlebar.querySelector('[data-layout-action="focus"]')) {
+            sidebar.id = 'studio-navigation';
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'studio-nav-toggle';
+            button.dataset.layoutAction = 'focus';
+            button.setAttribute('aria-controls',sidebar.id);
+            button.innerHTML = icon('sidebar');
+            titlebar.prepend(button);
+
+            const backdrop = document.createElement('div');
+            backdrop.className = 'studio-nav-backdrop';
+            backdrop.setAttribute('aria-hidden','true');
+            backdrop.hidden = true;
+            backdrop.onclick = () => closeNavigationDrawer();
+            sidebar.after(backdrop);
         }
         body.dataset.layoutShell = 'true';
         if (!observed.has(body)) { observer.observe(body); observed.add(body); }
@@ -77,6 +92,16 @@
             const split = separator('reference',text('模型对照宽度','Model reference width')); preview.after(split);
         }
         const summary = preview.querySelector(':scope > summary');
+        if (options.animatedPreview && !preview.hasAttribute('data-layout-preview-managed')) {
+            preview.dataset.layoutPreviewManaged = '';
+            layout.dataset.layoutPreviewManaged = '';
+            preview.id = 'parameter-model-reference';
+            summary.addEventListener('click',event=>{
+                if (event.target.closest('button,a,input,select,textarea')) return;
+                event.preventDefault();
+                toggleWorkspacePreview(event);
+            });
+        }
         if (summary && !summary.querySelector('.studio-layout-tools')) {
             const controls = document.createElement('span'); controls.className = 'studio-layout-tools';
             controls.append(action('dock',text('下方停靠','Dock below')),action('model-focus',text('放大','Expand'))); summary.append(controls);
@@ -85,6 +110,7 @@
             preview.dataset.layoutBound = 'true';
             preview.addEventListener('toggle', () => {
                 if (!preview.isConnected || preview.dataset.layoutSync === 'true') return;
+                if (preview.hasAttribute('data-layout-preview-managed') && workspacePrefs().open === preview.open) return;
                 workspacePrefs().open = preview.open; remember(); sync(); options.onPreviewChange?.();
             });
         }
@@ -95,11 +121,29 @@
     function syncShell() {
         const body = $('[data-layout-shell]'), sidebar = body?.querySelector('.studio-shell-sidebar');
         if (!body || !sidebar) return;
+        const narrow = body.clientWidth < navigationDrawerWidth;
+        if (!narrow) navigationDrawer = false;
+        const mode = narrow ? (navigationDrawer ? 'drawer' : 'rail') : (prefs.focus ? 'rail' : 'expanded');
         const width = setRange('nav',176,Math.min(360,body.clientWidth - 520));
-        sidebar.style.width = `${width}px`;
-        body.dataset.layoutFocus = String(prefs.focus);
+        sidebar.style.setProperty('--studio-nav-expanded-width',`${width}px`);
+        body.dataset.layoutNav = mode;
+        body.querySelector('.studio-nav-backdrop').hidden = mode !== 'drawer';
+        body.querySelector('.content-wrap').inert = mode === 'drawer';
         const button = $('[data-layout-action="focus"]');
-        if (button) { button.textContent = text(prefs.focus?'显示导航':'专注',prefs.focus?'Show navigation':'Focus'); button.setAttribute('aria-pressed',String(prefs.focus)); }
+        const expanded = mode !== 'rail';
+        const label = expanded ? text('收起导航','Collapse navigation') : text('展开导航','Expand navigation');
+        button.title = label;
+        button.setAttribute('aria-label',label);
+        button.setAttribute('aria-expanded',String(expanded));
+    }
+    function closeNavigationDrawer(restoreFocus = true) {
+        if (!navigationDrawer) return;
+        const button = $('[data-layout-action="focus"]');
+        const sidebar = $('.studio-shell-sidebar');
+        const focusWasInside = sidebar?.contains(document.activeElement);
+        navigationDrawer = false;
+        syncShell();
+        if (restoreFocus || focusWasInside) button?.focus({preventScroll:true});
     }
     function syncModel() {
         const grid = $('[data-layout-model]'); if (!grid) return;
@@ -121,7 +165,7 @@
         if (nextOptions) options = {...options,...nextOptions};
         const layout = ensureWorkspace(workspace,preview,task); if (!layout) return;
         const key = options.key || 'workspace';
-        if (key !== layoutKey) { workspaceFocus = false; layoutKey = key; }
+        if (key !== layoutKey) { workspaceFocus = false; previewScroll = 0; layoutKey = key; }
         const setting = workspacePrefs(), width = layout.clientWidth;
         const sideMinimum = (options.taskMinimum || 590) + 268;
         const dock = width < sideMinimum ? 'bottom' : setting.dock === 'bottom' ? 'bottom' : 'side';
@@ -132,23 +176,28 @@
             preview.dataset.layoutSync = 'true'; preview.open = setting.open !== false;
             queueMicrotask(() => { delete preview.dataset.layoutSync; });
         }
-        const headerHeight = preview.querySelector(':scope > summary')?.offsetHeight || 50;
-        const taskMinimum = compact ? 200 : 260, modelMinimum = headerHeight + 182;
-        layout.style.setProperty('--layout-task-minimum',`${taskMinimum}px`);
-        const content = layout.closest('.studio-page-body') || layout.closest('.content');
-        const offset = content ? layout.getBoundingClientRect().top - content.getBoundingClientRect().top + content.scrollTop : layout.getBoundingClientRect().top;
-        const minimumHeight = !preview.open ? taskMinimum + headerHeight + 2 : workspaceFocus ? modelMinimum : dock === 'bottom' ? taskMinimum + 8 + modelMinimum : Math.max(taskMinimum,modelMinimum);
-        const availableHeight = Math.max(minimumHeight,(content?.clientHeight || window.innerHeight) - Math.max(0,offset) - (content?parseFloat(getComputedStyle(content).paddingBottom)||0:12));
-        layout.style.setProperty('--layout-workspace-height',`${availableHeight}px`);
-        prefs.widths.reference=setting.reference ?? (options.position==='right'?320:360);
-        const reference = setRange('reference',260,Math.min(640,width - (options.taskMinimum || 590) - 8));
-        prefs.widths.referenceHeight=setting.referenceHeight ?? Math.min(240,availableHeight*.34);
-        const referenceHeight = setRange('referenceHeight',modelMinimum,Math.min(480,availableHeight - taskMinimum - 8));
+        prefs.widths.reference=setting.reference ?? 320;
+        const reference=setRange('reference',260,Math.min(640,width - (options.taskMinimum || 590) - 8));
+        prefs.widths.referenceHeight=setting.referenceHeight ?? defaults.referenceHeight;
+        const referenceHeight=setRange('referenceHeight',224,480);
         layout.dataset.layoutPosition=options.position || 'left';
         layout.style.setProperty('--layout-reference',`${reference}px`);
         layout.style.setProperty('--layout-reference-height',`${referenceHeight}px`);
         layout.dataset.layoutDock = dock; layout.dataset.layoutExpanded = String(workspaceFocus && preview.open);
         layout.dataset.layoutOpen = String(preview.open);
+        if (preview.hasAttribute('data-layout-preview-managed')) {
+            preview.querySelector('.workspace-preview-body').inert = !preview.open;
+            const scroller = layout.closest('.studio-page-body');
+            const gutter = getComputedStyle(scroller);
+            const height = scroller.clientHeight - parseFloat(gutter.paddingTop) - parseFloat(gutter.paddingBottom);
+            layout.style.setProperty('--layout-preview-full-height',`${height}px`);
+            const trigger = $('[data-profile-toggle-model]');
+            if (trigger) {
+                trigger.textContent = preview.open ? text('收起模型','Hide model') : text('显示模型','Show model');
+                trigger.setAttribute('aria-controls',preview.id);
+                trigger.setAttribute('aria-expanded',String(preview.open));
+            }
+        }
         workspace.dataset.narrow = 'false'; workspace.dataset.variant = 'adjustable';
         const split = layout.querySelector(':scope > .studio-layout-divider');
         split.dataset.layoutSplit = dock === 'bottom' ? 'referenceHeight' : 'reference';
@@ -158,10 +207,115 @@
         split.setAttribute('aria-valuemin',String(ranges[splitName][0])); split.setAttribute('aria-valuemax',String(ranges[splitName][1]));
         split.setAttribute('aria-valuenow',String(Math.round(actual[splitName]))); split.setAttribute('aria-valuetext',`${Math.round(actual[splitName])} px`);
         const dockButton = preview.querySelector('[data-layout-action="dock"]');
-        if (dockButton) { dockButton.textContent = text(dock==='bottom'?'侧边停靠':'下方停靠',dock==='bottom'?'Dock beside':'Dock below'); dockButton.disabled = width < sideMinimum; dockButton.title = width < sideMinimum ? text('空间不足时自动停靠下方；放宽工作区后恢复所选布局','Docked below at this width; the chosen layout returns when space allows') : ''; }
+        if (dockButton) { dockButton.textContent = text(dock==='bottom'?'侧边停靠':'下方停靠',dock==='bottom'?'Dock beside':'Dock below'); dockButton.disabled = width < sideMinimum; dockButton.title = width < sideMinimum ? text('空间不足时自动停靠下方，放宽工作区后恢复所选布局','Docked below at this width. The chosen layout returns when space allows') : ''; }
         const focusButton = preview.querySelector('[data-layout-action="model-focus"]');
-        if (focusButton) { focusButton.textContent = text(workspaceFocus?'返回任务':'放大',workspaceFocus?'Return to task':'Expand'); focusButton.setAttribute('aria-pressed',String(workspaceFocus)); }
+        if (focusButton) {
+            const managed = preview.hasAttribute('data-layout-preview-managed');
+            focusButton.textContent = workspaceFocus
+                ? (managed ? text('还原','Restore') : text('返回任务','Return to task'))
+                : text('放大','Expand');
+            focusButton.setAttribute('aria-pressed',String(workspaceFocus));
+        }
         preview.style.setProperty('--layout-preview-header',`${preview.querySelector(':scope > summary')?.offsetHeight || 44}px`);
+    }
+    function clearPreviewPresentation(preview, cancel = false) {
+        const layout = preview.parentElement;
+        const task = layout.querySelector(':scope > .studio-workspace-task');
+        delete preview.dataset.layoutPreviewMoving;
+        delete task.dataset.layoutTaskMoving;
+        layout.querySelector(':scope > .workspace-preview-anchor')?.remove();
+        if (cancel) {
+            window.serialArmStudio.clearGeometry(preview);
+            window.serialArmStudio.clearGeometry(task);
+        }
+    }
+    function changeWorkspacePreview(preview, change, event, reveal = false) {
+        const motion = window.serialArmStudio;
+        const layout = preview.parentElement;
+        const task = layout.querySelector(':scope > .studio-workspace-task');
+        const scroller = layout.closest('.studio-page-body');
+        const keyboard = event?.isTrusted && event.detail === 0;
+        const before = preview.getBoundingClientRect();
+        const fromTask = task.getBoundingClientRect();
+        const oldOpen = preview.open;
+
+        clearPreviewPresentation(preview);
+        change();
+        workspacePrefs().open = preview.open;
+        sync();
+
+        const bounds = scroller.getBoundingClientRect();
+        const offscreen = rect => rect.bottom <= bounds.top || rect.top >= bounds.bottom;
+        const revealDock = reveal && offscreen(preview.getBoundingClientRect());
+        if (revealDock) preview.scrollIntoView({block:'nearest',behavior:'instant'});
+        const to = preview.getBoundingClientRect(), toTask = task.getBoundingClientRect();
+        const startInDock = revealDock && offscreen(before);
+        const from = startInDock ? {
+            left:to.left, top:to.bottom - before.height, width:before.width, height:before.height,
+        } : before;
+        const finish = () => {
+            if (!preview.isConnected) return;
+            clearPreviewPresentation(preview,true);
+            if (!preview.open) options.onPreviewChange?.();
+            notifyResize();
+        };
+        if (!oldOpen && preview.open) options.onPreviewChange?.();
+        if (keyboard || motion.motionReduced() || !before.width || offscreen(before) && offscreen(to)) { finish(); return; }
+
+        const style = getComputedStyle(preview);
+        const anchor = document.createElement('div');
+        anchor.className = 'workspace-preview-anchor';
+        anchor.style.gridArea = style.gridArea;
+        anchor.style.height = `${to.height}px`;
+        anchor.setAttribute('aria-hidden','true');
+        preview.after(anchor);
+        const origin = layout.getBoundingClientRect();
+        const x = origin.left + layout.clientLeft, y = origin.top + layout.clientTop;
+        preview.dataset.layoutPreviewMoving = '';
+        const moveTask = !startInDock && fromTask.width > 0 && toTask.width > 0
+            && (Math.abs(fromTask.width - toTask.width) > 1 || Math.abs(fromTask.top - toTask.top) > 1);
+        let pending = moveTask ? 2 : 1;
+        const settled = () => { if (--pending === 0) finish(); };
+        if (moveTask) {
+            task.dataset.layoutTaskMoving = '';
+            motion.springGeometry(task,[
+                ['--layout-task-width',fromTask.width,toTask.width],
+                ['--layout-task-y',fromTask.top - toTask.top,0],
+            ],settled);
+        } else motion.clearGeometry(task);
+        motion.springGeometry(preview,[
+            ['--layout-preview-x',from.left - x,to.left - x],
+            ['--layout-preview-y',from.top - y,to.top - y],
+            ['--layout-preview-width',from.width,to.width],
+            ['--layout-preview-height',from.height,to.height],
+        ],settled);
+    }
+    function toggleWorkspacePreview(event) {
+        const preview = $('[data-layout-preview-managed][data-workspace-preview]');
+        if (!preview) return;
+        const opening = !preview.open;
+        changeWorkspacePreview(preview,()=>{
+            if (workspaceFocus) setPreviewExpanded(preview,false);
+            if (!opening && preview.querySelector('.workspace-preview-body').contains(document.activeElement))
+                preview.querySelector('summary').focus({preventScroll:true});
+            preview.open = opening;
+        },event,opening && event?.currentTarget?.matches('[data-profile-toggle-model]') === true);
+        remember();
+    }
+    function setPreviewExpanded(preview,expanded) {
+        const scroller = preview.closest('.studio-page-body');
+        if (expanded) previewScroll = scroller.scrollTop;
+        workspaceFocus = expanded;
+        sync();
+        scroller.scrollTop = expanded ? 0 : previewScroll;
+    }
+    function toggleExpandedPreview(preview,event) {
+        changeWorkspacePreview(preview,()=>{
+            preview.open = true;
+            setPreviewExpanded(preview,!workspaceFocus);
+        },event);
+        preview.querySelector('[data-layout-action="model-focus"]').focus({preventScroll:true});
+        remember();
     }
     function sync() {
         syncShell(); syncModel();
@@ -174,6 +328,7 @@
     });
     function mount(nextOptions = {}) {
         for (const node of observed) if (!node.isConnected) { observer.unobserve(node); observed.delete(node); }
+        if (!$('.studio-shell-sidebar')) navigationDrawer = false;
         options = {...options,...nextOptions}; ensureShell(); ensureModel(); sync();
     }
     function endDrag(cancel = false) {
@@ -207,6 +362,11 @@
     });
     document.addEventListener('keydown',event => {
         if (event.key === 'Escape' && drag) { event.preventDefault(); endDrag(true); return; }
+        if (event.key === 'Escape' && navigationDrawer) { event.preventDefault(); closeNavigationDrawer(); return; }
+        const preview = $('[data-layout-preview-managed][data-workspace-preview]');
+        if (event.key === 'Escape' && workspaceFocus && preview && !event.defaultPrevented && !document.querySelector('dialog:modal')) {
+            event.preventDefault(); toggleExpandedPreview(preview,event); return;
+        }
         const node = event.target.closest?.('[data-layout-split]'); if (!node) return;
         const name = node.dataset.layoutSplit, vertical = name === 'referenceHeight';
         const keys = vertical ? ['ArrowUp','ArrowDown'] : ['ArrowLeft','ArrowRight'];
@@ -220,14 +380,46 @@
         const button = event.target.closest?.('[data-layout-action]'); if (!button) return;
         event.preventDefault(); event.stopPropagation();
         const name = button.dataset.layoutAction;
-        if (name === 'focus') prefs.focus = !prefs.focus;
-        else if (name === 'tree' || name === 'inspector') {
+        if (name === 'focus') {
+            const body = $('[data-layout-shell]');
+            if (body.clientWidth < navigationDrawerWidth) {
+                if (navigationDrawer) closeNavigationDrawer();
+                else {
+                    navigationDrawer = true;
+                    syncShell();
+                    const target = body.querySelector('.studio-shell-sidebar .nav-item.active:not(:disabled)')
+                        || body.querySelector('.studio-shell-sidebar .nav-item:not(:disabled)');
+                    target?.focus({preventScroll:true});
+                }
+            } else { prefs.focus = !prefs.focus; sync(); remember(); }
+            return;
+        }
+        const preview = button.closest('[data-layout-preview-managed][data-workspace-preview]');
+        if (preview && name === 'model-focus') { toggleExpandedPreview(preview,event); return; }
+        if (preview && name === 'dock') {
+            changeWorkspacePreview(preview,()=>{
+                const setting = workspacePrefs();
+                setting.dock = setting.dock === 'bottom' ? 'side' : 'bottom';
+            },event,true);
+            remember(); return;
+        }
+        if (name === 'tree' || name === 'inspector') {
             if ($('[data-layout-model]')?.dataset.layoutCompact === 'true') compactPane = compactPane === name ? '' : name;
             else prefs[name] = !prefs[name];
         } else if (name === 'dock') workspacePrefs().dock = workspacePrefs().dock === 'bottom' ? 'side' : 'bottom';
         else if (name === 'model-focus') { workspaceFocus = !workspaceFocus; const preview = $('[data-workspace-preview]'); if (preview) preview.open = true; }
         sync(); remember();
     });
-    window.addEventListener('resize',() => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(sync); });
-    window.serialArmLayout = {mount,syncWorkspace,sync};
+    document.addEventListener('click',event => {
+        if (navigationDrawer && event.target.closest?.('.studio-shell-sidebar button:not(:disabled)')) closeNavigationDrawer(false);
+    },true);
+    window.addEventListener('resize',() => {
+        const preview = $('[data-layout-preview-moving]');
+        if (preview) {
+            clearPreviewPresentation(preview,true);
+            if (!preview.open) options.onPreviewChange?.();
+        }
+        cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(sync);
+    });
+    window.serialArmLayout = {mount,syncWorkspace,sync,toggleWorkspacePreview};
 })();

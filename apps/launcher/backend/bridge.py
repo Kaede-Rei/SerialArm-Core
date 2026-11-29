@@ -649,7 +649,7 @@ def main():
                     config = config_values(params.get('config', {}))
                     operation = method.removeprefix('geometry_fixed_')
                     if operation == 'state':
-                        result = geometry.state(config)
+                        result = geometry.state(config, record=params.get('record'), list_records=params.get('list_records') is True)
                     elif operation == 'begin':
                         result = geometry.begin(config, params.get('frame', ''), params.get('purpose', 'diagnostic'))
                     elif operation == 'discard':

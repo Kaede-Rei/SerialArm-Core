@@ -1,4 +1,4 @@
-/* R4 task stages, record details and scoped candidate-to-draft adoption.
+/* Task stages, record details and scoped candidate-to-draft adoption.
  * DISPLAY=:1 node_modules/.bin/electron --no-sandbox scripts/verify-task-details.cjs
  * Uses the real offline URDF data and a deny-by-default API; no motors or files
  * are changed. Three.js rendering is covered by verify-model-lifecycle.cjs. */
@@ -52,7 +52,7 @@ app.whenReady().then(async()=>{
  assert(document.querySelectorAll('.inspector-inertia-matrix td').length>=9,'Model inertia uses a structured 3×3 matrix');
  assert(document.querySelectorAll('.inspector-vector > div').length>=6,'XYZ and RPY have individual axis rows');
  window.studioFixtureSetScene('geometry','light');
- const geometry=document.querySelector('.geometry-task-flow');
+ const geometry=document.querySelector('#geometry-task-panel');
  assert(geometry.querySelectorAll('.task-stage-button').length===5,'Fixed point has five task stages');
  const rms=document.getElementById('geometry-rms');
  geometry.querySelectorAll('.task-stage-button')[3].click();
@@ -64,18 +64,18 @@ app.whenReady().then(async()=>{
  assert(document.getElementById('geometry-rms')===rms&&rms.value==='4.2','Stage switching preserves the actual input node and draft');
  const geometryIds=[...geometry.querySelectorAll('[id]')].map(node=>node.id);assert(new Set(geometryIds).size===geometryIds.length,'Geometry stages never duplicate command or field IDs');
  state.geometryTab='repeat';render();
- assert(document.querySelectorAll('.geometry-task-flow .task-stage-button').length===3,'Repeatability uses teaching, saved path and validation stages');
+ assert(document.querySelectorAll('#geometry-task-panel .task-stage-button').length===3,'Repeatability uses teaching, saved path and validation stages');
  window.studioFixtureSetScene('calibration-dynamics','light');
- assert(document.querySelectorAll('#idim-workflow .task-stage-button').length===4,'Full IDIM uses data, settings, results and export stages');
- const idimInput=document.getElementById('idim-validation');document.querySelectorAll('#idim-workflow .task-stage-button')[1].click();
- idimInput.value='/offline/independent';document.querySelectorAll('#idim-workflow .task-stage-button')[2].click();document.querySelectorAll('#idim-workflow .task-stage-button')[1].click();
+ assert(document.querySelectorAll('#idim-workflow .task-stage-button').length===4,'Full IDIM uses data, fitting, independent validation and results stages');
+ const idimInput=document.getElementById('idim-validation');document.querySelector('#idim-workflow [data-task-stage=validation]').click();
+ idimInput.value='/offline/independent';document.querySelector('#idim-workflow [data-task-stage=fit]').click();document.querySelector('#idim-workflow [data-task-stage=validation]').click();
  assert(document.getElementById('idim-validation')===idimInput&&idimInput.value==='/offline/independent','IDIM phase navigation preserves settings');
  document.querySelector('.task-record-toolbar > button').click();
  assert(document.querySelector('.calibration-tool-history').getClientRects().length>0&&!document.getElementById('idim-workflow').getClientRects().length,'Record library is a separate view from current task');
  document.querySelectorAll('.task-record-toolbar > button')[1].click();
  assert(document.getElementById('idim-workflow').getClientRects().length>0,'Returning from records restores current task');
  window.studioFixtureSetScene('calibration-gain','light');
- assert(document.querySelectorAll('.gain-calibration-page .task-stage-button').length===3,'Gain calibration separates setup, acquisition and review');
+ assert(document.querySelectorAll('.gain-calibration-page .task-stage-button').length===4,'Gain tuning separates setup, execution, measurements and application');
  document.querySelectorAll('.gain-calibration-page .task-stage-button')[1].click();
  assert(document.querySelector('.task-progress-empty').getClientRects().length>0,'Idle acquisition stage explains how to begin');
  const idleActions=document.querySelector('.gain-task-actions');assert(idleActions.children.length>0||!idleActions.getClientRects().length,'An empty task action bar does not consume workspace height');
