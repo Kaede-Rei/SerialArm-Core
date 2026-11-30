@@ -1,0 +1,117 @@
+stages:
+  model_check:
+    result: recorded
+    scope: c9635570b241515d1e3e43bcc200e1f8e2750e9465d699cd992b4c66c075915b
+    kind: operator_note
+    note: ''
+    observations:
+      chain: true
+      limits: true
+      inertial: true
+    recorded_at: 1796025547.5349288
+    control_path: MIT
+  bringup:
+    result: recorded
+    scope: b5e499b304aced6f32d4e611bf5c65602cf1aeade072e740127c466cf4bffdca
+    kind: operator_note
+    note: ''
+    observations:
+      connection: true
+    recorded_at: 1796025547.7405417
+    control_path: MIT
+  mapping_calibration:
+    result: recorded
+    scope: 876de41d5925e5cf526070d896370418f4cda8a698d4f11cc76cff2d18351a6b
+    kind: operator_note
+    note: ''
+    observations:
+      joint_ids: true
+      directions: true
+      offsets: false
+    recorded_at: 1796025553.0430417
+    control_path: MIT
+  MIT:safety_setup:
+    result: recorded
+    scope: 5372f7e2dff7598e35f9b74d82aae85d8459d94434db6b93321e4d83c0586316
+    kind: operator_note
+    note: ''
+    observations:
+      limits: true
+      initial_drive: true
+      emergency_stop: true
+    recorded_at: 1796025553.2350824
+    control_path: MIT
+  MIT:startup_hold:
+    result: recorded
+    scope: 56d764c292c3e05abb585f79e12526d2faefc87ad2d431995c9eb0874461f2fa
+    kind: operator_note
+    note: ''
+    observations:
+      hold_gains: false
+      supported: true
+      emergency_stop: false
+      bidirectional: false
+      joint:joint1: true
+      joint:joint2: true
+      joint:joint3: true
+      joint:joint4: true
+      joint:joint5: true
+      joint:joint6: true
+    recorded_at: 1796025558.4265115
+    control_path: MIT
+  MIT:stop_fault_check:
+    result: recorded
+    scope: 4c780ea0d41dfdab0ed96154faf1f692238c30a05c82884abcc4904601a3e02c
+    kind: operator_note
+    note: ''
+    observations:
+      stop: true
+      disable: true
+      fault: true
+    recorded_at: 1796025562.4920976
+    control_path: MIT
+  MIT:mit_tracking_validation:
+    result: recorded
+    scope: 56d764c292c3e05abb585f79e12526d2faefc87ad2d431995c9eb0874461f2fa
+    kind: operator_note
+    note: ''
+    observations:
+      gains: true
+      tracking: true
+      hold: true
+    recorded_at: 1796025565.421485
+    control_path: MIT
+  MIT:mit_drag_validation:
+    result: recorded
+    scope: 86b2d4de3a105324d1fe02a5177993cc58128195c60f405be30469ffe8c6b79c
+    kind: operator_note
+    note: ''
+    observations:
+      quiet: true
+      release: true
+      bounds: true
+    recorded_at: 1796025569.9324481
+    control_path: MIT
+  MIT:mit_mode_validation:
+    result: recorded
+    scope: e22873e3db477f5a86104f18c85d1b1714506e8567b07042796e59c2abb31178
+    kind: operator_note
+    note: ''
+    observations:
+      rigid: true
+      drag: true
+      tracking: true
+    recorded_at: 1796025570.1402066
+    control_path: MIT
+  MIT:upper_layer_validation:
+    result: recorded
+    scope: b0ff3760c7a791fe55c2bed79bf118692ed5a4f93ba4876955f29f13d9ae662f
+    kind: operator_note
+    note: ''
+    observations:
+      modes: true
+      commands: true
+      recovery: true
+    recorded_at: 1796025570.3408725
+    control_path: MIT
+profile: DM-Arm
