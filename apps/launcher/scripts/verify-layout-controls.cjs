@@ -95,7 +95,22 @@ app.whenReady().then(async()=>{
  check(await js(`!document.querySelector('.control-fine-control #workbench-speed')&&!!document.querySelector('.control-execution-panel #workbench-speed')`),'global speed belongs to the execution panel, outside single-joint fine control');
  check(await js(`document.querySelector('.control-execution-panel').innerText.includes('全部关节')`),'speed scope explicitly covers all joints');
  await pane('reference');
- await js(`document.querySelector('[data-layout-action="dock"]').click();void 0`);await settle();await pane('referenceHeight');
+ await js('document.querySelector("#control-settings").open=true;void 0');await settle();
+ const executionPathMarker=()=>js(`(()=>{
+  const selected=document.querySelector('[data-reference-behavior="MIT"][aria-pressed="true"]');
+  const marker=selected.parentElement.querySelector('.studio-segment-indicator');
+  const box=selected.getBoundingClientRect(),highlight=marker.getBoundingClientRect();
+  return {left:box.left,width:box.width,markerLeft:highlight.left,markerWidth:highlight.width};
+ })()`);
+ const fitsExecutionPath=({left,width,markerLeft,markerWidth})=>Math.abs(left-markerLeft)<1&&Math.abs(width-markerWidth)<1;
+ const sidePathMarker=await executionPathMarker();
+ check(fitsExecutionPath(sidePathMarker),'execution path marker fits the selected MIT button in the side dock',sidePathMarker);
+ await js(`document.querySelector('[data-layout-action="dock"]').click();void 0`);
+ await waitFor(()=>js('!document.querySelector("[data-layout-task-moving],[data-layout-preview-moving]")'),'model dock spring settles');
+ const bottomPathMarker=await executionPathMarker();
+ check(bottomPathMarker.width>sidePathMarker.width+40&&fitsExecutionPath(bottomPathMarker),'execution path marker follows the wider MIT button after docking below',bottomPathMarker);
+ report.states.push({sidePathMarker,bottomPathMarker});
+ await pane('referenceHeight');
  // Exercise the actual smallest permitted bottom dock, not only the remembered
  // Home height; the full canvas must fit inside the clipped preview body.
  const minimumBefore=await value('referenceHeight'),minimumPoint={x:minimumBefore.x,y:minimumBefore.y};

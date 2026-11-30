@@ -358,10 +358,50 @@
                 max:Math.max(from,value),positionEpsilon:.1,velocityEpsilon:.5,apply:paint});
         }
     }
+    const measuredSegments = new Map();
+    const segmentResize = new ResizeObserver(entries => {
+        for (const {target:group} of entries) {
+            const state = measuredSegments.get(group);
+            if (state && group.isConnected && group.contains(state.active) && group.getClientRects().length)
+                updateSegmentGeometry(group,state,state.active);
+        }
+    });
+    function updateSegmentGeometry(group, state, active) {
+        const {record,indicator} = state;
+        const bounds = group.getBoundingClientRect(), selected = active.getBoundingClientRect(), style = getComputedStyle(group);
+        // A panel spring changes the layout width without changing the selection.
+        // Fit the selected button in the same frame to avoid a second, lagging spring.
+        const reflow = state.active === active && (state.width !== bounds.width || state.height !== bounds.height);
+        Object.assign(state,{active,width:bounds.width,height:bounds.height});
+        const scale = Number(active.style.scale) || 1, width = selected.width / scale, height = selected.height / scale;
+        const values = {
+            x:selected.left + (selected.width - width) / 2 - bounds.left - parseFloat(style.borderLeftWidth || 0) + group.scrollLeft,
+            y:selected.top + (selected.height - height) / 2 - bounds.top - parseFloat(style.borderTopWidth || 0) + group.scrollTop,
+            width,height,
+        };
+        const underline = !!group.dataset.studioSubpageNav;
+        for (const [axis,target] of Object.entries(values)) {
+            if (underline && (axis === 'y' || axis === 'height')) continue;
+            const channel = record.channels[axis] ||= {};
+            const paint = value => {
+                record.values[axis] = value;
+                if (axis === 'x' || axis === 'y') indicator.style.transform = `translate(${record.values.x || 0}px,${underline ? 0 : record.values.y || 0}px)`;
+                else indicator.style[axis] = `${value}px`;
+            };
+            if (reflow) { motions.delete(channel); paint(target); continue; }
+            move(indicator,target,{channel,from:record.values[axis] ?? target,response:quickResponse,min:0,
+                max:Math.max(axis === 'height' || axis === 'y' ? group.scrollHeight : group.scrollWidth,target),
+                positionEpsilon:.1,velocityEpsilon:.5,apply:paint});
+        }
+    }
     function updateSegments() {
         for (const group of observedNavigation) if (!group.isConnected) {
             for (const node of navigationMotion.get(group).observed) navigationResize.unobserve(node);
             observedNavigation.delete(group);
+        }
+        for (const group of measuredSegments.keys()) if (!group.isConnected) {
+            segmentResize.unobserve(group);
+            measuredSegments.delete(group);
         }
         for (const group of document.querySelectorAll(segmentSelector)) {
             const items=selectionItems(group),active=selectedItem(group,items);
@@ -370,7 +410,10 @@
                 continue;
             }
             const surfaceRows=group.matches('.model-tree .tree-section,.control-joint-table tbody');
-            if ((!active && !surfaceRows) || !items.length || (!surfaceRows && items.length<2) || !group.getClientRects().length) continue;
+            if ((!active && !surfaceRows) || !items.length || (!surfaceRows && items.length<2) || !group.getClientRects().length) {
+                if (measuredSegments.delete(group)) segmentResize.unobserve(group);
+                continue;
+            }
             const key=segmentKey(group,items);
             let record=segments.get(key);
             if (!record) { record={channels:{},values:{},surfaces:new Map()};segments.set(key,record); }
@@ -386,20 +429,20 @@
                 }
                 continue;
             }
-            const bounds=group.getBoundingClientRect(),selected=active.getBoundingClientRect(),style=getComputedStyle(group);
-            const scale=Number(active.style.scale)||1,width=selected.width/scale,height=selected.height/scale;
-            const values={x:selected.left+(selected.width-width)/2-bounds.left-parseFloat(style.borderLeftWidth||0)+group.scrollLeft,
-                y:selected.top+(selected.height-height)/2-bounds.top-parseFloat(style.borderTopWidth||0)+group.scrollTop,width,height};
-            let indicator=group.querySelector(':scope > .studio-segment-indicator');
-            if (!indicator) { indicator=document.createElement('span');indicator.className='studio-segment-indicator';indicator.setAttribute('aria-hidden','true');group.append(indicator); }
-            group.dataset.studioSegmented='true';
-            const underline=!!group.dataset.studioSubpageNav;
-            for (const [axis,target] of Object.entries(values)) {
-                if (underline&&(axis==='y'||axis==='height')) continue;
-                record.channels[axis] ||= {};record.values[axis] ??=target;
-                move(indicator,target,{channel:record.channels[axis],from:record.values[axis],response:quickResponse,min:0,max:Math.max(axis==='height'||axis==='y'?group.scrollHeight:group.scrollWidth,target),positionEpsilon:.1,velocityEpsilon:.5,
-                    apply:value=>{record.values[axis]=value;if(axis==='x'||axis==='y')indicator.style.transform=`translate(${record.values.x||0}px,${underline?0:record.values.y||0}px)`;else indicator.style[axis]=`${value}px`;}});
+            let state = measuredSegments.get(group);
+            if (!state) {
+                let indicator = group.querySelector(':scope > .studio-segment-indicator');
+                if (!indicator) {
+                    indicator = document.createElement('span'); indicator.className = 'studio-segment-indicator';
+                    indicator.setAttribute('aria-hidden','true'); group.append(indicator);
+                }
+                group.dataset.studioSegmented = 'true';
+                state = {indicator};
+                measuredSegments.set(group,state);
+                segmentResize.observe(group);
             }
+            state.record = record;
+            updateSegmentGeometry(group,state,active);
         }
         for(const input of document.querySelectorAll('input[role=switch]:not(.parameter-switch input)')) {
             const key=`switch:${input.id||input.getAttribute('aria-label')}`,target=input.checked?1:0;
