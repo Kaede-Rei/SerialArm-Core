@@ -1967,9 +1967,16 @@ private:
         else if(value=="CSP") path=ControlPath::CSP;
         else throw std::runtime_error("unknown control path");
         std::lock_guard<std::mutex> lock(mutex_);
+        const bool path_changed = robot_.get_control_path() != path;
         const auto result=robot_.set_control_path(path);
         if(!result) throw machine_robot_error("set_control_path",result.error());
         cfg_.runtime.control_path=path;
+        cfg_.capability.admittance = robot_.get_admittance_cfg();
+        if(path_changed && model_calibration_candidate_applied_) {
+            auto& validation = model_calibration_applied_original_admittance_.validation;
+            validation.observation_validated = false;
+            validation.response_validated = false;
+        }
         runtime_.clear_commands();
     }
 
