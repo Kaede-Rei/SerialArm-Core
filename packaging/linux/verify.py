@@ -16,7 +16,10 @@ def digest(stream):
 
 
 def validate_payload(payload):
-    from stage import validate_python_payload, clean_runtime_environment
+    from stage import clean_runtime_environment, development_path, validate_python_payload
+    unwanted = next((path for path in payload.rglob('*') if development_path(path.name)), None)
+    if unwanted is not None:
+        raise ValueError('Development content in packaged resources: ' + str(unwanted.relative_to(payload)))
     receipt=json.loads((payload/'build-receipt.json').read_text())
     for name, expected in receipt['files'].items():
         target=(payload/name).resolve()
@@ -38,11 +41,17 @@ def validate_payload(payload):
     return receipt
 
 
-def check_asar(root, asar):
+def check_asar(root, asar, version):
+    from stage import development_path
     script=r"""
 const fs=require('node:fs'), path=require('node:path');
 const root=process.argv[1],archive=process.argv[2];
 const asar=require(path.join(root,'packaging/linux/node_modules/@electron/asar'));
+const manifest=JSON.parse(asar.extractFile(archive,'package.json'));
+if(manifest.version!==process.argv[3])throw new Error('Incorrect packaged application version');
+for(const name of ['@xterm/xterm/css/xterm.css','@xterm/xterm/lib/xterm.js','@xterm/addon-fit/lib/addon-fit.js']) {
+  asar.statFile(archive,'node_modules/'+name);
+}
 function visit(directory) {
   for(const entry of fs.readdirSync(directory,{withFileTypes:true})) {
     const file=path.join(directory,entry.name);
@@ -56,8 +65,13 @@ function visit(directory) {
 }
 visit(path.join(root,'apps/launcher/desktop'));
 visit(path.join(root,'apps/launcher/renderer'));
+process.stdout.write(JSON.stringify(asar.listPackage(archive)));
 """
-    subprocess.run(['node','-e',script,str(root),str(asar)],check=True,timeout=60)
+    result = subprocess.run(['node', '-e', script, str(root), str(asar), version],
+                            check=True, timeout=60, capture_output=True, text=True)
+    for name in json.loads(result.stdout):
+        if any(development_path(part) for part in Path(name).parts):
+            raise ValueError('Development content in app.asar: ' + name)
 
 
 def main():
@@ -67,8 +81,12 @@ def main():
     parser.add_argument('--appimage',type=Path,required=True)
     parser.add_argument('--with-ros2', action='store_true')
     args=parser.parse_args()
-    from stage import read_manifest
+    from stage import core_version, read_manifest
     read_manifest(args.root.resolve(), args.with_ros2)
+    version = core_version(args.root)
+    deb_version = subprocess.check_output(['dpkg-deb', '--field', str(args.deb), 'Version'], text=True).strip()
+    if deb_version != version:
+        raise ValueError('Incorrect deb version: ' + deb_version)
     installation=json.loads((args.root/'.install/manifest.json').read_text())
     with tempfile.TemporaryDirectory(prefix='serialarm-release-check-') as temporary:
         folder=Path(temporary)
@@ -81,7 +99,7 @@ def main():
         if (receipt['source']['native']!=installation['native_receipt']['source_sha256'] or
                 receipt['source']['gui']!=installation['gui_source_sha256']):
             raise ValueError('Release payload does not match the verified current installation')
-        check_asar(args.root.resolve(),deb_app/'resources/app.asar')
+        check_asar(args.root.resolve(),deb_app/'resources/app.asar',version)
         # Runtime binaries may contain the SquashFS magic in their own code or strings
         offset_result=subprocess.run([str(args.appimage.resolve()),'--appimage-offset'],
                                      capture_output=True,text=True,timeout=15,check=True)

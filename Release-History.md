@@ -2,6 +2,7 @@
 
 | 发布 | 日期 | 变更 |
 | --- | --- | --- |
+| v0.6.3 | 待发布 | 优化自动增益标定，支持阻抗 + MIT 与导纳 + CSP，完善重力模型校正与完整动力学辨识，重构 Studio 并整合内置 DM-Arm |
 | [v0.6.2](https://github.com/Kaede-Rei/SerialArm-Core/releases/tag/v0.6.2) | 2026-11-08 | 更新发布包与源码包元数据 |
 | [v0.6.1](https://github.com/Kaede-Rei/SerialArm-Core/releases/tag/v0.6.1) | 2026-10-23 | 更新发布包元数据 |
 | [v0.6.0](https://github.com/Kaede-Rei/SerialArm-Core/releases/tag/v0.6.0) | 2026-10-19 | 更新使用文档与界面示意 |

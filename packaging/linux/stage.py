@@ -21,6 +21,11 @@ REQUIRED_BINARIES = (
     'serial_arm_model_probe',
     'serial_arm_model_calibrator',
 )
+DEVELOPMENT_DIRS = {'test', 'tests', '__tests__', '.pytest_cache', '__pycache__'}
+TERMINAL_ASSETS = {
+    '@xterm/xterm': ('css/xterm.css', 'lib/xterm.js'),
+    '@xterm/addon-fit': ('lib/addon-fit.js',),
+}
 
 
 def fail(message):
@@ -35,6 +40,23 @@ def copytree(source: Path, target: Path):
     shutil.copytree(source, target, symlinks=False,
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo',
                                                   '.DS_Store', '.git', '.serialarm'))
+
+
+def development_path(name):
+    return (name in DEVELOPMENT_DIRS or name == 'conftest.py'
+            or name.endswith(('.pyc', '.pyo'))
+            or (name.startswith('test_') and name.endswith('.py')))
+
+
+def prune_development_paths(root):
+    for directory, dirs, files in os.walk(root):
+        for name in dirs[:]:
+            if development_path(name):
+                shutil.rmtree(Path(directory) / name)
+                dirs.remove(name)
+        for name in files:
+            if development_path(name):
+                (Path(directory) / name).unlink()
 
 
 def read_manifest(root, with_ros2=False):
@@ -129,8 +151,12 @@ def prepare_gui(root, project):
     app = root / 'apps/launcher'
     copytree(app / 'desktop', project / 'desktop')
     copytree(app / 'renderer', project / 'renderer')
-    for name in ('electron', 'three', '@xterm/xterm', '@xterm/addon-fit'):
-        copytree(app / 'node_modules' / name, project / 'node_modules' / name)
+    for name, assets in TERMINAL_ASSETS.items():
+        for asset in ('package.json', 'LICENSE', *assets):
+            source = app / 'node_modules' / name / asset
+            target = project / 'node_modules' / name / asset
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
     # Make sure the main process and renderer are from the current source
     main = (project / 'desktop/main.cjs').read_text(encoding='utf-8')
     if 'function packagedBackend()' not in main or 'SERIAL_ARM_BUNDLE_PREFIX' not in main:
@@ -227,7 +253,7 @@ while pending:
                                           for extra in extras | {''}): continue
         pending.append((requirement.name, set(requirement.extras)))
 print(json.dumps({'minor': sys.version_info.minor, 'paths': sorted(paths.items())}))'''
-    probe = subprocess.run([str(venv), '-I', '-c', query], capture_output=True, text=True)
+    probe = subprocess.run([str(venv), '-I', '-B', '-c', query], capture_output=True, text=True)
     if probe.returncode != 0:
         fail('GUI Python dependencies are unavailable: ' + probe.stderr[-1300:])
     data = json.loads(probe.stdout)
@@ -244,8 +270,6 @@ print(json.dumps({'minor': sys.version_info.minor, 'paths': sorted(paths.items()
         else:
             shutil.copy2(source, target / name)
     bundle_python_binding(root, payload)
-    validate_python_payload(payload)
-    print('[SerialArm] GUI Python dependencies, native binding and CLARABEL solve verified')
 
 
 def bundle_python_binding(root, payload):
@@ -305,7 +329,7 @@ print('PYTHON_PAYLOAD_SOLVE_PASS')
     env = clean_runtime_environment()
     env.update(PYTHONDONTWRITEBYTECODE='1', OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
     env['LD_LIBRARY_PATH'] = os.pathsep.join(str(payload / 'native' / folder) for folder in ('lib', 'lib64'))
-    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-c', check, str(payload)],
+    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', '-c', check, str(payload)],
                             env=env, text=True, capture_output=True, timeout=60)
     if result.returncode != 0:
         raise ValueError('Isolated packaged Python solver check failed: ' + result.stderr[-2200:])
@@ -326,6 +350,7 @@ def release_evidence(root, payload, manifest):
     for name, source_file in (
         ('pybind11', root / 'src/serial_arm/core/third_lib/pybind11/LICENSE'),
         ('tl', root / 'src/serial_arm/core/third_lib/tl/COPYING'),
+        ('three', root / 'apps/launcher/node_modules/three/LICENSE'),
     ):
         shutil.copy2(source_file, licenses / (name + '.txt'))
     for source_file in sorted((root / 'packaging/linux/licenses').glob('*.txt')):
@@ -364,15 +389,22 @@ def wrap_native_entrypoints(native):
         executable.chmod(0o755)
 
 
-def make_manifest(root, stage, payload):
+def core_version(root):
     version = (ET.parse(root / 'src/serial_arm/core/package.xml')
                .getroot().findtext('version') or '').strip()
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         fail('Invalid Core version in package.xml')
+    return version
+
+
+def make_manifest(root, stage, payload):
     gui_package = json.loads((root / 'apps/launcher/package.json').read_text(encoding='utf-8'))
+    # Three.js is already in renderer/vendor/three
+    gui_package['dependencies'].pop('three', None)
+    gui_package.pop('scripts', None)
     gui_package.update({
         'name': 'serial-arm-core',
-        'version': version,
+        'version': core_version(root),
         'description': 'SerialArm-Core native control and desktop workbench with optional ROS2 adapters',
         'productName': 'SerialArm Core',
         'main': 'desktop/main.cjs',
@@ -392,8 +424,7 @@ def make_manifest(root, stage, payload):
             'directories': {'output': str(stage / 'output')},
             'files': ['desktop/**/*', 'renderer/**/*', 'package.json',
                       'node_modules/@xterm/xterm/**/*',
-                      'node_modules/@xterm/addon-fit/**/*',
-                      'node_modules/three/**/*'],
+                      'node_modules/@xterm/addon-fit/**/*'],
             'extraResources': [{'from': str(payload), 'to': 'serial-arm'}],
             'linux': {
                 'target': ['AppImage', 'deb'],
@@ -465,6 +496,10 @@ def main():
         copytree(fallback, payload / 'src/robot_supports/profiles/config')
     shutil.copy2(root / 'LICENSE', payload / 'LICENSE')
     python_gui_modules(root, payload)
+    prune_development_paths(payload)
+    prune_development_paths(project)
+    validate_python_payload(payload)
+    print('[SerialArm] GUI Python dependencies, native binding and CLARABEL solve verified')
     if read_manifest(root, args.with_ros2) != prefix:
         fail('Active installation changed while preparing the release payload')
     if (root / '.install/manifest.json').read_text(encoding='utf-8') != receipt_text:
