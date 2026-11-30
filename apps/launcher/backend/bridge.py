@@ -750,7 +750,8 @@ def main():
                     active_workbench_fingerprint = info['fingerprint']
                     repeat_source = None
                     if not offline:
-                        snapshot = native.request('connect', {}, timeout=15)
+                        native.request('connect', {}, timeout=15)
+                        snapshot = native.request('status')
                         result = {**native.status(), 'hardware_connected': snapshot.get('hardware_connected') is True}
                 elif method == 'workbench_request':
                     native_method = params.get('method')
