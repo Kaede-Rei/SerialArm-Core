@@ -189,6 +189,7 @@
 }
 .onboarding-progress { height:4px; margin:0 0 8px; background:var(--line-strong); border-radius:4px; overflow:hidden; }
 .onboarding-progress > span { display:block; height:100%; background:var(--nav-active-indicator); }
+.onboarding-local-checks { margin:12px 0 0; }
 .onboarding-phase-list { display:grid; padding:0; margin:0; list-style:none; }
 .onboarding-phase-list li {
   display:grid; grid-template-columns:6px minmax(0,1fr) auto; align-items:baseline;

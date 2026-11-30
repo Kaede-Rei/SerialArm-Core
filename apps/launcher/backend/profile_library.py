@@ -621,6 +621,11 @@ class ProfileLibrary:
             'validation': dict(validation)}
         commissioning = commissioning_snapshot(core, configuration, meta, scopes, status,
                                                gravity_validated=trusted, modes_by_path=modes_by_path)
+        official_profile = self._is_official_profile(info)
+        commissioning['show_builtin_configuration_progress'] = (
+            official_profile and info['profile'] == 'DM-Arm' and
+            bool(os.environ.get('SERIAL_ARM_BUNDLE_PREFIX'))
+        )
         parking = parking_by_path[selected_path]
         operation_readiness['parking'] = {'allowed': parking['enabled'] and parking['configured'],
             'reason': parking['reason'], 'strategy': parking['strategy'], 'control_path': selected_path}
@@ -655,7 +660,7 @@ class ProfileLibrary:
                     'basic_calibration_prerequisites': prerequisites,
                     'next_actions': [item['action'] for item in prerequisites if not item['ready']]},
                 'setup_issues': setup_issues, 'next_actions': next_actions, 'gain_purposes': gain_purposes,
-                'source_trusted': self._is_official_profile(info),
+                'source_trusted': official_profile,
                 'configuration_summary': configuration, 'commissioning': commissioning,
                 'review_requirements': review_requirements(selected_path, joints), 'response_records': response_records,
                 'evidence': {k: {'kind': v.get('kind'), 'note': v.get('note', ''),

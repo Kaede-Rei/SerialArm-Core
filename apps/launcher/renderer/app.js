@@ -1095,14 +1095,19 @@ function onboardingOverviewHtml() {
     const phases=onboardingPhases(steps),required=[...steps.foundation,...steps.path];
     const phase=phases.find(item=>!item[4])||phases.at(-1);
     const complete=required.filter(step=>step.completed).length,next=phase[3].find(step=>!step.completed);
+    const configurationProgress = commissioning.show_builtin_configuration_progress === true;
+    const progress = configurationProgress ? required.filter(step => step.configuration_ready).length : complete;
+    const progressUnits = configurationProgress ? busyText('项内置配置','built-in settings') : busyText('项检查','checks');
+    const progressLabel = configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
     const nextAction=next?`<button type="button" class="button primary" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(commissioning.selected_path)}">${busyText('继续此任务','Continue task')}${icon('arrow')}</button>`:studioRouteButton('integration','button primary');
     const evidence=required.filter(step=>step.completed||step.evidence_status!=='pending');
     return `<div class="onboarding-overview">
         <section class="onboarding-next"><div><span class="eyebrow">${busyText(phase[1],phase[2])}</span>
             <h2>${esc(next?onboardingLabel(next):studioPageLabel('integration'))}</h2></div>${nextAction}</section>
         <section class="onboarding-checklist" data-commissioning-group="foundation">
-            <div class="onboarding-section-heading"><h2>${busyText('接入进度','Commissioning progress')}</h2><span class="hint">${complete} / ${required.length} ${busyText('项检查','checks')}</span></div>
-            <div class="onboarding-progress" role="progressbar" aria-label="${busyText('接入检查进度','Commissioning checks')}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${complete}"><span style="width:${required.length?100*complete/required.length:0}%"></span></div>
+            <div class="onboarding-section-heading"><h2>${busyText('接入进度','Commissioning progress')}</h2><span class="hint">${progress} / ${required.length} ${progressUnits}</span></div>
+            <div class="onboarding-progress" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${progress}"><span style="width:${required.length?100*progress/required.length:0}%"></span></div>
+            ${configurationProgress?'<p class="hint onboarding-local-checks">'+busyText('本机接入检查','Local commissioning checks')+'</p>':''}
             <ol class="onboarding-phase-list">${phases.map(([id,zh,en,items,done])=>{
                 const status=items.length?done?busyText('已完成','Complete'):phase[0]===id?busyText('当前阶段','Current phase'):busyText('待完成','Pending'):busyText('查看接入状态','View integration status');
                 return `<li data-onboarding-phase="${id}" ${phase[0]===id?'aria-current="step"':''}><strong>${busyText(zh,en)}</strong><span>${status}</span></li>`;
