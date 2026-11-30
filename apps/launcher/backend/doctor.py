@@ -5,7 +5,7 @@ import sys
 from profiles import Inspector
 
 parser = argparse.ArgumentParser(description='SerialArm read-only environment and resource inspection')
-parser.add_argument('--profile', default='dm_arm_gray')
+parser.add_argument('--profile', default='DM-Arm')
 parser.add_argument('--profile-file', default='')
 parser.add_argument('--resource-paths', default='')
 args = parser.parse_args()

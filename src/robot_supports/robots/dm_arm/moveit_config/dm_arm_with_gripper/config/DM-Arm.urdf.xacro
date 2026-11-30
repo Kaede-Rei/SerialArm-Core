@@ -1,4 +1,4 @@
 <?xml version="1.0"?>
 <robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="DM-Arm">
-    <xacro:include filename="$(find dm_arm_description)/model/white/urdf/dm_arm.urdf" />
+    <xacro:include filename="$(find dm_arm_description)/model/dm_arm/urdf/dm_arm.urdf" />
 </robot>

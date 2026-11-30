@@ -61,7 +61,7 @@ YAML::Node flat_config(const RobotCfg& cfg){
 }
 int main(int argc,char** argv){try{
     require(argc==3,"usage: config_pd_limits_test REPO TEMP");const fs::path repo=argv[1],temp=argv[2];
-    const auto source=repo/"src/robot_supports/robots/dm_arm/description/config/core/gray.yaml";
+    const auto source=repo/"src/robot_supports/robots/dm_arm/description/config/core/dm_arm.yaml";
     auto yaml=YAML::LoadFile(source.string());yaml["model"]["urdf_path"]=fs::weakly_canonical(source.parent_path()/yaml["model"]["urdf_path"].as<std::string>()).string();
     const auto names=yaml["model"]["joint_names"].as<std::vector<std::string>>();HardwareCapabilities caps;
     for(const auto& name:names)caps.push_back({name,-12.5,12.5,30,28,500,5,name,500.0/4095,5.0/4095});

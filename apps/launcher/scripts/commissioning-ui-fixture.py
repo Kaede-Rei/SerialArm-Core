@@ -25,7 +25,7 @@ if not home.is_relative_to(Path(tempfile.gettempdir()).resolve()):
 home.mkdir(parents=True, exist_ok=True)
 operation = sys.argv[2]
 params = json.load(sys.stdin) if not sys.stdin.isatty() else {}
-source = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/white.yaml'
+source = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/dm_arm.yaml'
 core_path, hardware_path, profile_path = (home / name for name in ('core.yaml', 'hardware.yaml', 'robot_profiles.yaml'))
 if operation == 'initialize' or not core_path.is_file():
     shutil.rmtree(home / 'review' / '.serialarm', ignore_errors=True)

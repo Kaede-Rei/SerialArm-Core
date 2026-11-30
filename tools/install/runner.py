@@ -799,7 +799,7 @@ def install(plan):
         print(
             "Terminal：./.install/run "
             + command
-            + (" --robot-profile dm_arm_gray" if plan.robot == "dm_arm" else " --help")
+            + (" --robot-profile DM-Arm" if plan.robot == "dm_arm" else " --help")
         )
     if plan.gui:
         print("图形工作台：./launch.sh")

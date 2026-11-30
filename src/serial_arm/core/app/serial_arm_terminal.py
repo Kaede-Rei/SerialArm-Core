@@ -38,13 +38,13 @@ SerialArm pybind11 Python 交互终端
 5 先做无真机检查
 
     python serial_arm_terminal.py \
-        --robot-profile dm_arm_gray \
+        --robot-profile DM-Arm \
         --check-only
 
 6 启动交互终端
 
     python serial_arm_terminal.py \
-        --robot-profile dm_arm_gray
+        --robot-profile DM-Arm
 
 也可以不使用 Robot Profile，显式传入路径
 

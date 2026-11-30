@@ -205,7 +205,7 @@ function packagedBackend() {
     const runtime = fs.existsSync(runtimeFile) ? JSON.parse(fs.readFileSync(runtimeFile, 'utf8')) : {};
     const components = runtime.installed_components || ['core', 'terminal', 'python',
         ...(fs.existsSync(path.join(native, 'share/serial_arm_ros2_control')) ? ['ros2'] : []),
-        ...(fs.existsSync(path.join(native, 'share/dm_arm_no_gripper')) ? ['moveit'] : [])];
+        ...(fs.existsSync(path.join(native, 'share/dm_arm_with_gripper')) ? ['moveit'] : [])];
     env.SERIAL_ARM_BUNDLE_COMPONENTS = JSON.stringify(components);
     env.SERIAL_ARM_BUNDLE_ROS_DISTRO = runtime.ros_distro || 'humble';
     env.PYTHONNOUSERSITE = '1';

@@ -83,7 +83,7 @@ def main():
         core = json.loads(core_path.read_text())
         assert core['control']['runtime']['write_enabled'] is False
         catalogue = yaml.safe_load((ROOT / 'src/robot_supports/profiles/config/robot_profiles.yaml').read_text())
-        entry = copy.deepcopy(catalogue['profiles']['dm_arm_white'])
+        entry = copy.deepcopy(catalogue['profiles']['DM-Arm'])
         entry['core']['config'] = str(core_path)
         profile_path = directory / 'robot_profiles.yaml'
         profile_path.write_text(json.dumps({'profiles': {'offline_startup': entry}}))

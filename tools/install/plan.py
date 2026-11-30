@@ -69,7 +69,7 @@ class Plan:
             names += ['serial_arm_protocol_damiao_usb2can', 'serial_arm_hardware_damiao',
                       'serial_arm_robot_profiles', 'dm_arm_description']
         if self.moveit:
-            names += ['dm_arm_no_gripper', 'dm_arm_with_gripper']
+            names += ['dm_arm_with_gripper']
         return list(dict.fromkeys(names))
 
     def package_paths(self):

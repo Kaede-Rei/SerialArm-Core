@@ -185,7 +185,7 @@ class Inspector:
             if not components:
                 components = ['core', 'terminal', 'python']
                 if (prefix / 'share/serial_arm_ros2_control').is_dir(): components.append('ros2')
-                if (prefix / 'share/dm_arm_no_gripper').is_dir(): components.append('moveit')
+                if (prefix / 'share/dm_arm_with_gripper').is_dir(): components.append('moveit')
             return {'status': 'verified', 'gui': True,
                     'ros2': 'ros2' in components, 'moveit': 'moveit' in components,
                     'ros_distro': runtime.get('ros_distro') or os.environ.get('SERIAL_ARM_BUNDLE_ROS_DISTRO', 'humble'),

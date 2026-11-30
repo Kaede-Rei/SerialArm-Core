@@ -140,7 +140,7 @@ Before using hardware, select a driver, check mappings and limits, enable writin
 Use a built-in or external Profile
 
 ```bash
-./.install/run serial_arm_terminal --robot-profile dm_arm_gray
+./.install/run serial_arm_terminal --robot-profile DM-Arm
 
 ./.install/run serial_arm_terminal \
   --robot-profile your_robot \

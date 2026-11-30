@@ -33,7 +33,7 @@
 
 ## 快速开始
 
-在仓库根目录执行 `./install.sh --preset standalone --robot dm_arm`，然后通过 `./.install/run serial_arm_terminal --robot-profile dm_arm_gray` 进入现有终端
+在仓库根目录执行 `./install.sh --preset standalone --robot dm_arm`，然后通过 `./.install/run serial_arm_terminal --robot-profile DM-Arm` 进入现有终端
 
 该协议库随 `serial_arm_hardware_damiao` 构建，不提供独立的 `dm_hw` ROS 包或硬件测试可执行文件
 

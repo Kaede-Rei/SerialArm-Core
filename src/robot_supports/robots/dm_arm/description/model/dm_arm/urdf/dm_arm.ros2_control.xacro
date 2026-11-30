@@ -7,7 +7,7 @@
     <xacro:arg name="baudrate" default=""/>
     <xacro:arg name="bus" default=""/>
 
-    <xacro:include filename="$(find dm_arm_description)/model/gray/urdf/dm_arm_no_gripper.urdf"/>
+    <xacro:include filename="$(find dm_arm_description)/model/dm_arm/urdf/dm_arm.urdf"/>
     <xacro:include filename="$(find serial_arm_ros2_control)/urdf/serial_arm_system.ros2_control.xacro"/>
 
     <ros2_control name="dm_arm" type="system">

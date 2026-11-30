@@ -113,7 +113,7 @@ source .install/setup.bash
 命令需要对应组件已安装；Terminal 使用以下入口，开启控制写入的 Profile 可能连接真机，连接前先核对设备、关节映射和运行限制
 
 ```bash
-./.install/run serial_arm_terminal --robot-profile dm_arm_gray
+./.install/run serial_arm_terminal --robot-profile DM-Arm
 ```
 
 产物按组件组合放在 `build/unified/` 和 `install/unified/`；`.install/manifest.json` 保存最后通过检查的安装，`.install/last_attempt.json` 保存最近结果；失败可能留下部分产物，修正问题后完成重试

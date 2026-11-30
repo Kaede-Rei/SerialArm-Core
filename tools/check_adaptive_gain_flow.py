@@ -27,7 +27,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-EXAMPLE = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/white.yaml'
+EXAMPLE = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/dm_arm.yaml'
 
 
 class Native:

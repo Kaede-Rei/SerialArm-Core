@@ -138,7 +138,7 @@ cd SerialArm-Core
 使用内置或外部 Profile
 
 ```bash
-./.install/run serial_arm_terminal --robot-profile dm_arm_gray
+./.install/run serial_arm_terminal --robot-profile DM-Arm
 
 ./.install/run serial_arm_terminal \
   --robot-profile your_robot \

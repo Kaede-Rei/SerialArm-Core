@@ -28,7 +28,7 @@ def validate_payload(payload):
         if not (payload/'licenses'/name).is_file():raise ValueError('Missing dependency notice: '+name)
     env=clean_runtime_environment()
     native=payload/'native'
-    config=native/'share/dm_arm_description/config/core/gray.yaml'
+    config=native/'share/dm_arm_description/config/core/dm_arm.yaml'
     result=subprocess.run([str(native/'bin/serial_arm_model_probe'),'--config',str(config)],
         env=env,capture_output=True,text=True,timeout=30)
     if result.returncode:raise ValueError('Relocated model probe failed: '+result.stderr[-1800:])

@@ -23,7 +23,7 @@
 
 ### C++ 配置示例
 
-下面从已安装的 `dm_arm_gray` Profile 加载 Backend、配置和模型，构造 `Robot`，只读连接并观察未使能反馈；示例不调用 `activate()` 或发送运动命令
+下面从已安装的 `DM-Arm` Profile 加载 Backend、配置和模型，构造 `Robot`，只读连接并观察未使能反馈；示例不调用 `activate()` 或发送运动命令
 
 `Dynamics` 在 `Robot` 之前构造，确保回调引用在 Robot 生命周期内有效；配置字段与路径由所选 Profile 提供
 
@@ -40,7 +40,7 @@
 using namespace serial_arm;
 
 int main() {
-    auto profile = load_robot_profile_core("dm_arm_gray");
+    auto profile = load_robot_profile_core("DM-Arm");
     if(!profile) {
         std::cerr << profile.error().message << '\n';
         return 1;
@@ -129,7 +129,7 @@ target_link_libraries(my_robot_app PRIVATE
 
 使用安装环境的 Python 运行；所选 Profile 的 `write_enabled` 决定真实 Backend 或离线 mock，实机运行前完成 [首次连接检查](../guide.md)
 
-以下移动内置 `dm_arm_gray` 的旋转首轴 `0.05 rad`；其他机械臂按实际关节类型、限位与环境设置目标
+以下移动内置 `DM-Arm` 的旋转首轴 `0.05 rad`；其他机械臂按实际关节类型、限位与环境设置目标
 
 ```python
 import time
@@ -137,7 +137,7 @@ import time
 import numpy as np
 import serial_arm
 
-with serial_arm.RobotSession.from_profile("dm_arm_gray") as arm:
+with serial_arm.RobotSession.from_profile("DM-Arm") as arm:
     deadline = time.monotonic() + 2.0
     while True:
         snapshot = arm.snapshot
@@ -400,7 +400,7 @@ Python 离线计算示例，不创建运动会话
 import numpy as np
 import serial_arm
 
-profile = serial_arm.load_robot_profile_core("dm_arm_gray")
+profile = serial_arm.load_robot_profile_core("DM-Arm")
 cfg = serial_arm.load_robot_cfg(
     profile.core_config_path, profile.hardware_plugin, profile.hardware_config_path
 )

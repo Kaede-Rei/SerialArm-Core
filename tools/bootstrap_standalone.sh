@@ -25,7 +25,7 @@ Dependency strategy:
 
 Use --without-terminal for a library-only installation
 With --robot dm_arm, also install the Damiao USB2CAN protocol, Damiao hardware
-backend, robot profiles and DM-Arm resources required by dm_arm_gray/white
+backend, robot profiles and resources required by the DM-Arm Profile
 
 Environment overrides:
   BUILD_TYPE                    CMake build type (default: Release)
@@ -370,5 +370,5 @@ fi
 printf '\nBefore running installed binaries in a new shell:\n'
 printf '  source %q\n' "${SETUP_FILE}"
 if [[ "${ROBOT}" == "dm_arm" && ${WITH_TERMINAL} -eq 1 ]]; then
-    printf '  serial_arm_terminal --robot-profile dm_arm_gray\n'
+    printf '  serial_arm_terminal --robot-profile DM-Arm\n'
 fi

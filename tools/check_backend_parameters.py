@@ -20,7 +20,7 @@ from profile_library import ProfileLibrary
 
 
 def fixture():
-    source = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/white.yaml'
+    source = ROOT / 'src/robot_supports/robots/dm_arm/description/config/core/dm_arm.yaml'
     core = yaml.safe_load(source.read_text())
     core['model']['urdf_path'] = str((source.parent / core['model']['urdf_path']).resolve())
     core['model']['gravity_model_validated'] = False

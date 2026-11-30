@@ -59,7 +59,7 @@ def read_manifest(root, with_ros2=False):
     if with_ros2:
         required.add('serial_arm_ros2_control')
     if data.get('moveit'):
-        required.update(('dm_arm_no_gripper', 'dm_arm_with_gripper'))
+        required.add('dm_arm_with_gripper')
     if not required.issubset(set(data.get('packages') or [])):
         fail('Manifest does not include the selected Core, robot resources or adapters')
     components = {'core', 'terminal', 'python'} | ({'ros2'} if with_ros2 else set())

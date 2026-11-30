@@ -1,4 +1,4 @@
-# DM-Arm Gray Config
+# DM-Arm Core Config
 #
 # 目录
 # 01 model            URDF 与模型基础信息
@@ -12,13 +12,13 @@
 # 01 model
 model:
   gravity_model_validated: true  # 当前模型、映射与负载的重力验证结果
-  urdf_path: ../../model/gray/urdf/dm_arm_no_gripper.urdf                     # 无夹爪 URDF，路径相对当前 YAML
+  urdf_path: ../../model/dm_arm/urdf/dm_arm.urdf                     # 有夹爪 URDF，路径相对当前 YAML
   joint_names: [joint1, joint2, joint3, joint4, joint5, joint6]               # 受控关节名称与固定顺序
   base_frame: base_link                                                       # 动力学基坐标系
   tool_frame: tool0                                                           # 动力学末端坐标系
   gravity: [0.0, 0.0, -9.81]                                                  # 世界坐标系重力加速度 m/s^2\
   # 各关节重力补偿比例 [0,2]；1.0=URDF 原模型，>1.0 表示标定认为模型低估实际重力负载
-  gravity_scale: {joint1: 1.0, joint2: 1.001884, joint3: 0.995526, joint4: 0.996584, joint5: 0.896408, joint6: 1.0}
+  gravity_scale: {joint1: 1.0, joint2: 1.0, joint3: 1.0, joint4: 1.0, joint5: 1.0, joint6: 1.0}
 
 # 02 calibration
 calibration:
@@ -36,7 +36,7 @@ control:
   runtime:
     ctrl_frequency_hz: 200.0                            # Robot::cycle() 目标控制频率 Hz
     joint_acc_filter_alpha: 0.2                         # 实测关节加速度低通系数
-    write_enabled: true                                 # 是否允许向真实执行器写入控制命令
+    write_enabled: true                                 # 是否允许向真实执行器写入控制命令；真机确认前保持 false
     model_feedforward_mode: GRAVITY                     # 模型前馈模式：NONE / GRAVITY / FULL_INVERSE_DYNAMICS
     control_path: MIT  # 执行路径：MIT 或 CSP
   controller:
@@ -46,30 +46,30 @@ control:
       kp:
         joint1: 80.0
         joint2: 200.0
-        joint3: 200.0
+        joint3: 120.0
         joint4: 50.0
         joint5: 30.0
         joint6: 10.0
       kd:
-        joint1: 1.6
-        joint2: 4.0
-        joint3: 4.0
-        joint4: 1.0
-        joint5: 0.6
-        joint6: 0.2
+        joint1: 0.8
+        joint2: 2.0
+        joint3: 1.2
+        joint4: 0.5
+        joint5: 0.3
+        joint6: 0.1
     # 柔性用途：静止与运动共用参数
     compliant:
       kp:
-        joint1: 4.0
-        joint2: 10.0
-        joint3: 10.0
-        joint4: 2.5
-        joint5: 1.5
-        joint6: 0.5
+        joint1: 8.0
+        joint2: 20.0
+        joint3: 12.0
+        joint4: 5.0
+        joint5: 3.0
+        joint6: 1.0
       kd:
         joint1: 0.08
         joint2: 0.2
-        joint3: 0.2
+        joint3: 0.12
         joint4: 0.05
         joint5: 0.03
         joint6: 0.01
@@ -85,7 +85,7 @@ control:
       kd:
         joint1: 0.08
         joint2: 0.2
-        joint3: 0.2
+        joint3: 0.12
         joint4: 0.05
         joint5: 0.03
         joint6: 0.01
@@ -145,7 +145,7 @@ shutdown:
         joint5: 0.05
         joint6: 0.05
       settle_time_s: 0.25
-      timeout_s: 10.0
+      timeout_s: 15.0
     CSP:
       enabled: true
       strategy: RIGID
@@ -172,7 +172,7 @@ shutdown:
         joint5: 0.05
         joint6: 0.05
       settle_time_s: 0.25
-      timeout_s: 10.0
+      timeout_s: 15.0
 
 # 06 capability
 capability:
@@ -180,31 +180,32 @@ capability:
     # 本节提供外力观测参数；导纳参与由 control_path 与交互模式决定
     # 指定每个关节是否参与导纳位置退让
     joint_enabled: {joint1: true, joint2: true, joint3: true, joint4: true, joint5: true, joint6: true}
-    # 观测器配置
+
     observer:
       # 广义动量观测器
-      # MOMENTUM observer 收敛增益 rad/s，越大响应越快但更敏感
+      # 广义动量观测器收敛增益 s^-1
       momentum_gain: {joint1: 25.0, joint2: 25.0, joint3: 25.0, joint4: 25.0, joint5: 25.0, joint6: 25.0}
-    # 标定配置
+
     calibration:
       # 无外力时 observer residual 固定零偏 Nm，由静态标定生成
-      torque_bias: {joint1: 0.047863, joint2: 0.073364, joint3: 0.025942, joint4: 0.017070, joint5: 0.013891, joint6: 0.008669}
+      torque_bias: {joint1: 0.037, joint2: 0.116, joint3: 1.857, joint4: 0.428, joint5: 0.017, joint6: 0.007}
       # bias 与动态摩擦补偿后的连续死区 Nm，由静态标定生成
-      torque_threshold: {joint1: 0.054699, joint2: 0.215966, joint3: 0.433953, joint4: 0.042503, joint5: 0.016631, joint6: 0.013216}
+      torque_threshold: {joint1: 0.03, joint2: 0.02, joint3: 0.03, joint4: 0.02, joint5: 0.01, joint6: 0.01}
       friction:
         # 是否使用双向 Coulomb + viscous 动态摩擦 residual 模型
-        enabled: true
+        enabled: false
         # 动态摩擦从零速连续渐入，并在 |dq| 达到该速度时完整生效 rad/s
         velocity_transition: {joint1: 0.03, joint2: 0.03, joint3: 0.03, joint4: 0.03, joint5: 0.03, joint6: 0.03}
         # dq>0 时的 signed Coulomb residual Nm，由摩擦标定生成
-        positive_coulomb: {joint1: -0.462659, joint2: -0.838367, joint3: -1.270662, joint4: -0.152425, joint5: -0.167948, joint6: -0.162300}
+        positive_coulomb: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
         # dq>0 时的 signed viscous residual 斜率 Nm/(rad/s)，由摩擦标定生成
-        positive_viscous: {joint1: -0.487205, joint2: -0.231585, joint3: 0.650618, joint4: 0.035464, joint5: 0.011944, joint6: 0.045107}
+        positive_viscous: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
         # dq<0 时的 signed Coulomb residual Nm，由摩擦标定生成
-        negative_coulomb: {joint1: 0.397589, joint2: 0.221442, joint3: 1.673518, joint4: 0.143060, joint5: 0.140301, joint6: 0.133696}
+        negative_coulomb: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
         # dq<0 时的 signed viscous residual 斜率 Nm/(rad/s)，由摩擦标定生成
-        negative_viscous: {joint1: 0.400207, joint2: 0.379636, joint3: -1.328793, joint4: 0.034585, joint5: 0.028474, joint6: -0.001729}
-    # 固定关节导纳: tau_ext_hat = M*Δq_ddot + D*Δq_dot + K*Δq 
+        negative_viscous: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
+
+    # 固定关节导纳: M*Δq_ddot + D*Δq_dot + K*Δq = tau_ext_hat
     # 虚拟机械阻抗 Z(s)=M*s^2+D*s+K，导纳 G(s)=1/Z(s)
     # 二阶关系: ωn=sqrt(K/M), Dcrit=2*sqrt(M*K), ζ=D/Dcrit
     # 恒力稳态: Δq_ss=tau_ext_hat/K；同倍率缩放 M/D/K 不改变 ωn 和 ζ
@@ -213,13 +214,13 @@ capability:
       # 虚拟质量 M > 0，单位 Nm*s^2/rad；越小启动越快，过小会更敏感于外力估计波动
       mass: {joint1: 1.0, joint2: 1.0, joint3: 1.0, joint4: 1.0, joint5: 1.0, joint6: 1.0}
       # 虚拟阻尼 D >= 0，单位 Nm*s/rad；ζ<1 更灵活/Q 弹，ζ≈1 临界阻尼，ζ>1 更稳但更黏
-      damping: {joint1: 5.5, joint2: 5.5, joint3: 5.5, joint4: 5.5, joint5: 5.5, joint6: 5.5}
+      damping: {joint1: 6.0, joint2: 6.0, joint3: 6.0, joint4: 6.0, joint5: 6.0, joint6: 6.0}
       # 虚拟刚度 K >= 0，单位 Nm/rad；越小退让越远，K=0 时不自动回中
-      stiffness: {joint1: 15.0, joint2: 15.0, joint3: 15.0, joint4: 15.0, joint5: 15.0, joint6: 15.0}
+      stiffness: {joint1: 20.0, joint2: 20.0, joint3: 20.0, joint4: 20.0, joint5: 20.0, joint6: 20.0}
       # 最大导纳位置修正绝对值 rad，仅作安全限幅而不参与 M/D/K 动态关系
-      max_delta_q: {joint1: 1.0, joint2: 1.0, joint3: 1.0, joint4: 1.0, joint5: 1.0, joint6: 1.0}
+      max_delta_q: {joint1: 0.10, joint2: 0.10, joint3: 0.10, joint4: 0.10, joint5: 0.10, joint6: 0.10}
       # 最大导纳速度修正绝对值 rad/s，仅作安全限幅而不参与 M/D/K 动态关系
-      max_delta_q_dot: {joint1: 2.0, joint2: 2.0, joint3: 2.0, joint4: 2.0, joint5: 2.0, joint6: 2.0}
+      max_delta_q_dot: {joint1: 0.30, joint2: 0.30, joint3: 0.30, joint4: 0.30, joint5: 0.30, joint6: 0.30}
     validation:
       velocity_tolerance:
         joint1: 0.05

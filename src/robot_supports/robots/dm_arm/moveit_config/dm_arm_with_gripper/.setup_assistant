@@ -1,7 +1,7 @@
 moveit_setup_assistant_config:
   urdf:
-    package: dm_arm_core
-    relative_path: description/urdf/dm_arm.urdf
+    package: dm_arm_description
+    relative_path: model/dm_arm/urdf/dm_arm.urdf
   srdf:
     relative_path: config/DM-Arm.srdf
   package_settings:
