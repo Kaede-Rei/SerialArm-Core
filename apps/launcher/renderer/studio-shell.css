@@ -28,7 +28,6 @@
 .studio-shell-library-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
 .studio-shell-manager .robot-manager-search { min-width:0; background:var(--input); border-color:var(--control-border); }
 .studio-shell-manager .robot-manager-search input { font-size:14px; }
-.studio-shell-manager .manager-filters { padding:0 0 12px; margin:0; border-bottom:.5px solid var(--line); }
 .studio-shell-manager .robot-manager-list { margin:0; padding:8px 0; min-height:200px; max-height:min(480px,calc(100dvh - 330px)); }
 .studio-shell-manager .robot-manager-row { border-color:transparent; border-radius:10px; margin:3px 0; }
 .studio-shell-manager .robot-row-open { min-height:80px; padding:12px; gap:12px; }
@@ -39,9 +38,6 @@
 .studio-shell-file-type { color:var(--muted); font-size:12px; }
 .studio-shell-manager-picker { max-height:inherit; overflow:hidden; }
 .studio-shell-manager-picker .robot-manager-heading { padding:22px 22px 16px; }
-.studio-shell-manager-picker .robot-manager-toolbar { grid-template-columns:minmax(0,1fr); padding-inline:22px; }
-.studio-shell-manager-picker .manager-filters { margin-inline:22px; }
-.studio-shell-manager-picker .robot-manager-list { margin-inline:10px; max-height:min(480px,calc(100dvh - 260px)); }
 .studio-shell-manager-picker .robot-switch-note { margin:0; padding:12px 22px 18px; }
 .studio-shell-stepper { margin-bottom:24px; }
 .studio-shell-stepper .setup-stepper { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); list-style:none; padding:0; margin:0; gap:10px; }

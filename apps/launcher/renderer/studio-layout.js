@@ -79,7 +79,7 @@
         if (toolbar && !toolbar.querySelector('.studio-layout-model-tools')) {
             const tools = document.createElement('div'); tools.className = 'studio-layout-tools studio-layout-model-tools';
             tools.append(action('tree',text('对象树','Objects')),action('inspector',text('检视器','Inspector')));
-            const display = toolbar.querySelector('.model-display-options'); if (display) tools.append(display);
+            tools.append(...toolbar.querySelectorAll('.model-display-options'));
             toolbar.append(tools);
         }
         grid.dataset.layoutModel = 'true';

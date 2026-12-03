@@ -454,11 +454,14 @@ export class SerialArmModelView {
     this.disposeRoot();
     const generation = this.modelGeneration;
     this.payload = payload;
+    this.hiddenModels = new Set();
+    this.hiddenStationLinks = new Set();
+    this.jointLinks = new Map((payload.model?.joints || []).map(joint => [joint.name, joint.child]));
     this.modelLoaded = false; this.modelStatus = 'loading'; this.modelErrors = []; this.modelError = null;
     this.emitStatus();
     const frames = new Map((payload.native?.state?.frames || []).map(x => [x.name, x]));
     for (const link of payload.model?.links || []) {
-      const group = new THREE.Group(); group.name = link.name; group.userData.kind='link'; group.userData.name=link.name; group.userData.ownerKind='links'; group.userData.ownerName=link.name; this.objectVisibility.links.set(link.name,true);
+      const group = new THREE.Group(); group.name = link.name; group.userData.kind='link'; group.userData.name=link.name; group.userData.ownerKind='links'; group.userData.ownerName=link.name; group.userData.instance=link.instance; this.objectVisibility.links.set(link.name,true);
       const frame = frames.get(link.name); if (frame) group.matrix.copy(frameMatrix(frame));
       group.matrixAutoUpdate = false; this.root.add(group); this.linkGroups.set(link.name, group);
       for (const item of link.visuals || []) {
@@ -470,7 +473,7 @@ export class SerialArmModelView {
         if (this.disposed || !this.running || generation !== this.modelGeneration) return false;
       }
       if (link.inertial?.valid) this.addInertia(group, link.inertial);
-      const linkLabel=this.makeLabel(link.name,[0,0,0.045]); linkLabel.userData.ownerKind='links'; linkLabel.userData.ownerName=link.name; group.add(linkLabel);
+      const linkLabel=this.makeLabel(link.display_name || link.name,[0,0,0.045]); linkLabel.userData.ownerKind='links'; linkLabel.userData.ownerName=link.name; group.add(linkLabel);
     }
     // Link Frame 图层只显示 URDF Link 对应的 Frame
     // Core/Pinocchio 的 state.frames 还可能包含 Joint 或内部 Frame，它们不能混入 Link Frame 图层
@@ -618,7 +621,9 @@ export class SerialArmModelView {
   }
 
   updateCenterOfMass(native){
-    const com=native?.state?.center_of_mass,previous=this.totalComVisual;
+    const local=native?.state?.center_of_mass,previous=this.totalComVisual;
+    const com = Array.isArray(local) && this.payload?.activeMount
+      ? new THREE.Vector3(...local).applyMatrix4(originMatrix(this.payload.activeMount)).toArray() : local;
     if(!Array.isArray(com)||com.length!==3){
       if(!previous)return false;
       while(this.comGroup.children.length){const child=this.comGroup.children[0];this.comGroup.remove(child);disposeObject(child);const index=this.labels.indexOf(child);if(index>=0)this.labels.splice(index,1);}
@@ -651,7 +656,7 @@ export class SerialArmModelView {
     this.requestRender();
   }
 
-  setGhostPose(native) {
+  setGhostPose(native, mount = null) {
     if (this.disposed || !this.running) return;
     const frames=new Map((native?.state?.frames||[]).map(x=>[x.name,x]));
     if(!this.modelLoaded && frames.size)throw new Error('Reference preview model is still loading');
@@ -661,13 +666,14 @@ export class SerialArmModelView {
       this.scene.add(this.ghostRoot);
     }
     let visible=0;
+    const placement = mount ? originMatrix(mount) : null;
     for(const [name,original] of this.linkGroups){
       const frame=frames.get(name);
       let group=this.ghostLinkGroups.get(name);
       if(!group && frame)group=this.ghostLinkGroup(name,original);
       if(!group)continue;
       group.visible=!!frame;
-      if(frame){group.matrix.copy(frameMatrix(frame));visible++;}
+      if(frame){group.matrix.copy(frameMatrix(frame));if(placement)group.matrix.premultiply(placement);visible++;}
     }
     this.ghostRoot.visible=visible>0;
     this.refreshVisibility();
@@ -688,6 +694,23 @@ export class SerialArmModelView {
     for(const entry of this.jointAxes){const transform=this.jointTransform(entry.joint,frames);if(!transform)continue;const position=new THREE.Vector3().setFromMatrixPosition(transform);if(entry.arrow){entry.arrow.position.copy(position);entry.arrow.setDirection(new THREE.Vector3(...(entry.joint.axis||[1,0,0])).normalize().transformDirection(transform));}entry.origin.position.copy(position);entry.label.position.copy(position).add(new THREE.Vector3(0.02,0.02,0.02));}
     for(const entry of this.effectiveGroups){const transform=this.jointTransform(entry.joint,frames);if(transform)entry.holder.matrix.copy(transform);}
     this.updateCenterOfMass(native);this.requestRender();return true;
+  }
+
+  setInterferenceLinks(current, target) {
+    const next = new Map(target.map(name => [name, 0xd78332]));
+    for (const name of current) next.set(name, 0xdb374d);
+    const previous = this.interferenceLinks || new Map();
+    for (const name of new Set([...previous.keys(), ...next.keys()])) {
+      const color = next.get(name);
+      if (previous.get(name) === color) continue;
+      this.linkGroups.get(name)?.traverse(node => {
+        if (!node.isMesh || !['visual', 'collision'].includes(node.userData.layer)) return;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) material.emissive?.setHex(color || 0);
+      });
+    }
+    this.interferenceLinks = next;
+    this.requestRender();
   }
 
   clearGravityComparison() {
@@ -772,8 +795,20 @@ export class SerialArmModelView {
     const next=visible!==false;
     this.objectVisibility.linkFrames.set(name,next);
     const helper=this.frameHelpers.get(name);
-    if(helper)helper.visible=!!this.layers.linkFrames&&next;
+    if(helper)helper.visible=!!this.layers.linkFrames&&next&&this.modelObjectShown('links',name);
     this.requestRender();
+  }
+
+  setStationVisibility(models, links) {
+    this.hiddenModels = new Set(models);
+    this.hiddenStationLinks = new Set(links);
+    this.refreshVisibility();
+  }
+
+  modelObjectShown(kind, name) {
+    const link = kind === 'joints' ? this.jointLinks?.get(name) : name;
+    const model = this.linkGroups.get(link)?.userData.instance;
+    return !this.hiddenModels?.has(model) && !this.hiddenStationLinks?.has(link);
   }
 
   refreshVisibility() {
@@ -785,14 +820,15 @@ export class SerialArmModelView {
       if(inertiaKind==='raw') visible=visible && this.inertiaSource==='urdf';
       if(inertiaKind==='effective') visible=visible && this.inertiaSource==='core';
       const kind=node.userData?.ownerKind,name=node.userData?.ownerName;
-      if(kind&&name&&this.objectVisibility[kind])visible=visible&&this.objectVisibility[kind].get(name)!==false;
+      if(kind&&name&&this.objectVisibility[kind])visible=visible&&this.objectVisibility[kind].get(name)!==false&&this.modelObjectShown(kind,name);
       node.visible=visible;
     };
     this.root.traverse(updateNode);
     // Cached visual holders follow layer/object visibility without changing
     // the frame-presence visibility of their containing ghost Link groups
     this.ghostRoot?.traverse(node => {if(node.userData?.layer)updateNode(node);});
-    for(const [name,helper] of this.frameHelpers)helper.visible=!!this.layers.linkFrames&&this.objectVisibility.linkFrames.get(name)!==false;
+    this.comGroup.visible = !this.hiddenModels?.has(this.payload?.activeModel);
+    for(const [name,helper] of this.frameHelpers)helper.visible=!!this.layers.linkFrames&&this.objectVisibility.linkFrames.get(name)!==false&&this.modelObjectShown('links',name);
     this.requestRender();
   }
 
@@ -803,6 +839,7 @@ export class SerialArmModelView {
     const selectedLinks=new Set(selectedJoint?[selectedJoint.parent,selectedJoint.child]:[name]);
     for(const [linkName,group] of this.linkGroups){
       const selected=selectedLinks.has(linkName);
+      const dim = name && (!this.payload?.activeModel || group.userData.instance === this.payload.activeModel);
       group.traverse(node=>{
         if(!node.isMesh||!node.material||!['visual','collision'].includes(node.userData?.layer))return;
         const materials=Array.isArray(node.material)?node.material:[node.material];
@@ -810,7 +847,7 @@ export class SerialArmModelView {
           if(m.userData.baseOpacity===undefined)m.userData.baseOpacity=m.opacity;
           if(m.userData.baseTransparent===undefined)m.userData.baseTransparent=m.transparent;
           if('emissive' in m&&m.userData.baseEmissive===undefined)m.userData.baseEmissive=m.emissive.getHex();
-          if(name){m.transparent=true;m.opacity=selected?m.userData.baseOpacity:Math.min(m.userData.baseOpacity,0.22);}else{m.transparent=m.userData.baseTransparent;m.opacity=m.userData.baseOpacity;}
+          if(dim){m.transparent=true;m.opacity=selected?m.userData.baseOpacity:Math.min(m.userData.baseOpacity,0.22);}else{m.transparent=m.userData.baseTransparent;m.opacity=m.userData.baseOpacity;}
           if('emissive' in m)m.emissive.setHex(selected?0x5a3200:m.userData.baseEmissive||0);
           m.needsUpdate=true;
         }
@@ -882,10 +919,11 @@ export class SerialArmModelView {
     const box = new THREE.Box3();
     this.root.traverse(node => {
       if (!node.isMesh || node.userData?.layer !== 'visual' || !node.geometry) return;
+      if (!this.modelObjectShown('links', node.userData.ownerName)) return;
       node.geometry.computeBoundingBox?.();
       if (node.geometry.boundingBox) box.union(node.geometry.boundingBox.clone().applyMatrix4(node.matrixWorld));
     });
-    if (box.isEmpty()) box.setFromObject(this.root);
+    if (box.isEmpty() && !this.hiddenModels?.size && !this.hiddenStationLinks?.size) box.setFromObject(this.root);
     if (box.isEmpty()) box.set(new THREE.Vector3(-0.2, -0.2, 0), new THREE.Vector3(0.2, 0.2, 0.4));
     const size = box.getSize(new THREE.Vector3());
     const center = box.getCenter(new THREE.Vector3());
@@ -989,7 +1027,7 @@ export class SerialArmModelView {
 
   disposeRoot() {
     this.modelGeneration++;
-    this.poseFrames=null;this.totalComVisual=null;
+    this.poseFrames=null;this.totalComVisual=null;this.interferenceLinks=null;
     this.clearGhostPose();
     this.disposeGeometryPreparation();
     disposeObject(this.root);

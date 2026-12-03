@@ -34,7 +34,8 @@ if (softwareICD.ICD?.library_path !== './libvk_swiftshader.so') {
 // Expand and validate their concrete RPC names instead of falsely rejecting the prefix
 // or unconditionally skipping validation
 const main = fs.readFileSync(path.join(root, 'desktop/main.cjs'), 'utf8');
-const renderer = fs.readFileSync(path.join(root, 'renderer/app.js'), 'utf8');
+const renderer = ['app.js', 'studio-stations.js', 'station-workbench.js']
+  .map(name => fs.readFileSync(path.join(root, 'renderer', name), 'utf8')).join('\n');
 const bridge = fs.readFileSync(path.join(root, 'backend/bridge.py'), 'utf8');
 const section = main.match(/const methods = new Set\(\[([\s\S]*?)\]\);/);
 if (!section) throw new Error('Cannot inspect Electron IPC method whitelist');

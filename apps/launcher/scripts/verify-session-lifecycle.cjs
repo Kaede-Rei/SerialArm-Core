@@ -8,8 +8,11 @@ const path = require('node:path');
 const vm = require('node:vm');
 const {pathToFileURL} = require('node:url');
 const {app, BrowserWindow, ipcMain} = require('electron');
+const {EventEmitter} = require('node:events');
+const {WorkspaceRuntimes, hasRuntimeSession} = require('../desktop/workspace-runtimes.cjs');
 const root = path.resolve(__dirname, '..');
 const renderer = fs.readFileSync(path.join(root, 'renderer/app.js'), 'utf8');
+const station = fs.readFileSync(path.join(root, 'renderer/station-workbench.js'), 'utf8');
 const main = fs.readFileSync(path.join(root, 'desktop/main.cjs'), 'utf8');
 function extract(source, name) {
     const match = new RegExp(`^(?:async )?function ${name}\\(`, 'm').exec(source);
@@ -39,6 +42,7 @@ async function rendererChecks(win) {
     const result = await win.webContents.executeJavaScript(`(async()=>{
         const checks=[]; const check=(name,value)=>{if(!value)throw Error(name);checks.push(name);};
         let state={config:{profile:'A',profile_file:'',serial_port:'mock'},source:'builtin',session:{state:'idle'},inspecting:0,workbenchEpoch:1};
+        let stationSelection=null;
         let profileLoadGeneration=0, ghostGeneration=0, modelView=null, modelViewUnused=null;
         let pageModelMount=null,workspaceMount=null,lastRuntimeFaultKey='',lastTeachReplayErrorKey='';
         let reportedCalibrationErrors=new Set(),graphicsState={records:new Map(),current:null};
@@ -56,6 +60,7 @@ async function rendererChecks(win) {
         const replayStartPose=()=>replayPose,updateWorkbenchSpeed=()=>{},blockingOperation=async(_message,fn)=>{if(state.blockingBusy)return null;state.blockingBusy=true;try{return await fn();}finally{state.blockingBusy=false;}};
         let reads=0;const readProfileInput=input=>{reads++;if(input.value!=='unchanged'){state.profileEditor.core.value=Number(input.value);state.profileDirty=true;}};
         const profileGroupForField=()=>'',setTimeout=()=>{};
+        ${['leaveStationScope','syncStationSession'].map(name=>extract(station,name)).join('\n')}
         ${names.map(name=>extract(renderer,name)).join('\n')}
         document.body.innerHTML='<select id="profile-select"><option>A</option><option>B</option></select><input id="serial_port" value="foreign"><input id="workbench-speed" value="0.2"><button id="target-sync"></button><button id="target-zero"></button><button id="target-move"></button><input data-target-joint="0"><input data-target-range="0"><span id="target-command-state"></span>';
         for(const sessionState of ['running','stopping']){
@@ -129,11 +134,15 @@ function createController(win, entry, directory, responses, session, options={})
     const bridge={dead:false,pending:new Map(),session:{...session},
         request:async(method)=>{log.push(method);if(options.stopFails)throw Error('fixture stop failure');bridge.session={...bridge.session,state:'exited'};},
         close:async()=>log.push('bridge.close'),forceClose:async()=>log.push('bridge.forceClose')};
+    const second={dead:false,pending:new Map(),session:{state:'running',mode:'workbench',session_id:'other-fixture'},
+        async request(method){log.push('second.'+method);this.session={...this.session,state:'exited'};},
+        close:async()=>log.push('second.close')};
+    const workspaceRuntimes={all:()=>options.second ? [bridge,second] : [bridge]};
     const appFacade={relaunch:()=>log.push('relaunch'),quit:()=>log.push('quit')};
     const graphics={backendMode:'normal',requestedMode:'normal',compatibilityAvailable:true,
         select(mode){this.requestedMode=mode;log.push('graphics.select');},
         status(){return {requestedMode:this.requestedMode,requiresRestart:this.requestedMode==='compatibility'};}};
-    const context=vm.createContext({win,bridge,app:appFacade,graphics,GRAPHICS_MODES:new Set(['normal','compatibility','rescue']),
+    const context=vm.createContext({win,bridge,workspaceRuntimes,hasRuntimeSession,app:appFacade,graphics,GRAPHICS_MODES:new Set(['normal','compatibility','rescue']),
         path,fs,process,setTimeout,clearTimeout,entry,pathToFileURL,
         dialog:{showMessageBox:async(_window,message)=>{log.push(message.message);assert(responses.length,'Unexpected native dialog');return {response:responses.shift()};},showErrorBox:(_title,message)=>{throw Error(message);}},
         readPrefs:()=>{try{return JSON.parse(fs.readFileSync(path.join(directory,'prefs.json'),'utf8'));}catch{return {graphicsUnsafeSoftware:true};}},
@@ -165,6 +174,8 @@ async function closeChecks(directory,entry) {
         {name:'no draft and no session closes directly',dirty:false,responses:[],destroyed:true},
         {name:'no draft session cancel',dirty:false,responses:[1],running:true,destroyed:false},
         {name:'no draft session stop',dirty:false,responses:[0],running:true,destroyed:true,stop:true},
+        {name:'multiple sessions park and disconnect in order',dirty:false,responses:[0],running:true,destroyed:true,stop:true,second:true},
+        {name:'failed first stop leaves other session untouched',dirty:false,responses:[0,1],running:true,destroyed:false,stop:true,stopFails:true,second:true},
         {name:'failed stop force-cancel retains draft',dirty:true,responses:[0,0,1],running:true,destroyed:false,stop:true,stopFails:true},
         {name:'graphics cancel preserves mode and draft',dirty:true,responses:[1],entry:'graphics',destroyed:false},
         {name:'connected graphics restart rejected without discard',dirty:true,responses:[],entry:'graphics',running:true,destroyed:false,rejected:true},
@@ -194,6 +205,10 @@ async function closeChecks(directory,entry) {
         else result=await current.close();
         check(scenario.name,win.isDestroyed()===scenario.destroyed);
         check(scenario.name+' stop permission',current.log.includes('workbench_stop')===!!scenario.stop);
+        if(scenario.second) {
+            const secondStop=current.log.indexOf('second.workbench_stop');
+            check(scenario.name+' ordered stop',scenario.stopFails?secondStop===-1:secondStop>current.log.indexOf('workbench_stop'));
+        }
         if(!scenario.destroyed) {
             check(scenario.name+' retains actual renderer draft',await win.webContents.executeJavaScript('window.fixtureDirty')===scenario.dirty);
             check(scenario.name+' leaves backend open',!current.log.includes('bridge.close'));
@@ -209,6 +224,43 @@ async function closeChecks(directory,entry) {
         if(!win.isDestroyed())win.destroy();
     }
 }
+async function scopedRuntimeChecks() {
+    class Worker extends EventEmitter {
+        constructor(name) {
+            super(); this.name=name; this.session={state:'idle'}; this.ready=Promise.resolve(); this.output=name;
+        }
+        async request(method, params) {
+            if(method==='workbench_start') {
+                this.session={state:'running',session_id:this.name+'-session'};
+                this.emit('event',{event:'session',...this.session});
+            }
+            if(method==='workbench_stop') this.session={...this.session,state:'exited'};
+            return {worker:this.name,method,params};
+        }
+        async forceClose() { this.forced=true; }
+    }
+    const events=[];
+    const primary=new Worker('primary');
+    const runtimes=new WorkspaceRuntimes(primary,name=>new Worker(name),event=>events.push(event));
+    const request=(method,group,params={})=>runtimes.request(method,{...params,workspace_group:group});
+    await request('workbench_start','left');
+    await request('workbench_start','right');
+    const [left,right]=runtimes.all().slice(1);
+    const move=await request('workbench_request','left',{method:'move_to',workspace_session_id:left.session.session_id});
+    check('scoped command goes to its explicit target',move.worker==='left'&&move.params.method==='move_to');
+    check('session identities stay scoped on events',events[0].workspace_group==='left'&&events[1].session_id===right.session.session_id);
+    await assert.rejects(request('workbench_request','left',{workspace_session_id:right.session.session_id}),/session has changed/);
+    await assert.rejects(request('workbench_request','absent'),/Connect this operation target/);
+    check('scope cannot fall back to a different active session',hasRuntimeSession(left)&&hasRuntimeSession(right));
+    check('offline scene and unscoped reads use the primary bridge',(await request('scene_configure','left')).worker==='primary'&&await runtimes.request('logs',{})==='primary');
+    await request('workbench_stop','left',{workspace_session_id:left.session.session_id});
+    check('disconnecting one target leaves the other target online',!hasRuntimeSession(left)&&hasRuntimeSession(right));
+    right.dead=true;
+    right.emit('event',{event:'error',error:'lost'});
+    check('backend loss identifies its own group and session',events.at(-1).workspace_group==='right'&&events.at(-1).workspace_backend_unavailable===true&&events.at(-1).session_id===right.session.session_id);
+    const exited=await request('workbench_stop','right',{force:true,workspace_session_id:right.session.session_id});
+    check('explicit recovery force-cleans only the lost worker',right.forced&&exited.force_stop_unverified&&!runtimes.all().includes(right)&&!left.forced);
+}
 app.on('window-all-closed',()=>{});
 app.whenReady().then(async()=>{
     const directory=fs.mkdtempSync(path.join(os.tmpdir(),'serialarm-session-lifecycle-'));
@@ -217,6 +269,7 @@ app.whenReady().then(async()=>{
         const win=new BrowserWindow({show:false,webPreferences:{contextIsolation:true,nodeIntegration:false,sandbox:true}});
         await win.loadFile(entry);await rendererChecks(win);win.destroy();
         await closeChecks(directory,entry);
+        await scopedRuntimeChecks();
         console.log('LAUNCHER_SESSION_LIFECYCLE_PASS '+JSON.stringify({checks:checks.length,details:checks,no_device_backend:true}));
         app.exit(0);
     } finally {fs.rmSync(directory,{recursive:true,force:true});}

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { nativeEnvironment, developmentBackend } = require('./native-runtime.cjs');
 const { Bridge } = require('./bridge.cjs');
+const { WorkspaceRuntimes, hasRuntimeSession } = require('./workspace-runtimes.cjs');
 const { synchronizeResources } = require('./resources.cjs');
 const { GraphicsRuntime, MODES: GRAPHICS_MODES } = require('./graphics.cjs');
 const { GainLiveWindow } = require('./gain-live-window.cjs');
@@ -13,6 +14,8 @@ let gainLiveWindow;
 let win, bridge, closing = false, graphicsRestarting = false, runtimeTransitions = 0;
 let rendererCloseReady = false, closeRequestSerial = 0, closeDraftRequest = null;
 let allowedModelResources = new Set();
+let sceneModelResources = new Set();
+let workspaceRuntimes;
 app.setName('SerialArm Studio');
 app.setPath('userData', path.join(app.getPath('appData'), 'serial-arm'));
 const graphics = new GraphicsRuntime(app, readPrefs());
@@ -51,12 +54,16 @@ function savePrefs(values) {
 function trusted(event) {
     if (!win || event.sender !== win.webContents || event.senderFrame.url !== pathToFileURL(entry).href) throw new Error('Untrusted IPC origin');
 }
-function waitForSessionExit() {
+function waitForSessionExit(runtime) {
     return new Promise(resolve => {
-        if (bridge.dead || bridge.session.state === 'exited') return resolve();
-        const done = message => { if (bridge.dead || (message.event === 'session' && message.state === 'exited')) { clearTimeout(timer); bridge.off('event', done); resolve(); } };
-        const timer = setTimeout(() => { bridge.off('event', done); resolve(); }, 8000);
-        bridge.on('event', done);
+        if (runtime.dead || runtime.session.state === 'exited') return resolve();
+        const done = message => {
+            if (runtime.dead || (message.event === 'session' && message.state === 'exited')) {
+                clearTimeout(timer); runtime.off('event', done); resolve();
+            }
+        };
+        const timer = setTimeout(() => { runtime.off('event', done); resolve(); }, 8000);
+        runtime.on('event', done);
     });
 }
 function windowDraftState() {
@@ -85,6 +92,7 @@ async function closeWindow(options = {}) {
         return false;
     }
     if (options.graphicsRestart && !canRestartForGraphics()) throw new Error('请先正常断开运行会话，再重启图形模式 / Disconnect the runtime session before restarting graphics');
+    if (runtimeTransitions) throw new Error('请等待连接或断开操作完成后再退出 / Wait for the connection change to finish before exiting');
     closing = true;
     if (options.graphicsRestart) graphicsRestarting = true;
     try {
@@ -97,36 +105,49 @@ async function closeWindow(options = {}) {
             });
             if (choice.response !== 0) return false;
         }
-        if (!options.graphicsRestart && ['running', 'stopping'].includes(bridge.session.state)) {
+        const runtimes = workspaceRuntimes.all();
+        const activeRuntimes = runtimes.filter(hasRuntimeSession);
+        if (!options.graphicsRestart && activeRuntimes.length) {
             const choice = await dialog.showMessageBox(win, {
                 type: 'question', buttons: ['断开并退出 / Disconnect and exit', '取消 / Cancel'], defaultId: 1, cancelId: 1,
-                message: '运行会话仍在执行 / A session is still running', detail: '允许停放时先按当前路径方案停放并失能，再关闭；未允许停放时请先失能 / When parking is allowed, park and disable before closing; otherwise disable first'
+                message: '仍有设备在线 / Devices are still connected', detail: '在线设备将依次断开，允许停放的设备会按已配置的路径停放并失能 / Devices disconnect in order and follow their configured parking and disable plans when parking is allowed'
             });
             if (choice.response !== 0) return false;
-            const stopMethod = bridge.session.mode === 'workbench' ? 'workbench_stop' : 'stop';
+            const stopMethod = runtime => runtime.session.mode === 'workbench' ? 'workbench_stop' : 'stop';
             let stopError;
-            try { if (bridge.dead) throw new Error('后台已断开，无法确认机械臂状态 / Backend disconnected; robot state is unverified'); await bridge.request(stopMethod); }
-            catch (error) { stopError = error; }
-            if (!stopError) await waitForSessionExit();
-            if (bridge.session.state !== 'exited') {
+            // Normal shutdown may move a device to its parking pose. Complete
+            // each shutdown before requesting the next parking movement.
+            for (const runtime of activeRuntimes) {
+                try {
+                    if (runtime.dead) throw new Error('后台已断开，无法确认机械臂状态 / Backend disconnected, robot state is unverified');
+                    await runtime.request(stopMethod(runtime));
+                    await waitForSessionExit(runtime);
+                    if (hasRuntimeSession(runtime)) throw new Error('运行会话尚未退出 / The runtime session has not exited');
+                } catch (error) { stopError = error; break; }
+            }
+            const remaining = activeRuntimes.filter(hasRuntimeSession);
+            if (remaining.length) {
                 const force = await dialog.showMessageBox(win, {
                     type: 'warning', buttons: ['已确认硬件安全，强制退出 / Hardware secured, force quit', '取消 / Cancel'], defaultId: 1, cancelId: 1,
                     message: '正常退出未完成 / Normal shutdown did not complete',
-                    detail: '无法确认电机已失能，请先可靠支撑机械臂，必要时急停或断电；强制退出仅终止进程 / Motor disable is unverified; physically secure the robot before terminating the process' +
+                    detail: '请先确认仍在线的设备均已处于安全状态，强制退出会终止控制进程 / Confirm every remaining device is physically safe before terminating its control process' +
                         (stopError ? '\n\n' + String(stopError.message || stopError).slice(0, 1200) : '')
                 });
                 if (force.response !== 0) return false;
-                if (!bridge.dead) {
-                    try { await bridge.request(stopMethod, { force: true }); }
-                    catch (error) { if (!bridge.dead) throw error; }
-                    await waitForSessionExit();
+                for (const runtime of remaining) {
+                    if (runtime.dead) continue;
+                    try { await runtime.request(stopMethod(runtime), { force: true }); }
+                    catch (error) { if (!runtime.dead) throw error; }
+                    await waitForSessionExit(runtime);
+                    if (!runtime.dead && hasRuntimeSession(runtime)) throw new Error('控制进程尚未退出，请检查设备状态后重试 / Check the device state before retrying');
                 }
-                if (!bridge.dead && bridge.session.state !== 'exited') throw new Error('控制进程尚未退出，请检查机器人状态后重试 / Control process has not exited, check the robot before retrying');
             }
         }
         savePrefs({ bounds: win.getBounds() });
-        if (bridge.dead) await bridge.forceClose();
-        else await bridge.close();
+        for (const runtime of [...runtimes].reverse()) {
+            if (runtime.dead) await runtime.forceClose();
+            else await runtime.close();
+        }
         if (options.beforeDestroy) options.beforeDestroy();
         if (options.graphicsRestart) app.relaunch({ args: process.argv.slice(1).filter(arg => !arg.startsWith('--graphics-mode') && arg !== '--enable-unsafe-swiftshader' && !arg.startsWith('--use-gl=') && !arg.startsWith('--use-angle=')) });
         win.destroy(); app.quit();
@@ -134,7 +155,8 @@ async function closeWindow(options = {}) {
     } finally { closing = false; graphicsRestarting = false; }
 }
 function canRestartForGraphics() {
-    return bridge && !bridge.dead && !closing && runtimeTransitions === 0 && ['idle', 'exited'].includes(bridge.session.state) && bridge.pending.size === 0;
+    return bridge && !closing && runtimeTransitions === 0 && workspaceRuntimes.all().every(runtime =>
+        !runtime.dead && ['idle', 'exited'].includes(runtime.session.state) && runtime.pending.size === 0);
 }
 async function selectGraphicsMode(mode, options = {}) {
     if (!GRAPHICS_MODES.has(mode)) throw new Error('Unknown graphics mode');
@@ -218,14 +240,20 @@ async function start() {
     }
     const prefs = readPrefs();
     const backend = app.isPackaged ? packagedBackend() : developmentBackend(root);
-    bridge = new Bridge(backend.python, backend.script, { cwd: root, env: backend.env });
+    const env = { ...backend.env };
+    delete env.SERIAL_ARM_WORKSPACE_GROUP;
+    const createBridge = group => new Bridge(backend.python, backend.script, { cwd: root,
+        env: group ? { ...env, SERIAL_ARM_WORKSPACE_GROUP: group } : env });
+    const emitRuntimeEvent = event => { if (win && !win.isDestroyed()) win.webContents.send('launcher:event', event); };
+    bridge = createBridge();
+    workspaceRuntimes = new WorkspaceRuntimes(bridge, createBridge, emitRuntimeEvent);
     await bridge.ready;
     win = new BrowserWindow({
         width: prefs.bounds?.width || 1300, height: prefs.bounds?.height || 900, minWidth: 1000, minHeight: 720,
         frame: false, backgroundColor: '#0a0a10', show: false,
         webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
     });
-    bridge.on('event', event => { if (win && !win.isDestroyed()) win.webContents.send('launcher:event', event); });
+    bridge.on('event', emitRuntimeEvent);
     graphics.attach(win.webContents);
     gainLiveWindow = new GainLiveWindow({BrowserWindow, ipcMain, owner:win, trusted, directory:__dirname});
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -234,11 +262,10 @@ async function start() {
     ipcMain.on('launcher:close-ready', event => { trusted(event); rendererCloseReady = true; });
     ipcMain.on('launcher:close-draft', acceptCloseDraft);
     win.once('ready-to-show', () => { if (!app.commandLine.hasSwitch('smoke-test')) win.show(); });
-    const methods = new Set(['profile_hardware_inspect', 'profile_hardware_import', 'trajectory_preview', 'calibration_gain_validate_trajectory', 'calibration_tool_records_page', 'calibration_candidates', 'trajectory_select', 'geometry_fixed_preview_tcp', 'geometry_fixed_apply_tcp', 'status', 'profiles', 'profile_library', 'profile_source_inspect', 'profile_library_register', 'profile_library_remove', 'description_inspect', 'description_create_profile', 'readiness', 'readiness_mark', 'readiness_record', 'readiness_measurement_record', 'readiness_approve_mode', 'profile_editor_load', 'profile_editor_save', 'inspect', 'model', 'model_preview', 'workbench_start', 'workbench_request', 'workbench_stop', 'workbench_config_preview', 'workbench_config_save', 'workbench_export', 'model_calibration_load', 'model_calibration_model_alignment', 'model_calibration_records', 'model_calibration_preview_save', 'model_calibration_save', 'model_calibration_restore_config', 'model_calibration_export_friction', 'model_calibration_export_urdf', 'model_calibration_export_full_inertial', 'model_calibration_assess', 'model_calibration_advanced', 'model_calibration_recompute', 'model_calibration_idim', 'model_calibration_idim_audit', 'model_calibration_idim_export', 'calibration_tool_records', 'calibration_tool_load', 'calibration_tool_export', 'calibration_tool_export_record', 'geometry_fixed_state', 'geometry_fixed_begin', 'geometry_fixed_capture', 'geometry_fixed_solve', 'geometry_fixed_validate', 'geometry_fixed_discard', 'geometry_fixed_report', 'geometry_fixed_export_tcp', 'geometry_repeat_status', 'geometry_repeat_record_begin', 'geometry_repeat_record_stop', 'geometry_repeat_load', 'geometry_repeat_save', 'geometry_repeat_play', 'geometry_repeat_stop', 'trajectory_list', 'trajectory_save', 'trajectory_load', 'trajectory_rename', 'trajectory_remove', 'trajectory_export', 'trajectory_import', 'calibration_candidate_prepare', 'calibration_candidate_apply', 'calibration_candidate_restore', 'calibration_candidate_status', 'start', 'input', 'resize', 'stop']);
+    const methods = new Set(['profile_hardware_inspect', 'profile_hardware_import', 'trajectory_preview', 'calibration_gain_validate_trajectory', 'calibration_tool_records_page', 'calibration_candidates', 'trajectory_select', 'geometry_fixed_preview_tcp', 'geometry_fixed_apply_tcp', 'status', 'profiles', 'profile_library', 'profile_source_inspect', 'profile_library_register', 'profile_library_remove', 'description_inspect', 'description_create_profile', 'readiness', 'readiness_mark', 'readiness_record', 'readiness_measurement_record', 'readiness_approve_mode', 'profile_editor_load', 'profile_editor_save', 'inspect', 'model', 'model_preview', 'scene_configure', 'scene_sample', 'workbench_start', 'workbench_request', 'workbench_stop', 'workbench_config_preview', 'workbench_config_save', 'workbench_export', 'model_calibration_load', 'model_calibration_model_alignment', 'model_calibration_records', 'model_calibration_preview_save', 'model_calibration_save', 'model_calibration_restore_config', 'model_calibration_export_friction', 'model_calibration_export_urdf', 'model_calibration_export_full_inertial', 'model_calibration_assess', 'model_calibration_advanced', 'model_calibration_recompute', 'model_calibration_idim', 'model_calibration_idim_audit', 'model_calibration_idim_export', 'calibration_tool_records', 'calibration_tool_load', 'calibration_tool_export', 'calibration_tool_export_record', 'geometry_fixed_state', 'geometry_fixed_begin', 'geometry_fixed_capture', 'geometry_fixed_solve', 'geometry_fixed_validate', 'geometry_fixed_discard', 'geometry_fixed_report', 'geometry_fixed_export_tcp', 'geometry_repeat_status', 'geometry_repeat_record_begin', 'geometry_repeat_record_stop', 'geometry_repeat_load', 'geometry_repeat_save', 'geometry_repeat_play', 'geometry_repeat_stop', 'trajectory_list', 'trajectory_save', 'trajectory_load', 'trajectory_rename', 'trajectory_remove', 'trajectory_export', 'trajectory_import', 'calibration_candidate_prepare', 'calibration_candidate_apply', 'calibration_candidate_restore', 'calibration_candidate_status', 'start', 'input', 'resize', 'stop']);
     ipcMain.handle('launcher:request', async (event, method, params = {}) => {
         trusted(event);
-        if (method === 'logs') return bridge.output;
-        if (typeof method !== 'string' || !methods.has(method)) return {
+        if (typeof method !== 'string' || (method !== 'logs' && !methods.has(method))) return {
             __serialarm_error: {
                 code: 'IPC_METHOD_NOT_ALLOWED', category: 'integration', severity: 'error',
                 title: '前后端接口不匹配', message: '当前界面请求的功能没有在 Electron 中注册',
@@ -248,9 +275,12 @@ async function start() {
         };
         if (graphicsRestarting) return { __serialarm_error: { code: 'GRAPHICS_RESTART_PENDING', category: 'integration', severity: 'error', title: '应用正在退出', message: '图形模式重启期间不能提交运行请求 / Runtime requests are unavailable during the graphics restart', advice: '', technical: 'Graphics restart is in progress' } };
         const transition = ['start', 'workbench_start', 'stop', 'workbench_stop'].includes(method);
-        if (transition) runtimeTransitions += 1;
         let result;
-        try { result = await bridge.request(method, params); }
+        if (transition) runtimeTransitions += 1;
+        try {
+            if (closing && transition) throw new Error('应用正在退出 / Application shutdown is already in progress');
+            result = await workspaceRuntimes.request(method, params, { allowNew: !closing });
+        }
         catch (error) {
             // Electron invoke serializes thrown Error objects down to message-only
             // text. Return an explicit error envelope so the preload can restore
@@ -267,6 +297,9 @@ async function start() {
         if (method === 'model' || method === 'description_inspect') {
             const meshFiles = method === 'description_inspect' ? (result?.preview?.mesh_files || []) : (result?.mesh_files || []);
             allowedModelResources = new Set(meshFiles.map(file => path.resolve(file)));
+        }
+        if (method === 'scene_configure') {
+            sceneModelResources = new Set((result?.mesh_files || []).map(file => path.resolve(file)));
         }
         return result;
     });
@@ -314,7 +347,7 @@ async function start() {
         const resolved = path.resolve(file);
         const extension = path.extname(resolved).toLowerCase();
         if (!['.stl', '.glb'].includes(extension)) throw new Error('Unsupported model resource type');
-        if (!allowedModelResources.has(resolved)) throw new Error('Model resource was not resolved by the active model');
+        if (!allowedModelResources.has(resolved) && !sceneModelResources.has(resolved)) throw new Error('Model resource was not resolved by the active model');
         const stat = fs.statSync(resolved);
         if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('Model resource is unavailable or too large');
         return { path: resolved, extension, data: fs.readFileSync(resolved).toString('base64') };

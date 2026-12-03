@@ -246,13 +246,15 @@ class ProfileLibrary:
         return scopes
 
     def _readiness_meta(self, info, scopes=None):
-        from profile_storage import legacy_profile_homes
+        from profile_storage import legacy_profile_homes, workspace_group
         path = self._readiness_path(info['profile_file'], info['profile'])
-        safe = ''.join(c if c.isalnum() or c in '_-' else '_' for c in str(info['profile'])) or 'profile'
-        old_path = (self.library_file.parent / 'readiness' / f'{safe}.yaml') if str(info['profile_file']).startswith(str(self.root / 'src/robot_supports/profiles')) else (Path(info['profile_file']).parent / '.serialarm' / 'readiness' / f'{safe}.yaml')
-        candidates = [(path, True), (old_path, True)]
-        candidates += [(home / '.serialarm' / 'readiness' / 'checks.yaml', False)
-                       for home in legacy_profile_homes(info, self.root)]
+        candidates = [(path, True)]
+        if not workspace_group():
+            safe = ''.join(c if c.isalnum() or c in '_-' else '_' for c in str(info['profile'])) or 'profile'
+            old_path = (self.library_file.parent / 'readiness' / f'{safe}.yaml') if str(info['profile_file']).startswith(str(self.root / 'src/robot_supports/profiles')) else (Path(info['profile_file']).parent / '.serialarm' / 'readiness' / f'{safe}.yaml')
+            candidates.append((old_path, True))
+            candidates += [(home / '.serialarm' / 'readiness' / 'checks.yaml', False)
+                           for home in legacy_profile_homes(info, self.root)]
         meta = {}
         imported = False
         for source, named_owner in dict.fromkeys(candidates):

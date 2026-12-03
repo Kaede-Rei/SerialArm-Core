@@ -76,6 +76,24 @@
 .geometry-saved-experiments button svg { width:14px; height:14px; color:var(--muted); }
 .model-review .model-toolbar { flex-wrap:wrap; }
 .model-review .model-display-options-body .layer-actions { display:flex; gap:8px; flex-wrap:wrap; margin:0; }
+.model-review .studio-layout-model-tools { position:relative; }
+.model-review .model-combination-tree { position:static; }
+.model-combination-tree > summary span { color:var(--text-secondary); font-variant-numeric:tabular-nums; }
+.model-review .studio-layout-model-tools .model-combination-tree .model-display-options-body {
+  inset-inline: auto 0; width:min(280px,calc(100cqw - 16px)); gap:8px;
+}
+.model-combination-tree ul { display:grid; gap:2px; list-style:none; margin:0; padding:0; }
+.model-combination-tree .model-display-options-body > ul { max-height:min(300px,40vh); overflow:auto; }
+.model-combination-tree li > ul { margin-inline-start:20px; }
+.model-combination-tree label { width:100%; padding:4px 6px; border-radius:6px; cursor:pointer; }
+.model-combination-tree label:hover { background:var(--hover); }
+.model-combination-tree label span { min-width:0; overflow-wrap:anywhere; }
+.model-combination-tree input[type="checkbox"]:indeterminate {
+  background:var(--choice-checked-fill,var(--primary)); border-color:var(--choice-checked-fill,var(--primary));
+}
+.model-combination-tree input[type="checkbox"]:indeterminate::before {
+  height:0; border-width:0 0 2px; transform:none; visibility:visible;
+}
 .model-review .model-workspace { background:var(--card); }
 .model-review [data-layout-compact="true"] > .model-tree,.model-review [data-layout-compact="true"] > .model-inspector { max-width:calc(100% - 48px); }
 .model-review .model-inspector .inspector-data-group h5 { flex-wrap:wrap; gap:4px 8px; }
@@ -86,6 +104,7 @@
   .model-review .model-tools { grid-template-columns:minmax(0,1fr); }
   .model-review .studio-layout-model-tools { justify-self:start; margin-inline-start:0; }
   .model-review .studio-layout-model-tools .model-display-options-body { right:auto; inset-inline-start:0; width:min(440px,calc(100cqw - 208px)); }
+  .model-review .studio-layout-model-tools .model-combination-tree .model-display-options-body { inset-inline:0 auto; }
   .model-review [data-layout-model] { height:clamp(330px,calc(100dvh - 330px),680px); min-height:330px; }
 }
 

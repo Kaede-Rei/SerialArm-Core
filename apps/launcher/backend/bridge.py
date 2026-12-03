@@ -24,9 +24,10 @@ from profiles import Inspector, command_for, config_values
 from runtime import Supervisor
 from machine import NativeSession
 from model_runtime import ModelRuntime
+from workspace_scene import SceneRuntime
 from persistence import (export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
 from profile_library import ProfileLibrary
-from profile_storage import profile_home, category_directory
+from profile_storage import profile_home, category_directory, workspace_group
 from model_calibration_alignment import compare_calibration_urdfs
 from tcp_calibration import TcpCalibration
 
@@ -428,6 +429,7 @@ def main():
     manager = Supervisor(emit, lock_dir)
     native = NativeSession(emit, lock_dir)
     model_runtime = ModelRuntime()
+    scene = SceneRuntime(inspector)
     profile_library = ProfileLibrary(ROOT, inspector)
     from trajectory_library import TrajectoryLibrary
     trajectories = TrajectoryLibrary(ROOT)
@@ -477,6 +479,7 @@ def main():
         export_job.start()
     emit({'event': 'backend_ready'})
     if '--check' in sys.argv[1:]:
+        scene.close()
         model_runtime.close()
         native.close()
         manager.close()
@@ -497,7 +500,7 @@ def main():
                 if method == 'stop' and native.status().get('state') in ('running', 'stopping'):
                     method = 'workbench_stop'
                 if control_job and control_job.is_alive():
-                    allowed = (method == 'status' or
+                    allowed = (method in ('status', 'scene_configure', 'scene_sample') or
                         (method == 'workbench_request' and params.get('method') in (_READ_ONLY_MACHINE | {'deactivate', 'hold'})) or
                         (method in ('workbench_stop', 'stop') and params.get('force') is True))
                     if not allowed:
@@ -571,6 +574,8 @@ def main():
                 elif method == 'inspect': result = inspector.inspect(params)
                 elif method == 'model': result = model_runtime.model(inspector, params.get('config', params), params.get('positions'))
                 elif method == 'model_preview': result = model_runtime.preview(inspector, params.get('config', params), params.get('positions'))
+                elif method == 'scene_configure': result = scene.configure(params)
+                elif method == 'scene_sample': result = scene.sample(params)
                 elif method.startswith('geometry_repeat_'):
                     # Dedicated GUI -> Electron IPC -> Python Bridge -> native terminal route
                     # Do not trust a saved metadata label as proof of how a live trajectory was recorded
@@ -878,7 +883,8 @@ def main():
                     selected = config_values(offline_config)
                     scanner = scan_page if method.endswith('_page') else scan
                     result = scanner(offline_profile_home(inspector, selected), params.get('kind', ''), params.get('limit', 60),
-                                  offset=params.get('offset',0), query=params.get('query',''), legacy_root=ROOT, profile_name=selected['profile'])
+                                  offset=params.get('offset',0), query=params.get('query',''),
+                                  legacy_root=None if workspace_group() else ROOT, profile_name=selected['profile'])
                 elif method == 'calibration_candidates':
                     from workflow_registry import candidates
                     result = candidates(params.get('directory',''),params.get('kind',''))
@@ -906,7 +912,8 @@ def main():
                     offline_config = params.get('config') or active_workbench_config or {}
                     selected = config_values(offline_config)
                     result = list_model_calibration_records(offline_profile_home(inspector, selected),
-                                                           legacy_root=ROOT, profile_name=selected['profile'])
+                                                           legacy_root=None if workspace_group() else ROOT,
+                                                           profile_name=selected['profile'])
                 elif method == 'model_calibration_preview_save':
                     config = config_values(params.get('config', {}))
                     info = inspector.inspect(config)
@@ -994,6 +1001,7 @@ def main():
                     # the IPC connection available for recovery
                     native.close()
                     manager.close()
+                    scene.close()
                     model_runtime.close()
                     emit({'id': request.get('id'), 'result': True})
                     return
@@ -1007,6 +1015,7 @@ def main():
     except KeyboardInterrupt: pass
     finally:
         if control_job: control_job.join()
+        scene.close()
         model_runtime.close()
         native.close()
         manager.close()

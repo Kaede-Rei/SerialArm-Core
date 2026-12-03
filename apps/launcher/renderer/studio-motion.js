@@ -278,7 +278,7 @@
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);
     });
     const segments = new Map();
-    const segmentSelector = '.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,.studio-shell-sidebar';
+    const segmentSelector = '.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,.studio-shell-sidebar';
     function selectionItems(group) {
         if (group.matches('.studio-shell-sidebar')) return [...group.querySelectorAll('.nav-item')];
         if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group]')];

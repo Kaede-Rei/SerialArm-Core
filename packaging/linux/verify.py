@@ -37,6 +37,11 @@ def validate_payload(payload):
     if result.returncode:raise ValueError('Relocated model probe failed: '+result.stderr[-1800:])
     model=json.loads(result.stdout)
     if not model.get('ok'):raise ValueError('Relocated model probe returned failure')
+    scene = subprocess.run([str(native / 'bin/serial_arm_scene_probe')], env=env, capture_output=True,
+                           text=True, timeout=10, input='{"configure":{"models":[]}}\n{"models":{}}\n')
+    replies = scene.stdout.splitlines()
+    if scene.returncode or len(replies) != 2 or not all(json.loads(line).get('ok') for line in replies):
+        raise ValueError('Relocated scene probe failed: ' + scene.stderr[-1800:])
     validate_python_payload(payload)
     return receipt
 

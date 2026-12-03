@@ -111,6 +111,9 @@ class TrajectoryLibrary:
         return {'samples':count, 'duration_s':round((count-1)*interval,3), 'start':start,'end':end}
 
     def _roots(self, scope):
+        from profile_storage import workspace_group
+        if workspace_group():
+            return [self.folder(scope)]
         return [self.folder(scope), self.legacy_root / safe_profile(scope['profile'])]
 
     @classmethod

@@ -1,0 +1,280 @@
+"""Model instances and matched pose queries for the workbench model reference."""
+import json
+import math
+import re
+import select
+import subprocess
+import xml.etree.ElementTree as ET
+
+from profiles import config_values
+
+
+def workspace_id(value):
+    if not isinstance(value, str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,80}', value):
+        raise ValueError('Invalid workspace instance or control group ID')
+    return value
+
+
+def number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError('Workspace pose must contain finite values')
+    return float(value)
+
+
+def mount_pose(value):
+    if not isinstance(value, dict):
+        raise ValueError('Invalid mounting pose')
+    result = {}
+    for field in ('xyz', 'rpy'):
+        values = value.get(field)
+        if not isinstance(values, list) or len(values) != 3:
+            raise ValueError('Mounting pose requires XYZ and RPY')
+        result[field] = [number(axis) for axis in values]
+    return result
+
+
+def group_coverage(joints, controlled):
+    children, mimics = {}, {}
+    for joint in joints.values():
+        children.setdefault(joint['parent'], []).append(joint)
+        if joint.get('mimic'):
+            mimics.setdefault(joint['mimic']['joint'], []).append(joint)
+
+    affected, links = set(), set()
+    pending = [joints[name] for name in controlled]
+    while pending:
+        joint = pending.pop()
+        name, link = joint['name'], joint['child']
+        if name in affected:
+            continue
+        affected.add(name)
+        links.add(link)
+        pending.extend(children.get(link, ()))
+        pending.extend(mimics.get(name, ()))
+    return affected, links
+
+
+class SceneRuntime:
+    def __init__(self, inspector):
+        self.inspector = inspector
+        self.process = None
+        self.revision = 0
+        self.models = {}
+        self.groups = {}
+        self.native_config = None
+
+    @staticmethod
+    def _close(process):
+        if process is None:
+            return
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            process.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        process.stdout.close()
+
+    def close(self):
+        process, self.process = self.process, None
+        self._close(process)
+
+    @staticmethod
+    def _request(process, request, timeout):
+        try:
+            process.stdin.write(json.dumps(request, allow_nan=False, ensure_ascii=False) + '\n')
+            process.stdin.flush()
+            if not select.select([process.stdout], [], [], timeout)[0]:
+                raise TimeoutError('Workspace model probe timed out')
+            reply = process.stdout.readline()
+        except TimeoutError:
+            raise
+        except OSError as error:
+            raise ValueError('Workspace model probe has exited') from error
+        if not reply:
+            raise ValueError('Workspace model probe has exited')
+        result = json.loads(reply)
+        if not result.get('ok'):
+            raise ValueError(result.get('error') or 'Workspace model query failed')
+        return result
+
+    def _start(self, config):
+        tool = self.inspector._native_tool('serial_arm_scene_probe', 'SERIAL_ARM_SCENE_PROBE')
+        if not tool:
+            raise ValueError('缺少模型碰撞探针，请安装启用了 Pinocchio 碰撞支持的 Core / Install Core with Pinocchio collision support')
+        process = subprocess.Popen(
+            [tool], stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding='utf-8', bufsize=1)
+        try:
+            self._request(process, {'configure': config}, 15)
+        except Exception:
+            self._close(process)
+            raise
+        return process
+
+    def _approved_pairs(self, info, roots, model):
+        package = info.get('moveit_package')
+        if not package:
+            return []
+        try:
+            config = self.inspector.share(package, roots) / 'config'
+        except ValueError:
+            return []
+        links = {link['name'] for link in model['links']}
+        matches = []
+        for path in config.glob('*.srdf'):
+            try:
+                root = ET.parse(path).getroot()
+            except (OSError, ET.ParseError):
+                continue
+            if root.get('name') != model['robot_name']:
+                continue
+            pairs = [[node.get('link1'), node.get('link2')] for node in root.findall('disable_collisions')]
+            if all(first in links and second in links for first, second in pairs):
+                matches.append(pairs)
+        return matches[0] if len(matches) == 1 else []
+
+    def configure(self, params):
+        models, groups, inspections = {}, {}, {}
+        mesh_files, native_models, claimed, coverage = set(), [], set(), {}
+
+        def inspect(raw):
+            config = config_values(raw)
+            key = tuple(config.items())
+            if key not in inspections:
+                inspections[key] = self.inspector.inspect(config)
+            return config, inspections[key]
+
+        for instance in params.get('models', []):
+            instance_id = workspace_id(instance.get('id'))
+            if instance_id in models:
+                raise ValueError('Duplicate workspace model ID')
+            config, info = inspect(instance.get('config'))
+            identity = info['model_identity']
+            if not identity['urdf_sha256']:
+                raise ValueError('Profile has no readable URDF: ' + info['profile'])
+            roots = self.inspector.roots(config, info['profile_file'])
+            model = self.inspector._parse_urdf(identity['urdf_path'], roots)
+            models[instance_id] = {'id': instance_id, 'identity': identity, 'model': model}
+            mesh_files.update(model['mesh_files'])
+            native_models.append({'id': instance_id, 'urdf': identity['urdf_path'],
+                'excluded_pairs': self._approved_pairs(info, roots, model),
+                'links': [{'name': link['name'], 'physical': bool(link['visuals'] or link['inertial']),
+                           'shapes': link['collisions']} for link in model['links']]})
+
+        for item in params.get('groups', []):
+            group_id = workspace_id(item.get('id'))
+            instance_id = workspace_id(item.get('model'))
+            if group_id in groups or instance_id not in models:
+                raise ValueError('Invalid workspace control group')
+            config, info = inspect(item.get('config'))
+            identity = info['model_identity']
+            if identity['urdf_sha256'] != models[instance_id]['identity']['urdf_sha256']:
+                raise ValueError('请选择引用同一份 URDF 的模型实例 / Select a model instance that uses the same URDF')
+            names = identity['joint_names']
+            joints = {joint['name']: joint for joint in models[instance_id]['model']['joints']}
+            if not names or any(name not in joints or joints[name]['type'] not in
+                              ('revolute', 'continuous', 'prismatic') or joints[name].get('mimic') for name in names):
+                raise ValueError('Profile control group requires independently movable joints')
+            ownership = {(instance_id, name) for name in names}
+            if len(ownership) != len(names) or claimed.intersection(ownership):
+                raise ValueError('此模型实例中已有控制组负责这些关节 / A joint already belongs to a control group')
+            claimed.update(ownership)
+            coverage[group_id], links = group_coverage(joints, names)
+            groups[group_id] = {'id': group_id, 'model': instance_id, 'config': config,
+                'fingerprint': info['fingerprint'], 'write_enabled': info['write_enabled'],
+                'available': info['available']['workbench'], 'devices': info['devices'],
+                'profile': info['profile'], 'joints': [joints[name] for name in names],
+                'tcp': identity['tool_frame'], 'affected_links': sorted(links)}
+
+        # The current independent scalar-chain runtimes lock unselected joints
+        # at neutral. A second group must not move a joint this chain assumes fixed.
+        for group in groups.values():
+            if group['write_enabled'] is False:
+                continue
+            names = {joint['name'] for joint in group['joints']}
+            for other in groups.values():
+                if other is group or other['model'] != group['model']:
+                    continue
+                other_names = {joint['name'] for joint in other['joints']}
+                if names.intersection(coverage[other['id']]) or other_names.intersection(coverage[group['id']]):
+                    group['available'] = False
+                    group['connection_error'] = '共用活动轴时，请使用整机控制配置 / Use a whole-robot controller for shared moving joints'
+                    break
+
+        for group_id, binding in params.get('running', {}).items():
+            group = groups.get(group_id)
+            if not group or group['model'] != binding['model'] or group['fingerprint'] != binding['fingerprint']:
+                raise ValueError('请先断开正在运行的控制组，再修改其模型或 Profile / Disconnect the running group before changing its configuration')
+
+        native_config = {'models': native_models} if models else None
+        new_process = self._start(native_config) if native_config else None
+        self.close()
+        self.process = new_process
+        self.native_config, self.models, self.groups = native_config, models, groups
+        self.revision += 1
+        return {'revision': self.revision, 'models': list(models.values()),
+                'groups': list(groups.values()), 'mesh_files': sorted(mesh_files)}
+
+    def _snapshot(self, params, use_target):
+        raw_models = params.get('models', {})
+        raw_groups = params.get('groups', {})
+        target = params.get('target') if use_target else None
+        snapshots = {}
+        for index, (instance_id, entry) in enumerate(self.models.items()):
+            instance = raw_models.get(instance_id, {})
+            mount = instance.get('mount')
+            groups = {key: group for key, group in self.groups.items() if group['model'] == instance_id}
+            live = any(raw_groups.get(key, {}).get('live') is True for key in groups)
+            joints = {joint['name']: joint for joint in entry['model']['joints']}
+            positions = {}
+            for key, group in groups.items():
+                sample = raw_groups.get(key, {})
+                source = target if target and target.get('group') == key else sample
+                values = source.get('positions')
+                stamp = source.get('stamp')
+                known = source.get('known') is True
+                if not isinstance(values, list) or len(values) != len(group['joints']):
+                    values, known = [0] * len(group['joints']), False
+                if source.get('live') is True and stamp is None:
+                    known = False
+                for joint, value in zip(group['joints'], values):
+                    axis = {'value': number(value), 'known': known}
+                    if stamp is not None:
+                        axis['stamp'] = number(stamp)
+                    positions[joint['name']] = axis
+
+            def resolve(name, visiting):
+                if name in positions:
+                    return positions[name]
+                joint = joints.get(name, {})
+                mimic = joint.get('mimic')
+                if mimic and name not in visiting:
+                    parent = resolve(mimic['joint'], visiting | {name})
+                    axis = {**parent, 'value': parent['value'] * mimic['multiplier'] + mimic['offset']}
+                    positions[name] = axis
+                    return axis
+                return {'value': 0.0, 'known': not live and bool(joint) and not mimic}
+
+            for name, joint in joints.items():
+                if joint['type'] in ('revolute', 'continuous', 'prismatic') and name not in positions:
+                    positions[name] = resolve(name, set())
+            snapshots[instance_id] = {'mounted': mount is not None, 'positions': positions,
+                'mount': mount_pose(mount) if mount is not None else
+                         {'xyz': [0.6 * index, 0, 0], 'rpy': [0, 0, 0]}}
+        return {'models': snapshots}
+
+    def sample(self, params):
+        if params.get('revision') != self.revision or not self.native_config:
+            raise ValueError('Workspace scene changed')
+        if self.process is None:
+            self.process = self._start(self.native_config)
+        try:
+            current = self._request(self.process, self._snapshot(params, False), 3)
+            target = self._request(self.process, self._snapshot(params, True), 3) if params.get('target') else None
+        except (OSError, ValueError):
+            self.close()
+            raise
+        return {'revision': self.revision, 'current': current, 'target': target}

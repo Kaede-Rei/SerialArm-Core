@@ -19,6 +19,7 @@ from provenance import gui_assets, gui_inputs, installed_content, native_inputs
 REQUIRED_BINARIES = (
     'serial_arm_terminal',
     'serial_arm_model_probe',
+    'serial_arm_scene_probe',
     'serial_arm_model_calibrator',
 )
 DEVELOPMENT_DIRS = {'test', 'tests', '__tests__', '.pytest_cache', '__pycache__'}

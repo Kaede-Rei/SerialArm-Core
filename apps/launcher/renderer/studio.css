@@ -209,7 +209,7 @@ summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px
 [data-studio-segmented] > label,[data-studio-segmented] > .switch-value { position:relative; z-index:1; }
 [data-studio-segmented] > .studio-segment-indicator { position:absolute; left:0; z-index:0; pointer-events:none; border:.5px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 1px 3px rgb(0 0 0 / 6%); }
 [data-studio-segmented]:is(:not([data-studio-subpage-nav]),[data-studio-nav-axis="vertical"]) > .studio-segment-indicator { top:0; }
-[data-studio-segmented]:is(.segmented,.workspace-tabs,.manager-filters,[data-studio-subpage-nav]) > button:is(.active,[aria-pressed="true"],[aria-selected="true"],[aria-current]) { background-color:transparent; box-shadow:none; }
+[data-studio-segmented]:is(.segmented,.workspace-tabs,[data-studio-subpage-nav]) > button:is(.active,[aria-pressed="true"],[aria-selected="true"],[aria-current]) { background-color:transparent; box-shadow:none; }
 .mode-buttons[data-studio-segmented] > button:is(.active,[aria-pressed="true"]),
 .parameter-switch[data-studio-segmented] .switch-value,
 .inertia-source-options[data-studio-segmented] > label:has(input:checked) { background:transparent; box-shadow:none; }
@@ -276,9 +276,6 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 .robot-manager-search:focus-within { border-color: var(--accent-text); box-shadow: 0 0 0 3px color-mix(in srgb,var(--brand-solid) 10%,transparent); }
 .robot-manager-search > svg { flex: none; color: var(--dim); }
 .robot-manager .robot-manager-search input { width: 100%; min-width: 0; border: 0; outline: 0; box-shadow: none; background: transparent; color: var(--text); font-size:12px; padding: 6px 0; height: 32px; }
-.manager-filters { display: flex; gap: 3px; padding: 0 26px 13px; }
-.manager-filters button { border: 0; border-radius: 6px; background: transparent; color: var(--muted); min-height: 29px; padding: 4px 10px; font-size:12px; }
-.manager-filters button[aria-pressed=true] { background: var(--tint); color: var(--accent-text); }
 .robot-manager-list { list-style: none; margin: 0 10px 14px; padding: 0 10px 2px; overflow-y: auto; overflow-x: hidden; max-height: min(460px,calc(100dvh - 300px)); min-height: 220px; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .robot-manager-row { display: flex; align-items: center; min-width: 0; border: .5px solid transparent; border-radius: 10px; margin: 2px 0; position: relative; }
 .robot-manager-row:hover, .robot-manager-row:focus-within { background: var(--hover); }
@@ -292,7 +289,7 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 .robot-switch-label { display: flex; align-items: center; gap: 3px; white-space: nowrap; font-size:12px; color: var(--muted); flex: none; }
 .robot-switch-label svg { width: 12px; height: 12px; }
 .robot-row-open:hover .robot-switch-label { color: var(--accent-text); }
-.robot-manager .robot-row-more { border: 0; background: transparent; flex: none; min-height: 29px; width: 29px; padding: 5px; margin-right: 9px; border-radius: 7px; color: var(--muted); }
+:is(.robot-manager,.studio-station-card) .robot-row-more { border: 0; background: transparent; flex: none; min-height: 29px; width: 29px; padding: 5px; margin-right: 9px; border-radius: 7px; color: var(--muted); }
 .robot-row-more:hover, .robot-row-more[aria-expanded=true] { background: var(--card); color: var(--text); box-shadow: var(--shadow); }
 .robot-row-more svg { width: 17px; height: 17px; stroke-width: 3; }
 .robot-manager-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 220px; text-align: center; padding: 24px 12px; color: var(--muted); }
@@ -392,7 +389,6 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
   .title-button { width: 34px; min-width: 34px; }
   .robot-manager-heading { padding: 20px 18px 17px; }
   .robot-manager-toolbar { padding: 0 18px 15px; }
-  .manager-filters { padding: 0 18px 13px; flex-wrap: wrap; }
   .robot-manager-list { margin: 0 6px 10px; padding: 0 5px 2px; }
   .robot-manager .robot-row-open { gap: 8px; padding: 10px 8px; min-height: 73px; }
   .robot-row-avatar { width: 33px; height: 33px; }

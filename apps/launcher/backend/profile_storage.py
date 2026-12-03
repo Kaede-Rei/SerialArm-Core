@@ -154,8 +154,18 @@ def _import_owned_records(info, repository_root, home):
         temp.replace(receipt_path)
 
 
+def workspace_group():
+    group = os.environ.get('SERIAL_ARM_WORKSPACE_GROUP', '')
+    if group and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', group):
+        raise ValueError('Invalid workspace control group ID')
+    return group
+
+
 def profile_home(info, repository_root):
     _, _, _, home = _identity(info, repository_root)
+    group = workspace_group()
+    if group:
+        return home / '.serialarm' / 'workspaces' / group
     _import_owned_records(info, repository_root, home)
     return home
 

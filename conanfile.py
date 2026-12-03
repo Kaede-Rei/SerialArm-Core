@@ -16,7 +16,7 @@ class SerialArmStandaloneDeps(ConanFile):
     generators = "CMakeDeps", "CMakeToolchain", "VirtualRunEnv"
 
     default_options = {
-        "pinocchio/*:with_collision_support": False,
+        "pinocchio/*:with_collision_support": True,
         "yaml-cpp/*:shared": False,
     }
 

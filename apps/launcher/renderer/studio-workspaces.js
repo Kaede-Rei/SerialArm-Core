@@ -38,6 +38,7 @@ const studioPages = {
     'run:terminal': {label:['终端','Terminal'], parent:'native', layout:'task'},
     start: {label:['机械臂列表','Robots']},
     library: {label:['机械臂列表','Robots']},
+    stations: {label:['机械臂组合','Robot groups']},
     description: {label:['新建机械臂','New robot']},
     settings: {label:['应用设置','Application settings']},
 };
@@ -147,7 +148,7 @@ async function studioNavigate(route, {record=null}={}) {
 }
 function studioBreadcrumbHtml() {
     const route=studioRouteKey(),parents=studioAncestors(route);
-    return `<span>${esc(state.config.profile || t('workspace'))}</span>${parents.map(parent=>icon('arrow')+studioRouteButton(parent,'studio-crumb')).join('')}${icon('arrow')}<strong>${esc(studioPageLabel(route))}</strong>`;
+    return `<span>${esc(currentStationGroup()?.label || state.config.profile || t('workspace'))}</span>${parents.map(parent=>icon('arrow')+studioRouteButton(parent,'studio-crumb')).join('')}${icon('arrow')}<strong>${esc(studioPageLabel(route))}</strong>`;
 }
 function studioSyncNavigation() {
     const route=studioRouteKey(),section=studioSection();
