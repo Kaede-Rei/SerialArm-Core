@@ -110,11 +110,11 @@ def _check(stage, key, label=None, *, also=(), label_en=None):
 # retain their own invalidation rules; there is no second progress store.
 TASKS = {
     'model_connection': {
-        'label': '模型与硬件连接', 'label_en': 'Model and hardware connection',
+        'label': '模型与反馈检查', 'label_en': 'Model and feedback check',
         'stages': ('model_check', 'bringup'), 'config': ('model', 'hardware'),
         'instructions': [('打开模型，核对受控关节、机构和执行器支持的控制模式', 'Inspect the modeled joints, mechanism and supported actuator modes'),
-                         ('在诊断页连接硬件并保持失能，检查每个关节的位置、速度和力矩反馈', 'Connect while disabled and inspect position, velocity and effort feedback for every joint')],
-        'actions': [('查看模型', 'Inspect model', {'page': 'model'}), ('连接并检查反馈', 'Connect and inspect feedback', {'page': 'diagnostics', 'anchor': 'connection-settings'})],
+                         ('按本页提示补齐连接条件，在失能状态检查各关节的位置、速度和力矩反馈', 'Complete the connection prerequisites here and inspect each joint’s position, velocity and effort feedback while disabled')],
+        'actions': [('查看模型', 'Inspect model', {'page': 'model'}), ('查看完整诊断', 'View full diagnostics', {'page': 'diagnostics'})],
         'checks': [_check('model_check', 'chain'), _check('model_check', 'limits'), _check('model_check', 'inertial'), _check('bringup', 'connection')],
     },
     'mapping_safety': {
@@ -308,6 +308,8 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
                                 for ((entry, evidence), key) in legacy)
             stale = any(evidence == 'stale' for ((entry, evidence), key) in results)
             observations[check['id']] = confirmed
+            if task == 'model_connection' and check['id'] == 'bringup__connection':
+                continue
             requirements.append({'id': check['id'], 'kind': 'manual', 'required': True,
                                  'label': check['label'], 'label_en': check['label_en'],
                                  **({'axis': check['axis']} if check.get('axis') else {}),
@@ -318,6 +320,16 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
                              'partial' if any(item['status'] == 'recorded' for item in manual) else 'pending')
         measured, measurement_state = {}, 'pending'
         completion = 'manual'
+        if task == 'model_connection':
+            measured = measurements.get('bringup') or {}
+            if isinstance(measured, dict) and measured.get('kind') == 'native_feedback':
+                measurement_state = status(measured, scopes.get('native_feedback'))
+            else:
+                measured = {}
+            completion = 'mixed'
+            requirements.append({'id': 'measurement:bringup', 'kind': 'measured', 'required': True,
+                                 'label': '失能状态下的真机反馈已验证', 'label_en': 'Real hardware feedback verified while disabled',
+                                 'status': measurement_state})
         if task in ('observation_validation', 'admittance_response'):
             measured = measurements.get(stage_key(task, viewed_path)) or {}
             measurement_state = status(measured, scopes.get(stage_key(task, viewed_path)))
@@ -375,7 +387,7 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
             blockers.append('待核对关节：' + '、'.join(axes) if axes else f'尚有 {len(missing_manual)} 项人工检查未确认')
             blockers_en.append('Joints awaiting checks: ' + ', '.join(axes) if axes else f'{len(missing_manual)} operator checks remain')
         actions = [{**target, 'label': zh, 'label_en': en} for zh, en, target in spec['actions']]
-        live = 'feedback' if task in ('model_connection', 'startup_hold') else 'observer' if task == 'observation_validation' else 'none'
+        live = 'feedback' if task == 'startup_hold' else 'observer' if task == 'observation_validation' else 'none'
         if live != 'none':
             requirements.append({'id': 'live:' + live, 'kind': 'live', 'live_kind': live, 'required': False,
                                  'label': '本次连接反馈' if live == 'feedback' else '本次外力观测',

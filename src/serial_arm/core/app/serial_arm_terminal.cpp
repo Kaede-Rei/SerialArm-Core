@@ -8889,9 +8889,9 @@ private:
         out << ",\"hardware_connected\":" << (robot_.is_connected()?"true":"false");
         out << ",\"valid\":" << (last_output_ ? "true" : "false");
         out << ",\"sequence\":" << cycle_counter_;
+        const auto now_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            Robot::Clock::now().time_since_epoch()).count());
         if(feedback_time_ns_ > 0) {
-            const auto now_ns = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
-                Robot::Clock::now().time_since_epoch()).count());
             const double age_ms = now_ns >= feedback_time_ns_ ? static_cast<double>(now_ns - feedback_time_ns_) / 1.0e6 : 0.0;
             out << ",\"feedback_age_ms\":" << age_ms;
         }
@@ -9094,7 +9094,15 @@ private:
             machine_json_vector(out, output.actuator_state.enabled);
             out << ",\"err_code\":";
             machine_json_vector(out, output.actuator_state.err_code);
-            out << '}';
+            out << ",\"feedback_age_ms\":[";
+            const auto& timestamps = output.actuator_state.feedback_received_ns;
+            for(std::size_t axis = 0; axis < output.actuator_state.pos.size(); ++axis) {
+                if(axis) out << ',';
+                const auto timestamp = axis < timestamps.size() ? timestamps[axis] : 0;
+                if(timestamp == 0 || timestamp > now_ns) out << "null";
+                else out << static_cast<double>(now_ns - timestamp) / 1.0e6;
+            }
+            out << "]}";
         }
 
         if(dynamics_.is_updated()) {

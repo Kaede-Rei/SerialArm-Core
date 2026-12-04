@@ -518,6 +518,14 @@
 .profile-hardware-mapping > section + section { border-top:1px solid var(--line); padding-top:16px; }
 .profile-hardware-section-head { display:flex; align-items:center; justify-content:space-between; gap:8px 12px; flex-wrap:wrap; }
 .profile-hardware-section-head > h3 { margin:0; font-size:14px; line-height:1.5; }
+.actuator-id-radix { display:flex; gap:8px; border-block-end:.5px solid var(--line); }
+.actuator-id-radix > button {
+  min-block-size:36px; padding:6px 8px; border:0; background:transparent;
+  color:var(--muted); font-size:13px; white-space:nowrap;
+}
+.actuator-id-radix[data-studio-segmented] > button:not(:disabled):is(:hover,:active) { background-color:transparent; }
+.actuator-id-radix > button:is(:hover,:focus-visible) { color:var(--text); }
+.actuator-id-radix > button[aria-pressed="true"] { color:var(--nav-active-fg); }
 .profile-hardware-mapping :is(.hint,.profile-joint-table) { margin-block:0; }
 @container profile-fields (max-width:830px) {
   .profile-hardware-mapping .profile-joint-table { min-width:0; }

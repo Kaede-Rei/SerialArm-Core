@@ -57,11 +57,25 @@ app.whenReady().then(async()=>{
    rebaseProfileDraft(fresh);
    assert(state.profileEditor.core.model.gravity_scale[joint]===1.15,'Fresh saved values are not overwritten by stale untouched draft fields');
    assert(profileChanges().length===1,'Rebase retains only actual unsaved edits');
+   switchProfileGroup('mapping');
+   document.querySelector('[data-actuator-id-radix="16"]').click();
+   const ids=['motor_id','master_id'].map(key=>['hardware','damiao','actuators',joint,key]);
+   for(const [index,input] of [...document.querySelectorAll('[data-actuator-id]')].slice(0,2).entries()){
+    input.value=index===0?'2A':'0x11';
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+   }
+   openProfileReview('hardware');
+   const idRows=ids.map(path=>[...document.querySelectorAll('[data-profile-review-field]')].find(box=>box.dataset.profileReviewField===path.join('.'))?.closest('tr'));
+   assert(idRows[0]?.cells[3].textContent==='0x2A'&&idRows[1]?.cells[3].textContent==='0x11','Review uses the same hexadecimal display as the editor');
+   await saveProfileSelected(ids);
+   const disk=await api.request('profile_editor_load',{config:state.config});
+   assert(profileGet(disk,ids[0])===42&&profileGet(disk,ids[1])===17,'Hexadecimal entry saves integer IDs to Hardware YAML');
+   assert(state.profileRawInputs['core.safety_policy.cmd_vel_scale']==='-','Saving CAN IDs retains unrelated invalid input');
    state.profileEditor.core.control.hold_compensation={enabled:false,integral_gain:{[joint]:.15}};
    delete state.profileEditor.saved_values.core.control.hold_compensation;
    const added=profileChanges().filter(item=>item.id.startsWith('core.control.hold_compensation.'));
    assert(added.length===2&&added.every(item=>item.group==='motion'),'Added parameter blocks produce exact field changes in the right group');
-   return {groups:7,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true};
+   return {groups:7,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true,hexIdSave:true};
   })()`);
   console.log(JSON.stringify({out,...value}));win.destroy();app.quit();
  }catch(error){console.error(error);win.destroy();app.exit(1);}

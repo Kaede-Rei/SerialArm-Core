@@ -541,9 +541,12 @@ def main():
                     # capture endpoints enforce real feedback independently
                     target = config_values(params.get('config', {}))
                     stage = params.get('stage', '')
+                    verify_feedback = params.get('verify_feedback') is True
+                    if verify_feedback and stage != 'model_connection':
+                        raise ValueError('请在模型与反馈检查任务中验证真机反馈 / Verify hardware feedback in the Model and feedback check task')
                     linked_native = None
                     linked_fingerprint = None
-                    if (stage == 'gravity_verification' and active_workbench_config and
+                    if ((stage == 'gravity_verification' or verify_feedback) and active_workbench_config and
                             native.status().get('state') == 'running'):
                         target_info = inspector.inspect(target)
                         active_info = inspector.inspect(active_workbench_config)
@@ -551,11 +554,16 @@ def main():
                                 active_info['fingerprint'] and
                                 target_info['profile_file'] == active_info['profile_file'] and
                                 target_info['profile'] == active_info['profile'] and
+                                target_info.get('device_id') == active_info.get('device_id') and
+                                target_info.get('chain_id') == active_info.get('chain_id') and
                                 target_info['resources'] == active_info['resources']):
                             linked_native = native
                             linked_fingerprint = target_info['fingerprint']
-                    result = profile_library.record_stage(
-                        target, stage, params.get('answers', {}), linked_native, linked_fingerprint)
+                    answers = params.get('answers', {})
+                    if verify_feedback:
+                        result = profile_library.record_commissioning_feedback(target, answers, linked_native, linked_fingerprint)
+                    else:
+                        result = profile_library.record_stage(target, stage, answers, linked_native, linked_fingerprint)
                 elif method == 'readiness_measurement_record':
                     target = config_values(params.get('config', {}))
                     if params.get('kind') != 'observation':
@@ -732,9 +740,15 @@ def main():
                     if manager.status().get('state') in ('running', 'stopping'): raise ValueError('another Launcher session is already running')
                     config = config_values(params.get('config', {}))
                     info = inspector.inspect(config)
+                    require_hardware = params.get('require_hardware') is True
+                    if require_hardware and info['write_enabled'] is not True:
+                        raise ValueError('当前配置未允许硬件访问，无法开始真机反馈检查 / Enable hardware access before verifying real feedback')
                     if not info['available'].get('workbench'):
                         raise ValueError(info.get('connection_override_problem') or 'structured workspace is unavailable; install Standalone terminal components')
                     admission = profile_library._readiness(config)
+                    blockers = (admission.get('connection_readiness') or {}).get('feedback_blockers') or []
+                    if require_hardware and blockers:
+                        raise ValueError('；'.join(item['message'] for item in blockers[:4]))
                     offline = info['write_enabled'] is False
                     allowed = ((admission.get('connection_readiness') or {}).get('offline_connectable') is True
                                if offline else (admission.get('connection_readiness') or {}).get('hardware_connectable') is True)
@@ -756,14 +770,28 @@ def main():
                     env['SERIAL_ARM_PROFILE_STORAGE'] = str(profile_home(info, ROOT) / '.serialarm')
                     if config['resource_paths']:
                         env['SERIAL_ARM_RESOURCE_PATH'] = config['resource_paths'] + (os.pathsep + env['SERIAL_ARM_RESOURCE_PATH'] if env.get('SERIAL_ARM_RESOURCE_PATH') else '')
-                    result = native.start(argv, env, info['devices'] if info['write_enabled'] is not False else [])
+                    native.start(argv, env, info['devices'] if not offline else [])
                     active_workbench_config = config
                     active_workbench_fingerprint = info['fingerprint']
                     repeat_source = None
+                    try:
+                        if not offline:
+                            native.request('connect', {}, timeout=15)
+                            if native.request('status').get('hardware_connected') is not True:
+                                raise ValueError('原生工作台未确认真机连接 / Native workspace did not confirm the hardware connection')
+                        result = native.announce_running()
+                    except ValueError as connection_error:
+                        # A definite connection failure occurred before any activation request.
+                        # A transport timeout is ambiguous and keeps the usual recovery path.
+                        try:
+                            native.stop()
+                        except Exception as shutdown_error:
+                            raise ValueError(f'{connection_error}；安全断开失败 / Safe disconnect failed: {shutdown_error}') from connection_error
+                        active_workbench_config = None
+                        active_workbench_fingerprint = None
+                        raise
                     if not offline:
-                        native.request('connect', {}, timeout=15)
-                        snapshot = native.request('status')
-                        result = {**native.status(), 'hardware_connected': snapshot.get('hardware_connected') is True}
+                        result['hardware_connected'] = True
                 elif method == 'workbench_request':
                     native_method = params.get('method')
                     machine_params = params.get('params', {})

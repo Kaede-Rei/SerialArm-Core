@@ -233,9 +233,65 @@ async function testParameterContinuity(){
  assert(direction.tagName==='SELECT'&&[...direction.options].map(option=>option.value).join(',')==='-1,1','joint direction is a constrained signed choice');
  direction.value='-1';direction.dispatchEvent(new Event('change',{bubbles:true}));assert(state.profileEditor.core.calibration.joints.joint1.direction===-1,'direction selection writes an integer to the draft');
  const ratio=['core','calibration','joints','joint1','pos_ratio'],oldRatio=state.profileEditor.core.calibration.joints.joint1.pos_ratio,gainPath=['core','control','controller','rigid','kp','joint1'],oldGainMax=profileConstraint(gainPath).max;set(ratio,String(oldRatio*2));assert(profileConstraint(gainPath).max===oldGainMax*2,'mapped MIT gain ceilings track the edited mapping ratios');
- switchProfileGroup('hardware');const busId=field(['hardware','damiao','actuators','joint1','motor_id']);
- assert(busId.step==='1'&&busId.min==='1'&&busId.max==='2047','hardware IDs expose integer step and protocol bounds');
- busId.value='1.5';busId.dispatchEvent(new Event('input',{bubbles:true}));assert(!!busId.validationMessage,'fractional hardware IDs are rejected');busId.value='1';busId.dispatchEvent(new Event('input',{bubbles:true}));
+ switchProfileGroup('hardware');
+ const actuatorId=(key,joint='joint1')=>['hardware','damiao','actuators',joint,key];
+ const motorId=actuatorId('motor_id'),masterId=actuatorId('master_id');
+ const radix=base=>document.querySelector(`[data-actuator-id-radix="${base}"]`);
+ const ids=()=>state.profileEditor.hardware.damiao.actuators.joint1;
+ assert(radix(10)&&radix(16)&&field(motorId)?.type==='text'&&field(masterId)?.type==='text','hardware mapping exposes decimal and hexadecimal controls for both CAN IDs');
+ radix(10).click();
+ await settled();
+ const group=radix(10).closest('.actuator-id-radix'),motorInput=field(motorId),table=motorInput.closest('table');
+ scrollProfileTarget(group.closest('section'));
+ motorInput.focus({preventScroll:true});
+ const mappingScroll=scroller.scrollTop;
+ const indicators=()=>group.querySelectorAll(':scope > .studio-segment-indicator');
+ const waitForFrame=()=>new Promise(requestAnimationFrame);
+ const until=async predicate=>{for(let frame=0;frame<60&&!predicate();frame++)await waitForFrame();return predicate();};
+ await until(()=>indicators().length===1);
+ const indicator=indicators()[0];
+ const aligned=button=>{
+  if(!indicator)return false;
+  const marker=indicator.getBoundingClientRect(),target=button.getBoundingClientRect();
+  return ['left','width'].every(axis=>Math.abs(marker[axis]-target[axis])<1)&&
+   Math.abs(marker.bottom-group.getBoundingClientRect().bottom)<2&&marker.height>0&&marker.height<=3;
+ };
+ assert(!!indicator&&indicator.getAttribute('aria-hidden')==='true'&&await until(()=>aligned(radix(10))),'actuator radix uses the shared underline aligned to the decimal segment');
+ const transparent='rgba(0, 0, 0, 0)';
+ assert([group,radix(10),radix(16)].every(node=>getComputedStyle(node).backgroundColor===transparent)&&
+  getComputedStyle(indicator).backgroundColor!==transparent,'the radix group shows an underline over transparent control surfaces');
+ assert(field(motorId).value==='1'&&field(masterId).value==='0','decimal mode displays existing numeric IDs');
+ const changesBeforeToggle=JSON.stringify(profileChanges());
+ const startX=indicator.getBoundingClientRect().left,endX=radix(16).getBoundingClientRect().left;
+ radix(16).click();
+ assert(field(motorId).value==='0x1'&&field(masterId).value==='0x0'&&JSON.stringify(profileChanges())===changesBeforeToggle,'switching the display radix changes no Profile values');
+ const travelled=await until(()=>{
+  const x=indicator.getBoundingClientRect().left;
+  return x>Math.min(startX,endX)+1&&x<Math.max(startX,endX)-1;
+ });
+ assert(travelled&&await until(()=>aligned(radix(16))),'the shared indicator travels between segments before settling on hexadecimal');
+ assert(indicators()[0]===indicator&&field(motorId)===motorInput&&motorInput.closest('table')===table&&document.activeElement===motorInput&&Math.abs(scroller.scrollTop-mappingScroll)<1,'radix spring preserves the indicator, table, focused field and scroll position');
+ document.documentElement.dataset.reduceMotion='true';radix(10).click();
+ await waitForFrame();
+ assert(aligned(radix(10))&&indicators()[0]===indicator,'reduced motion aligns the same indicator on the first frame');
+ delete document.documentElement.dataset.reduceMotion;
+ radix(10).click();set(motorId,'0x2a');set(masterId,'11');
+ assert(ids().motor_id===42&&ids().master_id===11,'decimal mode accepts both a decimal ID and an explicit hexadecimal prefix');
+ radix(16).click();
+ assert(field(motorId).value==='0x2A'&&field(masterId).value==='0xB','hexadecimal mode displays uppercase CAN IDs with a prefix');
+ set(motorId,'1a');set(masterId,'11');
+ assert(ids().motor_id===26&&ids().master_id===17,'hexadecimal mode interprets unprefixed letters and digits as hexadecimal');
+ for(const raw of ['0','800','1.5','G1'])assert(!!set(motorId,raw).validationMessage&&ids().motor_id===26,`invalid hexadecimal motor ID ${raw} preserves the last valid value`);
+ set(motorId,'800');radix(10).click();
+ const pendingMotor=field(motorId);pendingMotor.dispatchEvent(new Event('change',{bubbles:true}));
+ assert(pendingMotor.value==='800'&&!!pendingMotor.validationMessage&&ids().motor_id===26,'changing to decimal does not reinterpret an invalid hexadecimal draft');
+ set(motorId,'800');assert(!pendingMotor.validationMessage&&ids().motor_id===800,'an explicit edit replaces the invalid draft using the current radix');
+ radix(16).click();
+ assert(!!set(masterId,'0x800').validationMessage&&ids().master_id===17,'master IDs above the 11-bit limit are rejected');
+ set(masterId,'0');assert(ids().master_id===0&&!field(masterId).validationMessage,'master ID zero is valid');
+ set(motorId,'7ff');set(masterId,'0x11');radix(10).click();
+ const collectedIds=collectProfileEditor().hardware.damiao.actuators.joint1;
+ assert(field(motorId).value==='2047'&&field(masterId).value==='17'&&collectedIds.motor_id===2047&&collectedIds.master_id===17,'returning to decimal keeps numeric CAN IDs in the collected Profile');
  switchProfileGroup('motion');const hz=['core','control','runtime','ctrl_frequency_hz'];set(hz,'0');assert(!!field(hz).validationMessage,'exclusive-positive fields reject zero');set(hz,'200');
  switchProfileGroup('observation');assert(!!field(['core','capability','admittance','calibration','friction','velocity_transition','joint1']),'friction transition uses per-axis SI controls');
  switchProfileGroup('motion');set(['core','control','runtime','control_path'],'MIT','change');document.querySelector('#profile-add-hold-compensation')?.click();assert(!!field(['core','control','hold_compensation','velocity_threshold','joint1'])&&!!field(['core','control','hold_compensation','error_threshold','joint1']),'hold thresholds are per-axis controls');
@@ -243,8 +299,13 @@ async function testParameterContinuity(){
  const parking=state.profileEditor.core.shutdown.paths.MIT;parking.enabled=true;render();
  assert(!!field(['core','shutdown','paths','MIT','position_tolerance','joint1'])&&!!field(['core','shutdown','paths','MIT','velocity_tolerance','joint1']),'parking tolerances use the selected path and per-axis fields');
  state.profileEditor.urdf_joint_limits.joint1.type='prismatic';render();assert(field(['core','shutdown','paths','MIT','position_tolerance','joint1']).closest('label').querySelector('[data-parameter-unit]').textContent==='m'&&field(['core','shutdown','paths','MIT','velocity_tolerance','joint2']).closest('label').querySelector('[data-parameter-unit]').textContent==='rad/s','mixed joint types show one unambiguous SI unit per field');
- const calls=await api.fixtureCalls();assert(!calls.some(name=>['workbench_command','workbench_start','workbench_stop','profile_editor_save'].includes(name)),'parameter navigation and feedback copying send no hardware command or Profile write');
  document.documentElement.dataset.reduceMotion='true';await wait(0);switchProfileGroup('safety');assert(!document.querySelector('[data-studio-content-enter]'),'reduced motion finishes parameter changes synchronously');delete document.documentElement.dataset.reduceMotion;
+ setScene('hardware-mapping','light');radix(16).click();
+ assert(field(motorId).value==='0x1'&&field(masterId).value==='0x0','dedicated hardware mapping uses the same CAN ID format');
+ set(masterId,'1f');document.querySelector('[data-studio-hardware-object="joint:joint2"]').click();
+ assert(field(actuatorId('motor_id','joint2')).value==='0x2'&&ids().master_id===31,'changing joints retains hexadecimal mode and saves the previous input into the numeric draft');
+ radix(10).click();
+ const calls=await api.fixtureCalls();assert(!calls.some(name=>['workbench_command','workbench_start','workbench_stop','profile_editor_save'].includes(name)),'parameter navigation and CAN ID editing send no hardware command or Profile write');
  return checks;
 }
 async function testParkingPaths(){
@@ -334,20 +395,23 @@ async function testCommissioningCompletion(){
  state.readiness=await api.request('readiness',{config:state.config});render();
  const task=id=>{if(!document.querySelector('[data-commissioning-task="'+id+'"]'))onboardingOpenTask(id);return document.querySelector('[data-commissioning-task="'+id+'"]');},step=id=>commissioningTask(id);
  assert(!document.querySelector('.stage-evidence')&&!document.querySelector('.readiness-tools-and-records')&&!document.querySelector('[data-review-stage]'),'tasks own their conditions and results without duplicate four-column or record lists');
- assert([...task('model_connection').querySelectorAll('h4')].map(node=>node.textContent).join('|')==='怎么做|完成条件|操作与结果','every expanded task has procedure, completion conditions and actions/results');
+ const connection=task('model_connection');
+ assert(connection.querySelector('[data-commissioning-feedback]')&&!connection.querySelector('[data-commissioning-save]'),'hardware feedback stays inside the connection task and cannot be completed with the manual save button');
+ assert(step('model_connection').requirements.some(item=>item.id==='measurement:bringup'&&item.status==='pending')&&!connection.querySelector('[data-commissioning-check="bringup__connection"]'),'hardware feedback is a measured condition rather than an operator checkbox');
  assert(commissioningTaskStatusHtml({completed:false,evidence_status:'stale'}).includes('需复查')&&commissioningTaskStatusHtml({completed:false,evidence_status:'failed'}).includes('未通过')&&commissioningTaskStatusHtml({completed:false,evidence_status:'partial'}).includes('进行中'),'collapsed task status presents backend stale, failed and partial progress');
- let form=task('model_connection'),boxes=[...form.querySelectorAll('[data-commissioning-check]')];
+ let form=task('mapping_safety'),boxes=[...form.querySelectorAll('[data-commissioning-check]')];
  boxes[0].checked=true;boxes[0].dispatchEvent(new Event('change',{bubbles:true}));
  form.querySelector('[data-commissioning-save]').click();await wait(()=>!state.blockingBusy);
- assert(step('model_connection').source.historical.status==='partial'&&!step('model_connection').completed,'saving one real backend answer stores partial progress without completing the task');
- assert(task('model_connection').textContent.includes('尚有')&&task('model_connection').querySelector('[data-commissioning-check]').checked,'partial result lists remaining conditions and restores the saved checkbox');
- form=task('model_connection');for(const node of form.querySelectorAll('[data-commissioning-check]')){node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));}
+ assert(step('mapping_safety').source.historical.status==='partial'&&!step('mapping_safety').completed,'saving one real backend answer stores partial progress without completing the manual task');
+ assert(task('mapping_safety').textContent.includes('尚有')&&task('mapping_safety').querySelector('[data-commissioning-check]').checked,'partial result lists remaining conditions and restores the saved checkbox');
+ form=task('mapping_safety');for(const node of form.querySelectorAll('[data-commissioning-check]')){node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));}
  form.querySelector('[data-commissioning-save]').click();await wait(()=>!state.blockingBusy);
- assert(step('model_connection').completed&&task('model_connection').textContent.includes('此任务已完成'),'all checked conditions complete a manual task through the real readiness_record API');
+ assert(step('mapping_safety').completed&&task('mapping_safety').textContent.includes('此任务已完成'),'all checked conditions complete a manual task through the real readiness_record API');
  state.commissioningDrafts={};state.readiness=await api.request('readiness',{config:state.config});render();
- assert(step('model_connection').completed&&[...task('model_connection').querySelectorAll('[data-commissioning-check]')].every(node=>node.checked),'persisted task results survive backend reload');
+ assert(step('mapping_safety').completed&&[...task('mapping_safety').querySelectorAll('[data-commissioning-check]')].every(node=>node.checked),'persisted task results survive backend reload');
+ task('startup_hold');
  state.session={state:'running',mode:'workbench'};state.telemetry={valid:true,feedback_age_ms:0,write_enabled:true,hardware_connected:true,sequence:1};state.telemetryReceivedAt=Date.now();refreshLifecycleBringup();
- const live=[...document.querySelectorAll('[data-readiness-live=feedback]')];assert(live.length>=1&&live.every(node=>node.textContent==='反馈已更新'),'every feedback condition updates from the current telemetry');
+ const live=[...document.querySelectorAll('[data-readiness-live=feedback]')];assert(live.length>=1&&live.every(node=>node.textContent==='反馈已更新'),'every feedback condition outside initial connection updates from the current telemetry');
  state.telemetry.hardware_connected=false;refreshLifecycleBringup();assert(live.every(node=>node.textContent==='硬件未连接'),'connection loss updates every repeated feedback indicator');
  state.session={state:'idle'};state.telemetry=null;
  const action=JSON.parse(task('mapping_safety').querySelector('[data-setup-target]').dataset.setupTarget);await openSetupTarget(action);
@@ -420,7 +484,10 @@ app.whenReady().then(async()=>{
  const checks=args.includes('--parking-only')||args.includes('--parameter-continuity-only')||args.includes('--render-only')||args.includes('--commissioning-only')||args.includes('--execution-only')||args.includes('--completion-only')||args.includes('--completion-copy-only')?[]:await win.webContents.executeJavaScript('(()=>{try{return window.studioFixtureTestParameters();}catch(error){return {error:error.stack};}})()');
  if(checks.error)throw Error(checks.error);
  if(args.includes('--parking-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestParkingPaths()'));
- else if(args.includes('--parameter-continuity-only'))for(const [width,height] of sizes){win.setContentSize(width,height);await settle();checks.push(...(await win.webContents.executeJavaScript('window.studioFixtureTestParameterContinuity()')).map(name=>`${width}x${height}: ${name}`));}
+ else if(args.includes('--parameter-continuity-only')){
+  await win.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+  for(const [width,height] of sizes){win.setContentSize(width,height);await settle();checks.push(...(await win.webContents.executeJavaScript('window.studioFixtureTestParameterContinuity()')).map(name=>`${width}x${height}: ${name}`));}
+ }
  else if(args.includes('--completion-copy-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningCopy()'));
  else if(args.includes('--completion-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningCompletion()'));
  else if(args.includes('--execution-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestExecutionParameters()'));

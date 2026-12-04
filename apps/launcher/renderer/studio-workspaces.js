@@ -143,6 +143,7 @@ async function studioNavigate(route, {record=null}={}) {
     else render();
     if(generation!==studioRouteGeneration)return false;
     if(state.page!==page){Object.assign(state,previous);return false;}
+    if(route==='workbench:tuning'||route==='calibration:response')queueWorkbenchAdmittanceLoad();
     if(page==='workbench'&&subpage==='replay'){await refreshTeachTrajectories();if(state.page===page&&state.workbenchTab===subpage)render();}
     return true;
 }

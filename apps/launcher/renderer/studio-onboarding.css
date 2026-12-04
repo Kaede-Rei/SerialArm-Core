@@ -219,6 +219,25 @@
 .onboarding-step-editor .commission-instructions { padding-inline-start:22px; }
 .onboarding-step-editor .commission-condition { gap:16px; }
 .onboarding-step-editor .commission-condition.is-manual label { gap:10px; }
+.commission-feedback {
+  display:grid; min-width:0; gap:14px; padding:16px; background:var(--subtle);
+  border:1px solid var(--line); border-radius:10px;
+}
+.commission-feedback > header {
+  display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
+}
+.commission-feedback > header h4,.commission-feedback p { margin:0; }
+.commission-feedback > header span { color:var(--text-secondary); overflow-wrap:anywhere; }
+.commission-feedback-status { display:grid; gap:4px; }
+.commission-feedback [data-tone="ready"] { color:var(--success-foreground); }
+.commission-feedback [data-tone="warning"],.commission-feedback-error { color:var(--warning-foreground); }
+.commission-feedback-missing { display:grid; gap:6px; }
+.commission-feedback-missing ul { display:grid; gap:4px; margin:0; padding-inline-start:20px; overflow-wrap:anywhere; }
+.commission-feedback .workspace-connection { flex-wrap:wrap; }
+.commission-feedback .table-scroll { border:1px solid var(--line); border-radius:8px; background:var(--card); }
+.commission-feedback .workspace-table { min-width:580px; }
+.commission-feedback .workspace-table tbody th { text-align:start; }
+.commission-feedback-actions { margin:0; }
 .onboarding-step-editor .commissioning-path-selection {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px;
   margin-bottom:14px; padding:0 0 12px;

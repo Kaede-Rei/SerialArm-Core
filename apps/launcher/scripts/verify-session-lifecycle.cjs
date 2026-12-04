@@ -35,7 +35,8 @@ async function rendererChecks(win) {
         'inspect','refreshProfiles','adoptInspectionInfo','openLibraryEntry','collectProfileEditor',
         'profileHasUnsavedChanges','updateMotionCompletion','updateTargetDraftState','editWorkbenchTarget',
         'fillReplayEndpointDraft','workbenchTargetMayMove','synchronizeWorkbenchSession','connectWorkbench','readinessConnectionState',
-        'refreshConnectionPortControls','bindWorkbenchFineControl','profileSavedValues','profileChanges','profileGet'];
+        'refreshConnectionPortControls','bindWorkbenchFineControl','profileSavedValues','profileChanges','profileGet',
+        'queueWorkbenchAdmittanceLoad'];
     const targetStart = renderer.indexOf("        document.querySelectorAll('[data-target-joint]')");
     const targetEnd = renderer.indexOf('        setTimeout(() => refreshWorkbenchTargetFields(true)', targetStart);
     assert(targetStart >= 0 && targetEnd > targetStart);
@@ -55,11 +56,14 @@ async function rendererChecks(win) {
         const commandStateText=x=>x,workbenchTargetFeedbackReady=()=>true,workbenchTargetProblem=()=>'',graphicsAvailabilityProblem=()=>'';
         const workbenchRecoveryRequired=()=>false,modelCalibrationActive=()=>false,gainModeConfigured=()=>true;
         const workbenchConnected=()=>state.session.state==='running'&&state.session.mode==='workbench';
-        const refreshTeachTrajectories=async()=>{},loadAdmittance=async()=>{},refreshGeometryRepeatStatus=async()=>{};
+        const refreshTeachTrajectories=async()=>{},refreshGeometryRepeatStatus=async()=>{};
+        let loadAdmittance=async()=>{};
         let replayPose=[.3,.4], workbenchRequest=async()=>({motion:{id:99,state:'running'}});
         const replayStartPose=()=>replayPose,updateWorkbenchSpeed=()=>{},blockingOperation=async(_message,fn)=>{if(state.blockingBusy)return null;state.blockingBusy=true;try{return await fn();}finally{state.blockingBusy=false;}};
         let reads=0;const readProfileInput=input=>{reads++;if(input.value!=='unchanged'){state.profileEditor.core.value=Number(input.value);state.profileDirty=true;}};
-        const profileGroupForField=()=>'',setTimeout=()=>{};
+        const profileGroupForField=()=>'';
+        const scheduled=[], errors=[];
+        const setTimeout=callback=>scheduled.push(callback), toast=error=>errors.push(error);
         ${['leaveStationScope','syncStationSession'].map(name=>extract(station,name)).join('\n')}
         ${names.map(name=>extract(renderer,name)).join('\n')}
         document.body.innerHTML='<select id="profile-select"><option>A</option><option>B</option></select><input id="serial_port" value="foreign"><input id="workbench-speed" value="0.2"><button id="target-sync"></button><button id="target-zero"></button><button id="target-move"></button><input data-target-joint="0"><input data-target-range="0"><span id="target-command-state"></span>';
@@ -123,6 +127,25 @@ async function rendererChecks(win) {
         check('close flush sees focused unsaved input',profileHasUnsavedChanges()&&reads===1&&state.profileEditor.core.value===3.5);
         const profile={joint_names:['j1'],core:{model:{gravity:[0,0,-9.81],gravity_scale:{j1:1}},control:{runtime:{write_enabled:true},controller:{rigid:{kp:{j1:10},kd:{j1:1}},drag:{kd:{j1:1}}}},safety_policy:{max_kp_override:{j1:.01},max_kd_override:{j1:.01}}}};
         check('legacy PD user caps do not affect readiness',readinessConnectionState(profile).basic_calibration_prerequisites.find(x=>x.id==='hold_gains').ready);
+        synchronizeWorkbenchSession({state:'running',mode:'workbench',session_id:'feedback-start'});
+        scheduled.length=0;
+        state.runtimeStarting=true;
+        queueWorkbenchAdmittanceLoad();
+        check('a provisional session cannot start the background admittance read',scheduled.length===0);
+        state.runtimeStarting=false;
+        document.body.innerHTML='<section data-commissioning-feedback></section>';
+        queueWorkbenchAdmittanceLoad();
+        check('feedback card needs no background admittance read',scheduled.length===0);
+        document.body.innerHTML='';
+        let failRead;
+        loadAdmittance=()=>new Promise((_resolve,reject)=>failRead=reject);
+        queueWorkbenchAdmittanceLoad();
+        check('an established session still loads admittance when needed',scheduled.length===1);
+        const reading=scheduled.shift()();
+        synchronizeWorkbenchSession({state:'exited',mode:'workbench',session_id:'feedback-start'});
+        failRead(new Error('session no longer bound'));
+        await reading;
+        check('a retired background read cannot open an error dialog',errors.length===0);
         return checks;
     })().catch(error=>({fixture_error:String(error.stack||error)}))`);
     if (!Array.isArray(result)) throw Error(result.fixture_error || JSON.stringify(result));

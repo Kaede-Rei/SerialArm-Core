@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Check native startup readiness and process-exit diagnostics without hardware."""
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
 import os
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
+import bridge
 from machine import NativeSession
 
 
@@ -14,6 +19,8 @@ RESPONDING_NATIVE = '''
 import json, sys
 for line in sys.stdin:
     request = json.loads(line)
+    if request["method"] == "connect":
+        continue
     result = {"robot_state": "INACTIVE"} if request["method"] == "status" else True
     print(json.dumps({"id": request["id"], "result": result}), flush=True)
     if request["method"] == "shutdown":
@@ -46,8 +53,22 @@ class NativeSessionTests(unittest.TestCase):
     def test_start_waits_for_status_before_reporting_running(self):
         self.start(RESPONDING_NATIVE)
         self.assertEqual(self.native.seq, 1)
+        self.assertFalse(self.events)
+        self.native.announce_running()
+        self.assertEqual(self.events[-1]['state'], 'running')
         self.assertEqual(self.native.status()['state'], 'running')
         self.assertEqual(self.native.request('status'), {'robot_state': 'INACTIVE'})
+
+    def test_connect_timeout_reports_recovery_before_normal_running_announcement(self):
+        self.start(RESPONDING_NATIVE)
+        try:
+            with self.assertRaises(TimeoutError):
+                self.native.request('connect', timeout=0.05)
+            self.assertEqual(self.events[-1]['state'], 'running')
+            self.assertTrue(self.events[-1]['recovery_required'])
+            self.assertEqual(self.events[-1]['recovery_reason'], 'connect')
+        finally:
+            self.native.stop(force=True)
 
     def test_retry_after_failed_start_discards_old_diagnostics(self):
         with self.assertRaises(ValueError):
@@ -73,7 +94,7 @@ for line in sys.stdin:
 
     def test_startup_timeout_releases_process_and_device_for_retry(self):
         request = self.native.request
-        self.native.request = lambda method: request(method, timeout=0.05)
+        self.native.request = lambda method, **kwargs: request(method, timeout=0.05, **kwargs)
         device = str(Path(self.directory.name) / 'mock-device')
         with self.assertRaises(TimeoutError):
             self.native.start([sys.executable, '-u', '-c', 'import sys; sys.stdin.read()'],
@@ -81,9 +102,73 @@ for line in sys.stdin:
         self.assertIsNotNone(self.native.proc.poll())
         self.assertEqual(self.native.status()['state'], 'exited')
         self.assertEqual(self.native.leases, [])
+        self.assertFalse(any(event.get('state') == 'running' for event in self.events))
         self.native.request = request
         self.native.start([sys.executable, '-u', '-c', RESPONDING_NATIVE], os.environ.copy(), [device])
         self.assertEqual(self.native.status()['state'], 'running')
+
+
+class HardwareBridgeTests(unittest.TestCase):
+    def start_hardware(self, mode):
+        script = '''
+import json, sys
+mode = sys.argv[1]
+connected = False
+for line in sys.stdin:
+    request = json.loads(line)
+    method = request['method']
+    reply = {'id': request['id'], 'result': True}
+    if method == 'connect':
+        if mode == 'failed':
+            reply = {'id': request['id'], 'error': 'connect failed: MOTOR_BUS_CONNECT_FAILED'}
+        connected = mode == 'connected'
+    if method == 'status':
+        reply['result'] = {'hardware_connected': connected}
+    print(json.dumps(reply), flush=True)
+    if method == 'shutdown':
+        break
+'''
+        with tempfile.TemporaryDirectory(prefix='serialarm-native-bridge-') as temp:
+            native = NativeSession(bridge.emit, temp)
+            spawn_native = native.start
+            inspector = Mock()
+            inspector.inspect.return_value = {
+                'profile': 'fixture', 'profile_file': str(Path(temp) / 'profiles.yaml'), 'fingerprint': 'fixture',
+                'write_enabled': True, 'available': {'workbench': True}, 'hardware_plugin': 'fixture',
+                'resources': {'core': 'core.yaml', 'hardware': 'hardware.yaml'}, 'checks': [], 'devices': [],
+            }
+            inspector.machine_terminal.return_value = 'mock terminal'
+            profiles = Mock()
+            profiles._readiness.return_value = {'connection_readiness': {'hardware_connectable': True}}
+            rpc = json.dumps({'id': 1, 'method': 'workbench_start', 'params': {
+                'config': {'profile': 'fixture'}, 'confirmed': True, 'fingerprint': 'fixture', 'require_hardware': True,
+            }}) + '\n'
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with patch.object(bridge, 'NativeSession', return_value=native), \
+                    patch.object(bridge, 'Inspector', return_value=inspector), \
+                    patch.object(bridge, 'ProfileLibrary', return_value=profiles), \
+                    patch.object(bridge.signal, 'signal'), patch('sys.stdin', io.StringIO(rpc)), \
+                    patch.object(native, 'start', side_effect=lambda _argv, env, _devices:
+                                 spawn_native([sys.executable, '-u', '-c', script, mode], env, [])), \
+                    redirect_stdout(stdout), redirect_stderr(stderr):
+                bridge.main()
+            messages = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        reply = next(message for message in messages if message.get('id') == 1)
+        running = [message for message in messages if message.get('event') == 'session' and message.get('state') == 'running']
+        return reply, running
+
+    def test_hardware_start_reports_running_after_confirmed_connection(self):
+        reply, running = self.start_hardware('connected')
+        self.assertTrue(reply['result']['hardware_connected'])
+        self.assertEqual(len(running), 1)
+        self.assertEqual(running[0]['session_id'], reply['result']['session_id'])
+
+    def test_hardware_start_does_not_report_running_on_definite_failure(self):
+        for mode, expected in (('failed', '无法连接执行器通信设备'), ('unconfirmed', '原生工作台未确认真机连接')):
+            with self.subTest(mode=mode):
+                reply, running = self.start_hardware(mode)
+                self.assertIn(expected, reply['error']['message'])
+                self.assertFalse(running)
 
 
 if __name__ == '__main__':

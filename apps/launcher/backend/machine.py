@@ -71,9 +71,10 @@ class NativeSession:
             self.stderr_reader = threading.Thread(target=self._read_stderr, args=(self.proc,self.state['session_id']), daemon=True)
             self.reader.start(); self.stderr_reader.start()
         # A spawned terminal can still fail while loading its config or native
-        # libraries. Only report a connected workspace after the IPC is ready.
+        # libraries. The bridge publishes the session after binding its Profile
+        # and confirming the hardware connection when required.
         try:
-            self.request('status')
+            self.request('status', notify_timeout=False)
         except BaseException:
             # Startup has only sent a read-only status request, so the terminal
             # has not received any activation or motion command. Close its
@@ -93,6 +94,12 @@ class NativeSession:
         with self.mutex:
             if self.state.get('state') != 'running':
                 raise ValueError(self.state.get('exit_error') or 'native process exited during startup')
+            return self.status()
+
+    def announce_running(self):
+        with self.mutex:
+            if self.state.get('state') != 'running':
+                raise ValueError(self.state.get('exit_error') or 'native process exited before connection was confirmed')
             self.emit({'event': 'session', **self.state})
             return self.status()
 
@@ -143,7 +150,7 @@ class NativeSession:
                 self.emit({'event': 'native_log', 'data': line[-8192:],
                            'session_id': session_id, 'session_pid': proc.pid})
 
-    def request(self, method, params=None, timeout=8, cancel_event=None):
+    def request(self, method, params=None, timeout=8, cancel_event=None, *, notify_timeout=True):
         if not isinstance(method, str) or not method or len(method) > 128: raise ValueError('invalid native request method')
         if params is None: params = {}
         if not isinstance(params, dict): raise ValueError('native request params must be an object')
@@ -175,7 +182,8 @@ class NativeSession:
                 if self.state.get('state') == 'running':
                     self.state['recovery_required'] = True
                     self.state['recovery_reason'] = method
-                    self.emit({'event': 'session', **self.state})
+                    if notify_timeout:
+                        self.emit({'event': 'session', **self.state})
             raise TimeoutError('native session request timed out; state unknown, force disconnect after making hardware safe')
         message = request['message'] or {}
         if message.get('error'): raise ValueError(message['error'])

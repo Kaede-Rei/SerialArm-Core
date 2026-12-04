@@ -55,7 +55,7 @@ function studioHardwarePage() {
     } else if(selected.kind==='joint'){
         const actuators=profileUsesDamiao(editor) ? editor.hardware?.damiao?.actuators?.[selected.name] : undefined;
         const joint=editor.core?.calibration?.joints?.[selected.name];
-        const assignments=actuators ? `<section class="studio-device-fields"><h3>${busyText('执行器地址与类型','Actuator address and type')}</h3>${profileTree(actuators,['hardware','damiao','actuators',selected.name])}</section>` : '';
+        const assignments=actuators ? `<section class="studio-device-fields"><header class="profile-hardware-section-head"><h3>${busyText('执行器地址与类型','Actuator address and type')}</h3>${actuatorIdRadixControlHtml()}</header>${profileTree(actuators,['hardware','damiao','actuators',selected.name])}</section>` : '';
         fields=assignments+`<section class="studio-device-fields"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${joint?profileTree(joint,['core','calibration','joints',selected.name]):`<p class="hint">${busyText('当前关节尚未配置映射','No mapping is configured for this joint')}</p>`}</section>`;
     } else {
         const driver=structuredClone(editor.hardware || {});

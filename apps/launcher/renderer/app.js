@@ -524,7 +524,7 @@ function resetProfileWorkspaceState() {
     for (const [key,value] of Object.entries(profileWorkspaceDefaults)) if (!preserve.has(key)) state[key]=structuredClone(value);
     state.profileMissingTarget=null;
     state.workbenchEpoch=(state.workbenchEpoch || 0)+1;
-    state.setupReturn=null;state.setupFocus=null;state.studioRouteReturn=null;state.geometryRecordId=null;state.geometryExperimentId=null;state.commissioningContext=null;state.commissioningDrafts={};state.commissioningResults={};state.profileSavedForSession=false;state.profileSaveNotice=false;
+    state.setupReturn=null;state.setupFocus=null;state.commissioningFeedbackError='';state.studioRouteReturn=null;state.geometryRecordId=null;state.geometryExperimentId=null;state.commissioningContext=null;state.commissioningDrafts={};state.commissioningResults={};state.profileSavedForSession=false;state.profileSaveNotice=false;
     state.profileDirty=false;state.profileGroup='model';clearProfileFormState();
     state.profileInteractionGoal=null;state.responseAnalysis=null;state.responseRecording=null;state.gravityVerifyDraft=null;
     state.savePreview=null;state.pendingTarget=null;state.pendingMotionId=null;
@@ -1169,8 +1169,9 @@ function commissioningDraft(step) {
 function commissioningText(value) {
     return typeof value==='string'?value:state.language==='en'?value?.label_en || value?.text_en || value?.label || value?.text || '':value?.label || value?.text || '';
 }
-function commissioningConditionsHtml(step) {
-    const review=commissioningReview(step),manual=new Map(review?.keys || []),draft=review?commissioningDraft(step):{},conditions=step.requirements || [];
+function commissioningConditionsHtml(step, { modelOnly = false } = {}) {
+    const review=commissioningReview(step),manual=new Map(review?.keys || []),draft=review?commissioningDraft(step):{};
+    const conditions = (step.requirements || []).filter(item => !modelOnly || item.id.startsWith('model_check__'));
     const satisfied=status=>['verified','recorded','configured','passed','complete','completed'].includes(status);
     return `<ul class="commission-conditions">${conditions.map(item=>{
         const label=state.language==='en'?item.label_en || item.label:item.label;
@@ -1195,7 +1196,25 @@ function commissioningMeasurementHtml(step) {
     if(measurement.artifact_path)results.push(studioFilePathHtml(measurement.artifact_path));
     return results.join('');
 }
+function modelConnectionTaskHtml(step, path) {
+    const draft = commissioningDraft(step);
+    const references = (step.actions || []).filter(action => action.page === 'model' || action.page === 'diagnostics')
+        .map(action => setupActionHtml({page:action.page, commissioning_task:step.id, commissioning_path:path},
+            action.page === 'model' ? busyText('查看模型','Inspect model') : busyText('查看完整诊断','Open full diagnostics')));
+    return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}">
+        ${commissioningFeedbackHtml(step, path)}
+        <section class="commission-task-section">
+            <h4>${busyText('核对模型','Review the model')}</h4>
+            ${commissioningConditionsHtml(step, {modelOnly:true})}
+            <label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span>
+                <textarea rows="2" maxlength="600" data-commissioning-note>${esc(draft.note || '')}</textarea>
+            </label>
+            <div class="workspace-actions">${references.join('')}</div>
+        </section>
+    </div>`;
+}
 function commissioningTaskHtml(step, path) {
+    if (step.id === 'model_connection' && !step.view_only) return modelConnectionTaskHtml(step, path);
     const en=state.language==='en',review=commissioningReview(step),draft=review?commissioningDraft(step):null;
     const instructions=en?step.instructions_en || step.instructions:step.instructions;
     const actions=step.actions || [],blockers=en?step.blockers_en || step.blockers:step.blockers;
@@ -1232,13 +1251,14 @@ async function syncInspectionPermissions(readiness) {
     }
     return true;
 }
-async function saveCommissioningInspection(task) {
+async function saveCommissioningInspection(task, { verifyFeedback = false } = {}) {
     const step=commissioningTask(task.dataset.commissioningTask,task.dataset.commissioningTaskPath);
     if(!step||step.view_only)return;
     const answers={...commissioningDraft(step)};
     task.querySelectorAll('[data-commissioning-check]').forEach(node=>answers[node.dataset.commissioningCheck]=node.checked);
     answers.note=task.querySelector('[data-commissioning-note]')?.value || '';
-    state.readiness=await api.request('readiness_record',{config:state.config,stage:step.record_stage || step.id,answers});
+    state.readiness=await api.request('readiness_record',{config:state.config,stage:step.record_stage || step.id,answers,
+        ...(verifyFeedback ? {verify_feedback:true} : {})});
     if(step.id==='observation_validation'&&state.observationAcceptance)state.observationAcceptance={...state.observationAcceptance,observation_validated:state.readiness.configuration_summary?.validation?.observation_validated===true,requires_reconnect:state.readiness.requires_reconnect===true};
     delete state.commissioningDrafts[commissioningTaskKey(step)];
     const current=commissioningTask(step.id,task.dataset.commissioningTaskPath),remaining=(current?.requirements || []).filter(item=>item.required!==false&&!['verified','recorded','configured','passed','complete','completed'].includes(item.status));
@@ -1247,6 +1267,72 @@ async function saveCommissioningInspection(task) {
     if(await syncInspectionPermissions(state.readiness))state.commissioningResults[commissioningTaskKey(step)]+=busyText('；重新连接后应用当前许可','; reconnect to apply current permissions');
     await refreshLibrary();render();
 }
+async function commissioningFeedbackOperation(message, action) {
+    if (state.blockingBusy) return;
+    const scope = state;
+    scope.commissioningFeedbackError = '';
+    try {
+        return await blockingOperation(message, async () => {
+            try { return await action(); }
+            catch (error) {
+                const diagnostic = error?.serialarm;
+                const reason = localizedError(diagnostic?.message || error?.message || error);
+                const guidance = {
+                    MOTOR_CONNECTION_FAILED: busyText('核对串口路径、访问权限和 USB-CAN 连接', 'Check the serial port path, access permissions and USB-CAN connection'),
+                    MOTOR_FEEDBACK_FAILED: busyText('核对电机供电、CAN 接线和电机 ID', 'Check motor power, CAN wiring and actuator IDs'),
+                    FEEDBACK_TIMEOUT: busyText('核对电机供电、CAN 接线和电机 ID', 'Check motor power, CAN wiring and actuator IDs')
+                }[diagnostic?.code];
+                scope.commissioningFeedbackError = guidance ? `${reason} · ${guidance}` : reason;
+                return false;
+            }
+        });
+    } finally {
+        if (state === scope) refreshCommissioningFeedback();
+    }
+}
+async function recheckCommissioningFeedback() {
+    const scope = state, config = { ...state.config };
+    if (!await inspect({captureInputs:false})) return false;
+    const readiness = await api.request('readiness', {config});
+    if (state !== scope || JSON.stringify(state.config) !== JSON.stringify(config)) return false;
+    state.readiness = readiness;
+    return true;
+}
+function runCommissioningFeedbackAction(task, button) {
+    if (state.blockingBusy || state.runtimeStarting || state.parkingBusy) return;
+    const action = button.dataset.feedbackAction;
+    const path = task.dataset.commissioningTaskPath;
+    const target = options => openSetupTarget({...options, commissioning_task:'model_connection', commissioning_path:path});
+    if (action === 'configure') return operation(() => target(JSON.parse(button.dataset.feedbackTarget)));
+    if (action === 'diagnostics') return operation(() => target({page:'diagnostics'}));
+    if (action === 'connect') return startWorkbench({requireHardware:true});
+    if (action === 'next') {
+        const steps = onboardingSteps(path).foundation;
+        const next = steps[steps.findIndex(step => step.id === 'model_connection') + 1];
+        if (next) onboardingOpenTask(next.id, path);
+        return;
+    }
+    if (action === 'disconnect') return commissioningFeedbackOperation(busyText('正在断开工作台','Disconnecting workspace'), async () => {
+        const sample = state.telemetry || {};
+        const offline = sample.backend === 'mock' || (sample.write_enabled ?? state.info?.write_enabled) === false;
+        const reconnect = state.modelReloadPending && sample.robot_state === 'INACTIVE';
+        if (!workbenchConnected() || (!offline && !reconnect))
+            throw new Error(busyText('会话状态已变化，请重新检查','The session changed. Check its status again'));
+        await requestWorkbenchStop();
+        await recheckCommissioningFeedback();
+    });
+    if (action === 'recheck') return commissioningFeedbackOperation(busyText('正在重新检查连接条件','Checking connection prerequisites'), recheckCommissioningFeedback);
+    if (action === 'retry') return commissioningFeedbackOperation(busyText('正在重新读取反馈','Reading feedback again'), async () => {
+        const sample = state.telemetry;
+        if (!workbenchConnected() || sample?.write_enabled !== true || sample.hardware_connected !== true || sample.robot_state !== 'INACTIVE')
+            throw new Error(busyText('请确认真机已连接并保持失能','Confirm that the hardware is connected and inactive'));
+        applyWorkbenchSnapshot(await workbenchRequest('observe'));
+    });
+    if (action === 'record' || action === 'save-model') return commissioningFeedbackOperation(
+        busyText('正在保存检查结果','Saving inspection results'),
+        () => saveCommissioningInspection(task, {verifyFeedback:action === 'record'}));
+}
+
 function bindCommissioningTasks() {
     bindOnboardingNavigation();
     document.querySelectorAll('[data-commissioning-task]').forEach(task=>{
@@ -1262,6 +1348,8 @@ function bindCommissioningTasks() {
         task.querySelectorAll('[data-commissioning-check]').forEach(field=>field.onchange=update);
         const note=task.querySelector('[data-commissioning-note]');if(note)note.oninput=update;
         const save=task.querySelector('[data-commissioning-save]');if(save)save.onclick=()=>blockingOperation(busyText('正在保存检查结果','Saving inspection results'),()=>saveCommissioningInspection(task));
+        const feedback=task.querySelector('[data-feedback-action]');
+        if(feedback)feedback.onclick=()=>runCommissioningFeedbackAction(task,feedback);
         update();
     });
     document.querySelectorAll('[data-commissioning-return]').forEach(button=>button.onclick=()=>operation(returnToCommissioning));
@@ -1287,7 +1375,7 @@ function onboardingState() {
     return state.onboarding;
 }
 function onboardingLabel(step) {
-    const labels = {model_connection:['模型与能力','Model and capabilities'],mapping_safety:['映射与边界','Mapping and limits'],startup_hold:['保持与逐轴运动','Holding and joint motion'],stop_fault_check:['停止与故障检查','Stopping and faults']};
+    const labels = {mapping_safety:['映射与边界','Mapping and limits'],startup_hold:['保持与逐轴运动','Holding and joint motion'],stop_fault_check:['停止与故障检查','Stopping and faults']};
     return labels[step.id]?.[state.language==='en'?1:0] || (state.language==='en'?step.label_en || step.label:step.label);
 }
 function onboardingSteps(path = state.commissioningViewedPath || state.readiness?.commissioning?.selected_path) {
@@ -1362,11 +1450,6 @@ function onboardingGoalsHtml() {
     ],all=[...steps.optional,...steps.path];
     return `<div class="onboarding-goals">${groups.map(([title,description,ids])=>`<section class="onboarding-goal-group"><header><h2>${title}</h2><p class="hint">${description}</p></header><div>${ids.map(id=>all.find(step=>step.id===id)).filter(Boolean).map(step=>onboardingTaskButton(step,{compact:true})).join('')}</div></section>`).join('')}</div>`;
 }
-function onboardingTaskContextHtml(step) {
-    const info=state.info || {},model=state.profileEditor?.core?.model || state.capabilityProfile?.core?.model || {};
-    if(step.id==='model_connection')return `<section class="onboarding-model-summary"><dl><dt>${busyText('受控链','Control chain')}</dt><dd>${esc(info.base_frame || model.base_frame || '—')} → ${esc(info.tool_frame || model.tool_frame || '—')}</dd><dt>${busyText('受控关节','Controlled joints')}</dt><dd>${esc((state.profileEditor?.joint_names || model.joint_names || info.joint_names || []).join('、') || '—')}</dd><dt>${busyText('硬件驱动','Hardware driver')}</dt><dd>${esc(info.hardware_plugin || state.profileEditor?.profile_entry?.hardware?.plugin || '—')}</dd></dl><div class="workspace-actions">${setupActionHtml({page:'profile_setup',group:'model',commissioning_task:step.id},busyText('模型参数','Model parameters'))}${setupActionHtml({page:'profile_setup',group:'hardware',commissioning_task:step.id},busyText('核对硬件配置','Review hardware settings'))}</div></section>`;
-    return '';
-}
 function onboardingTaskPageHtml() {
     const view=onboardingState(),commissioning=state.readiness.commissioning,path=state.commissioningViewedPath || commissioning.selected_path,steps=onboardingSteps(path);
     let step=[...steps.foundation,...steps.path,...steps.optional].find(item=>item.id===view.task);
@@ -1376,7 +1459,7 @@ function onboardingTaskPageHtml() {
     const index=items.findIndex(item=>item.id===step.id),next=items[index+1];
     const picker=`<label class="onboarding-step-picker"><span>${busyText('当前任务','Current task')}</span><select data-onboarding-task-select>${items.map(item=>`<option value="${esc(item.id)}" data-path="${esc(item.control_path || path)}" ${item.id===step.id?'selected':''}>${esc(onboardingLabel(item))}${item.completed?busyText('（已完成）',' (Complete)'):''}</option>`).join('')}</select></label>`;
     const taskNavigation=optional?steps.optional.map(item=>onboardingTaskButton(item,{compact:true})).join(''):steps.foundation.map(item=>onboardingTaskButton(item,{compact:true})).join('')+`<div class="onboarding-step-group-label">${busyText('路径专项','Control-path tasks')}</div>`+steps.path.map(item=>onboardingTaskButton(item,{compact:true})).join('');
-    const content=`<div class="onboarding-step-layout"><aside class="onboarding-step-navigation">${picker}<div class="onboarding-section-heading"><h2>${optional?busyText('优化任务','Optimization tasks'):busyText('基础接入','Foundation commissioning')}</h2></div><nav aria-label="${busyText('接入任务步骤','Commissioning task steps')}">${taskNavigation}</nav><p class="hint">${busyText('步骤可以往返；查看与编辑不以运动检查完成为前提','Steps can be revisited; viewing and editing do not require completed motion checks')}</p></aside><section class="onboarding-step-editor"><header class="onboarding-task-heading" tabindex="-1"><div><span class="eyebrow">${optional?busyText('优化任务','Optimization task'):pathTask?`${esc(path)} ${busyText('路径专项','path task')}`:busyText(`基础接入 ${index+1} / ${steps.foundation.length+1}`,`Foundation ${index+1} / ${steps.foundation.length+1}`)}</span><h2>${esc(onboardingLabel(step))}</h2></div>${commissioningTaskStatusHtml(step)}</header>${pathTask?commissioningPathHtml(commissioning,path):''}${onboardingTaskContextHtml(step)}${commissioningTaskHtml(step,step.control_path || path)}<footer class="onboarding-task-footer"><button type="button" class="button" data-onboarding-view="${optional?'goals':'overview'}">${busyText(optional?'返回优化目标':'返回接入总览',optional?'Back to goals':'Back to overview')}</button>${next?`<button type="button" class="button" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(path)}">${busyText('下一任务','Next task')}${icon('arrow')}</button>`:''}</footer></section></div>`;
+    const content=`<div class="onboarding-step-layout"><aside class="onboarding-step-navigation">${picker}<div class="onboarding-section-heading"><h2>${optional?busyText('优化任务','Optimization tasks'):busyText('基础接入','Foundation commissioning')}</h2></div><nav aria-label="${busyText('接入任务步骤','Commissioning task steps')}">${taskNavigation}</nav><p class="hint">${busyText('步骤可以往返；查看与编辑不以运动检查完成为前提','Steps can be revisited; viewing and editing do not require completed motion checks')}</p></aside><section class="onboarding-step-editor"><header class="onboarding-task-heading" tabindex="-1"><div><span class="eyebrow">${optional?busyText('优化任务','Optimization task'):pathTask?`${esc(path)} ${busyText('路径专项','path task')}`:busyText(`基础接入 ${index+1} / ${steps.foundation.length+1}`,`Foundation ${index+1} / ${steps.foundation.length+1}`)}</span><h2>${esc(onboardingLabel(step))}</h2></div>${commissioningTaskStatusHtml(step)}</header>${pathTask?commissioningPathHtml(commissioning,path):''}${commissioningTaskHtml(step,step.control_path || path)}<footer class="onboarding-task-footer"><button type="button" class="button" data-onboarding-view="${optional?'goals':'overview'}">${busyText(optional?'返回优化目标':'返回接入总览',optional?'Back to goals':'Back to overview')}</button>${next && (step.id !== 'model_connection' || step.view_only)?`<button type="button" class="button" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(path)}">${busyText('下一任务','Next task')}${icon('arrow')}</button>`:''}</footer></section></div>`;
     return typeof studioContextWorkspaceHtml==='function'?studioContextWorkspaceHtml(content,'lifecycle'):content;
 }
 function newArmStagesHtml() {
@@ -1416,6 +1499,7 @@ function bindOnboardingNavigation() {
 }
 function refreshLifecycleBringup() {
     if(state.page!=='lifecycle')return;
+    refreshCommissioningFeedback();
     for (const [key,html] of [['feedback',readinessFeedbackStatusHtml()],['observer',readinessObserverStatusHtml()],['gravity',readinessGravityStatusHtml()]]) {
         for(const node of document.querySelectorAll(`[data-readiness-live="${key}"]`))if(node.innerHTML!==html)node.innerHTML=html;
     }
@@ -1622,6 +1706,51 @@ function gainSourceLabel(value) {
     return labels[value]?.[state.language === 'en' ? 1 : 0] || value || '—';
 }
 function profileGet(draft, path) { return path.reduce((item, key) => item?.[key], draft); }
+let actuatorIdRadix = 10;
+function isActuatorIdField(path) {
+    return path.length === 5 && path.slice(0, 3).join('.') === 'hardware.damiao.actuators' &&
+        ['motor_id', 'master_id'].includes(path[4]);
+}
+function formatActuatorId(value) {
+    return actuatorIdRadix === 16 && Number.isInteger(value) && value >= 0 ? '0x' + value.toString(16).toUpperCase() : String(value);
+}
+function parseActuatorId(text) {
+    const value = text.trim();
+    if (/^0x[0-9a-f]+$/i.test(value)) return Number.parseInt(value.slice(2), 16);
+    const valid = actuatorIdRadix === 16 ? /^[0-9a-f]+$/i : /^[0-9]+$/;
+    if (!valid.test(value)) throw new Error(actuatorIdRadix === 16
+        ? busyText('请输入十六进制整数，例如 0x11', 'Enter a hexadecimal integer, such as 0x11')
+        : busyText('请输入十进制整数，或使用 0x 前缀输入十六进制', 'Enter a decimal integer or use the 0x prefix for hexadecimal'));
+    return Number.parseInt(value, actuatorIdRadix);
+}
+function actuatorIdRadixControlHtml() {
+    const button = (radix, label) => `<button type="button" data-actuator-id-radix="${radix}" aria-pressed="${actuatorIdRadix === radix}" class="${actuatorIdRadix === radix ? 'active' : ''}">${label}</button>`;
+    return `<div class="actuator-id-radix" data-studio-subpage-nav="actuator-id-radix" role="group" aria-label="${busyText('执行器 ID 进制', 'Actuator ID base')}">${button(10, busyText('十进制', 'Decimal'))}${button(16, busyText('十六进制', 'Hexadecimal'))}</div>`;
+}
+function switchActuatorIdRadix(radix) {
+    if (radix === actuatorIdRadix) return;
+    const fields = [...document.querySelectorAll('[data-actuator-id]')].map(input => ({
+        input, path:JSON.parse(input.dataset.profileField)
+    }));
+    for (const {input, path} of fields) {
+        const value = profileGet(state.profileEditor, path);
+        if (input.value === (value == null ? '' : formatActuatorId(value))) continue;
+        try { readProfileInput(input); } catch { /* Keep invalid drafts visible and marked for correction. */ }
+    }
+    actuatorIdRadix = radix;
+    for (const {input, path} of fields) {
+        const value = profileGet(state.profileEditor, path);
+        if (state.profileRawInputs?.[path.join('.')] === undefined)
+            input.value = value == null ? '' : formatActuatorId(value);
+    }
+    for (const button of document.querySelectorAll('[data-actuator-id-radix]')) {
+        const selected = Number(button.dataset.actuatorIdRadix) === radix;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    }
+    refreshProfileConstraintAttrs();
+    refreshProfileCenterState();
+}
 function parameterDisplayNumber(value) {
     if (!Number.isFinite(value) || value === 0) return String(value);
     return String(Number(value.toPrecision(7)));
@@ -1642,11 +1771,13 @@ function profileConstraint(path) {
     return rule;
 }
 function refreshProfileConstraintAttrs() {
-    for(const input of document.querySelectorAll('input[type=number][data-profile-field]')){
-        const rule=profileConstraint(JSON.parse(input.dataset.profileField));
-        for(const key of ['min','max'])if(Number.isFinite(rule[key]))input.setAttribute(key,String(rule[key]));else input.removeAttribute(key);
+    for(const input of document.querySelectorAll('input[data-profile-field]:is([type=number],[data-actuator-id])')){
+        const path=JSON.parse(input.dataset.profileField),rule=profileConstraint(path);
+        if(input.type==='number')for(const key of ['min','max']){
+            if(Number.isFinite(rule[key]))input.setAttribute(key,String(rule[key]));else input.removeAttribute(key);
+        }
         const hint=input.closest('.parameter-field')?.querySelector('[id$="-hint"]');
-        if(hint&&Object.keys(rule).length)hint.textContent=profileConstraintHint(rule);
+        if(hint&&Object.keys(rule).length)hint.textContent=profileConstraintHint(rule,path);
     }
     // A shared column note is valid only while every axis has the same bound.
     const shared=new Map();
@@ -1657,7 +1788,7 @@ function refreshProfileConstraintAttrs() {
     }
     for(const [id,inputs] of shared) {
         const note=document.getElementById(id);if(!note)continue;
-        const hints=inputs.map(input=>profileConstraintHint(profileConstraint(JSON.parse(input.dataset.profileField))));
+        const hints=inputs.map(input=>{const path=JSON.parse(input.dataset.profileField);return profileConstraintHint(profileConstraint(path),path);});
         const common=hints.every(hint=>hint===hints[0]);
         note.hidden=!common;
         if(common) {const label=note.querySelector('b').textContent;note.replaceChildren(Object.assign(document.createElement('b'),{textContent:label}),document.createTextNode(' '+hints[0]));}
@@ -1674,26 +1805,28 @@ function refreshProfileConstraintAttrs() {
         });
     }
 }
-function profileConstraintHint(rule) {
+function profileConstraintHint(rule, path = []) {
     const detail=state.language==='en'?rule.hint_en || '':rule.hint || '';
     const parts=[];
+    const format=isActuatorIdField(path)?formatActuatorId:parameterDisplayNumber;
     if(rule.choices)return detail||busyText('仅允许 ','Allowed: ')+rule.choices.map(item=>item?.value??item).join(', ');
     else {
-        if(Number.isFinite(rule.min))parts.push(`${rule.exclusive_min?'>':'≥'} ${parameterDisplayNumber(rule.min)}`);
-        if(Number.isFinite(rule.max))parts.push(`≤ ${parameterDisplayNumber(rule.max)}`);
+        if(Number.isFinite(rule.min))parts.push(`${rule.exclusive_min?'>':'≥'} ${format(rule.min)}`);
+        if(Number.isFinite(rule.max))parts.push(`≤ ${format(rule.max)}`);
     }
     if(rule.integer)parts.push(busyText('整数','integer'));
-    const bounds=parts.join('，'),explanation=bounds&&state.language!=='en'?detail.replace(/^(?:范围 [^；]+|大于等于 0|大于 0|非负整数|正整数|非负)(?:；|$)/,''):detail;
+    const bounds=parts.join('，'),explanation=bounds&&state.language!=='en'?detail.replace(/^(?:范围 [^；]+|大于等于 0|大于 0|非负整数|正整数|非负|整数)(?:；|$)/,''):detail;
     return [bounds,explanation].filter(Boolean).join('；');
 }
 function validateProfileConstraint(path,value) {
     const rule=profileConstraint(path);
+    const format=isActuatorIdField(path)?formatActuatorId:String;
     if(!Object.keys(rule).length)return;
     if(typeof value!=='number'||!Number.isFinite(value))throw Error(busyText('请输入有限数值','Enter a finite number'));
     if(rule.integer&&!Number.isInteger(value))throw Error(busyText('请输入整数','Enter an integer'));
-    if(rule.choices&&!rule.choices.some(item=>(item?.value??item)===value))throw Error(profileConstraintHint(rule));
-    if(Number.isFinite(rule.min)&&(rule.exclusive_min?value<=rule.min:value<rule.min))throw Error(busyText(rule.exclusive_min?'必须大于 ':'不能小于 ',rule.exclusive_min?'Must be greater than ':'Must be at least ')+rule.min);
-    if(Number.isFinite(rule.max)&&value>rule.max)throw Error(busyText('不能大于 ','Must be at most ')+rule.max);
+    if(rule.choices&&!rule.choices.some(item=>(item?.value??item)===value))throw Error(profileConstraintHint(rule,path));
+    if(Number.isFinite(rule.min)&&(rule.exclusive_min?value<=rule.min:value<rule.min))throw Error(busyText(rule.exclusive_min?'必须大于 ':'不能小于 ',rule.exclusive_min?'Must be greater than ':'Must be at least ')+format(rule.min));
+    if(Number.isFinite(rule.max)&&value>rule.max)throw Error(busyText('不能大于 ','Must be at most ')+format(rule.max));
 }
 function profileField(path, value, labelOverride = '', shared = null) {
     profileSavedValues();
@@ -1713,6 +1846,7 @@ function profileField(path, value, labelOverride = '', shared = null) {
             '';
     let input;
     if (hardwareChoice) input = hardwareChoice;
+    else if (isActuatorIdField(path)) input = `<input type="text" data-actuator-id spellcheck="false" ${data} value="${value == null ? '' : esc(formatActuatorId(value))}">`;
     else if(rule.choices)input=`<select ${data} ${readonly?'disabled':''}>${rule.choices.map(item=>{const choice=item?.value??item,label=path.at(-1)==='direction'?(choice===1?busyText('同向（+1）','Same direction (+1)'):busyText('反向（−1）','Reversed (−1)')):state.language==='en'?item?.label_en||item?.label||choice:item?.label||choice;return `<option value="${esc(choice)}" ${value===choice?'selected':''}>${esc(label)}</option>`;}).join('')}</select>`;
     else if (opts) input = `<select ${data} ${readonly ? 'disabled' : ''}>${opts.map(o => `<option value="${esc(o)}" ${value === o ? 'selected' : ''}>${esc(parkingStrategy?parkingStrategyLabel(o):profileOptionLabel(o))}</option>`).join('')}</select>`;
     else if (typeof value === 'boolean') input = `<div class="parameter-switch" data-switch-state="${value ? 'on' : 'off'}"><span class="switch-value switch-on">ON</span><input type="checkbox" role="switch" aria-label="${esc(label)}" aria-checked="${value}" ${data} ${value ? 'checked' : ''} ${readonly ? 'disabled' : ''}><span class="switch-value switch-off">OFF</span></div>`;
@@ -1723,7 +1857,7 @@ function profileField(path, value, labelOverride = '', shared = null) {
     else return '';
     const required = id === 'profile_entry.hardware.plugin' || /^hardware\.damiao\.actuators\.[^.]+\.motor_type$/.test(id) || /^hardware\.buses\.[^.]+\.(type|backend|device)$/.test(id);
     const missingValue = required && typeof value === 'string' && !value.trim();
-    const fieldHint = missingValue ? (state.language === 'en' ? 'Required for a real hardware connection' : '连接真实硬件前填写') : profileConstraintHint(rule);
+    const fieldHint = missingValue ? (state.language === 'en' ? 'Required for a real hardware connection' : '连接真实硬件前填写') : profileConstraintHint(rule,path);
     const err = state.profileFieldErrors?.[id] || (state.profileError?.startsWith(id) ? state.profileError : '');
     const descriptions = [shared?.unitId, shared?.hintId, !shared?.unitId && parameterUnit && `${fieldId}-quantity-unit`, units && `${fieldId}-units`, !shared?.hintId && fieldHint && `${fieldId}-hint`, err && `${fieldId}-error`].filter(Boolean);
     const unitMarkup = parameterUnit && !shared?.unitId ? `<small id="${fieldId}-quantity-unit" data-parameter-unit>${esc(parameterUnit)}</small>` : '';
@@ -1856,7 +1990,7 @@ function profileAxisTableHtml(editor, columns, className = '') {
         const paths=names.map((joint,row)=>column.pathFor(joint,row));
         const common=values=>values.length && values.every(value=>value===values[0]) ? values[0] : '';
         const unit=common(paths.map(path=>profileParameterUnit(path,editor)));
-        const hint=common(paths.map(path=>profileConstraintHint(profileConstraint(path))));
+        const hint=common(paths.map(path=>profileConstraintHint(profileConstraint(path),path)));
         const id=`profile-column-${encodeURIComponent(JSON.stringify(paths[0] || [className,index]))}`;
         return {...column,paths,unit,hint,unitId:unit?`${id}-unit`:'',hintId:hint?`${id}-hint`:''};
     });
@@ -2319,12 +2453,13 @@ function profileHardwareBody(editor, mapping) {
     if (mapping) {
         const complete = damiao && profileJointTemplateMissing(editor,'hardware')
             ? `<button type="button" class="button" data-profile-complete="hardware">${busyText('补齐执行器字段','Add missing actuator fields')}</button>` : '';
+        const actuatorTable = damiao ? profileJointTableHtml(editor,'hardware') : '';
         const assignments = damiao
-            ? profileJointTableHtml(editor,'hardware') || `<p class="hint">${busyText('先在驱动与总线页导入或初始化硬件配置','Import or initialize hardware in the driver and buses section first')}</p>`
+            ? actuatorTable || `<p class="hint">${busyText('先在驱动与总线页导入或初始化硬件配置','Import or initialize hardware in the driver and buses section first')}</p>`
             : `<p class="hint">${busyText('执行器字段由当前驱动定义，在驱动与总线页编辑硬件配置','Edit driver-defined actuator fields in Driver and buses')}</p>`;
         const completeJoints = profileJointTemplateMissing(editor,'mapping')
             ? `<button type="button" class="button" data-profile-complete="mapping">${busyText('补齐映射字段','Add missing mapping fields')}</button>` : '';
-        return `<div class="profile-hardware-mapping"><section><header class="profile-hardware-section-head"><h3>${busyText('执行器对应','Actuator assignments')}</h3>${complete}</header>${assignments}</section><section><header class="profile-hardware-section-head"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${completeJoints}</header>${profileJointTableHtml(editor,'mapping')}</section></div>`;
+        return `<div class="profile-hardware-mapping"><section><header class="profile-hardware-section-head"><h3>${busyText('执行器对应','Actuator assignments')}</h3><div class="actions">${actuatorTable ? actuatorIdRadixControlHtml() : ''}${complete}</div></header>${assignments}</section><section><header class="profile-hardware-section-head"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${completeJoints}</header>${profileJointTableHtml(editor,'mapping')}</section></div>`;
     }
     const hardware = structuredClone(editor.hardware || {});
     if (damiao && hardware.damiao) delete hardware.damiao.actuators;
@@ -2393,9 +2528,10 @@ function rebaseProfileDraft(fresh,savedPrefixes=[]) {
     for(const map of [state.profileFieldErrors,state.profileRawInputs])for(const id of Object.keys(map || {}))if(saved(id))delete map[id];
     state.profileDirty=profileChanges().length>0;
 }
-function profileValueText(value) {
+function profileValueText(value, path = []) {
     if(value===undefined)return busyText('未设置','Not set');
     if(typeof value==='boolean')return value?'ON':'OFF';
+    if(typeof value==='number'&&isActuatorIdField(path))return formatActuatorId(value);
     return typeof value==='object'?JSON.stringify(value):String(value);
 }
 function profileFieldTitle(path) {
@@ -2405,7 +2541,7 @@ function profileFieldTitle(path) {
 }
 function profileReviewHtml(changes) {
     const selection=state.profileReviewSelection || (state.profileReviewSelection=changes.filter(item=>!item.error).map(item=>item.id));
-    return `<section class="profile-review"><div class="setup-editor-head"><div><h2 class="section-title">${busyText('改动审阅','Review changes')}</h2><p class="hint">${busyText('勾选要保存的字段；其余修改继续保留在共享草稿中','Select fields to save; all other changes remain in the shared draft')}</p></div><button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button></div><div class="profile-review-toolbar"><label class="profile-review-select-all"><input type="checkbox" data-profile-review-all ${changes.length&&changes.every(item=>selection.includes(item.id))?'checked':''}>${busyText('全选改动','Select all changes')}</label><span data-profile-selection-count>${selection.filter(id=>changes.some(item=>item.id===id)).length} / ${changes.length} ${busyText('项已选择','selected')}</span></div>${changes.length?`<div class="table-scroll profile-review-scroll"><table class="workspace-table profile-review-table"><thead><tr><th>${busyText('保存','Save')}</th><th>${busyText('字段与归属','Field and group')}</th><th>${busyText('已保存值','Saved value')}</th><th>${busyText('草稿值','Draft value')}</th><th>${busyText('操作','Actions')}</th></tr></thead><tbody>${changes.map(item=>`<tr><td><input type="checkbox" data-profile-review-field="${esc(item.id)}" aria-label="${esc(busyText('保存 ','Save ')+item.id)}" ${selection.includes(item.id)?'checked':''}></td><th><span>${esc(profileGroupTitle(item.group))} / ${esc(profileFieldTitle(item.path))}</span><code>${esc(item.id)}</code></th><td><code>${esc(profileValueText(item.before))}</code></td><td><code>${esc(profileValueText(item.after))}</code>${item.error||state.profileFieldErrors?.[item.id]?`<p class="parameter-error">${esc(item.error || state.profileFieldErrors[item.id])}</p>`:''}</td><td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${busyText('没有未保存的改动','No unsaved changes')}</div>`}<footer class="profile-review-footer"><span>${busyText('保存到 Profile；当前运行会话保持原值','Save to the Profile; the current session keeps its running values')}</span><button type="button" class="button primary" data-profile-save-selected ${selection.length?'':'disabled'}>${busyText('保存所选字段','Save selected fields')}</button></footer></section>`;
+    return `<section class="profile-review"><div class="setup-editor-head"><div><h2 class="section-title">${busyText('改动审阅','Review changes')}</h2><p class="hint">${busyText('勾选要保存的字段；其余修改继续保留在共享草稿中','Select fields to save; all other changes remain in the shared draft')}</p></div><button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button></div><div class="profile-review-toolbar"><label class="profile-review-select-all"><input type="checkbox" data-profile-review-all ${changes.length&&changes.every(item=>selection.includes(item.id))?'checked':''}>${busyText('全选改动','Select all changes')}</label><span data-profile-selection-count>${selection.filter(id=>changes.some(item=>item.id===id)).length} / ${changes.length} ${busyText('项已选择','selected')}</span></div>${changes.length?`<div class="table-scroll profile-review-scroll"><table class="workspace-table profile-review-table"><thead><tr><th>${busyText('保存','Save')}</th><th>${busyText('字段与归属','Field and group')}</th><th>${busyText('已保存值','Saved value')}</th><th>${busyText('草稿值','Draft value')}</th><th>${busyText('操作','Actions')}</th></tr></thead><tbody>${changes.map(item=>`<tr><td><input type="checkbox" data-profile-review-field="${esc(item.id)}" aria-label="${esc(busyText('保存 ','Save ')+item.id)}" ${selection.includes(item.id)?'checked':''}></td><th><span>${esc(profileGroupTitle(item.group))} / ${esc(profileFieldTitle(item.path))}</span><code>${esc(item.id)}</code></th><td><code>${esc(profileValueText(item.before,item.path))}</code></td><td><code>${esc(profileValueText(item.after,item.path))}</code>${item.error||state.profileFieldErrors?.[item.id]?`<p class="parameter-error">${esc(item.error || state.profileFieldErrors[item.id])}</p>`:''}</td><td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${busyText('没有未保存的改动','No unsaved changes')}</div>`}<footer class="profile-review-footer"><span>${busyText('保存到 Profile；当前运行会话保持原值','Save to the Profile; the current session keeps its running values')}</span><button type="button" class="button primary" data-profile-save-selected ${selection.length?'':'disabled'}>${busyText('保存所选字段','Save selected fields')}</button></footer></section>`;
 }
 function profileModelHtml(editor) {
     const model=editor.core.model, root=['core','model'];
@@ -2480,7 +2616,7 @@ function profileSearchResultsHtml(query) {
         if(terms.every(term=>text.includes(term)))results.push({id,path,group,value});
     };
     for(const key of ['core','hardware','profile_entry'])walk(state.profileEditor[key],[key]);
-    return `<p class="hint">${results.length} ${busyText('个匹配字段','matching fields')}</p><div class="profile-search-list">${results.map(item=>`<button type="button" class="profile-search-result" data-profile-search-target="${esc(item.id)}"><span><span class="profile-search-caption"><strong>${esc(profileFieldTitle(item.path))}</strong><small>${esc(profileGroupTitle(item.group))}</small></span><code>${esc(item.id)}</code></span><code>${esc(profileValueText(item.value))}</code></button>`).join('')}</div>`;
+    return `<p class="hint">${results.length} ${busyText('个匹配字段','matching fields')}</p><div class="profile-search-list">${results.map(item=>`<button type="button" class="profile-search-result" data-profile-search-target="${esc(item.id)}"><span><span class="profile-search-caption"><strong>${esc(profileFieldTitle(item.path))}</strong><small>${esc(profileGroupTitle(item.group))}</small></span><code>${esc(item.id)}</code></span><code>${esc(profileValueText(item.value,item.path))}</code></button>`).join('')}</div>`;
 }
 function profileConfigurationSourcesHtml(editor, hardware) {
     return (hardware ? studioFilePathHtml(editor.hardware_path,'Hardware') : '') + studioFilePathHtml(editor.core_path,'Core');
@@ -2622,7 +2758,14 @@ async function saveProfileSelected(paths) {
             for(const map of [state.profileFieldErrors,state.profileRawInputs])for(const id of Object.keys(map || {}))if([...selected].some(parent=>id===parent||id.startsWith(parent+'.')))delete map[id];
             state.profileReviewSelection=[];state.profileError='';state.profileDirty=remaining.length>0;state.profileSaveNotice=true;state.profileSavedForSession=workbenchConnected();
             state.info=null;await inspect();state.readiness=await api.request('readiness',{config:state.config});await refreshLibrary();
-            toast(busyText('所选参数已保存，其余草稿已保留','Selected parameters saved; other draft changes retained'));render();
+            if (!remaining.length && state.setupReturn?.page === 'lifecycle' &&
+                state.commissioningContext?.task === 'model_connection' &&
+                state.commissioningContext.profile === JSON.stringify(profileWorkspaceIdentity())) {
+                await returnToCommissioning();
+                if (state.page === 'lifecycle') state.setupReturn = null;
+            } else render();
+            toast(remaining.length ? busyText('所选参数已保存，其余草稿已保留','Selected parameters saved; other draft changes retained')
+                : busyText('参数已保存','Parameters saved'));
         } catch(error) {
             state.profileError=error.message || String(error);
             const target=error.serialarm?.action;
@@ -2776,13 +2919,16 @@ function refreshProfileHardwareSection() {
     replaceProfileSubpage(panel,template.content.querySelector(selector),'profileHardwarePanel','data-profile-hardware-section');
 }
 window.addEventListener('resize',()=>{if(state.page==='profile_setup')updateProfileEditorViewport();});
+function isRosWorkspaceCheck(check) {
+    return check.name === 'ros2_control' || check.name === 'controllers';
+}
 function connectionSettingsHtml() {
     const info = state.info;
     const selectOptions = `<option value="">${t('noProfile')}</option>` + state.profiles.map(p => `<option value="${esc(p.name)}" ${p.name === state.config.profile ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
     const profileBody = `<div class="field"><label>${t('source')}</label><div class="segmented"><button id="source-builtin" class="${state.source === 'builtin' ? 'active' : ''}">${t('builtin')}</button><button id="source-external" class="${state.source === 'external' ? 'active' : ''}">${t('external')}</button></div></div>${state.source === 'external' ? `<div class="field"><label for="profile_file">${t('profileFile')}</label><div class="input-row"><input id="profile_file" value="${esc(state.config.profile_file)}" placeholder="${t('fileHint')}">${button('browse-profile', 'browse', 'folder')}</div></div>` : ''}<div class="field"><label for="profile-select">${t('profileName')}</label><div class="input-row"><select id="profile-select">${selectOptions}</select>${button('refresh-profiles', 'refresh', 'refresh')}</div></div>`;
     const connBody = `${configField('serial_port', 'serial', info?.default_port || t('automatic'))}<p class="hint">${busyText('可手动填写路径，或在顶部扫描并选择串口；留空使用 Profile 默认值', 'Enter a path manually or scan and select a port above; leave blank to use the Profile default')}</p><div class="row">${configField('baudrate', 'baudrate', String(info?.default_baudrate || '921600'))}${configField('bus', 'bus', info?.bus || t('automatic'))}</div><div class="field"><label for="resource_paths">${t('resourcePaths')}</label><div class="input-row"><input id="resource_paths" value="${esc(state.config.resource_paths)}" placeholder="/path/to/workspace">${button('add-root', 'addRoot', 'folder')}</div><div class="hint">${t('rootsHint')}</div></div><div class="actions">${button('inspect-profile', 'inspect', 'diagnostics')}${button('go-run', 'toRun', 'run', 'primary')}</div><div class="hint">${t('overrideHint')}</div>`;
     const summary = `<div class="summary-caption">ROBOT PROFILE</div><div class="summary-name">${esc(info?.profile || state.config.profile || '—')}</div><dl class="kv"><dt>${t('hardwarePlugin')}</dt><dd>${esc(info?.hardware_plugin || '—')}</dd><dt>${t('serial')}</dt><dd>${esc(state.config.serial_port || info?.default_port || '—')}</dd><dt>${t('writeEnabled')}</dt><dd style="color:var(--brand-foreground)">${t(info?.write_enabled === true ? 'enabled' : info?.write_enabled === false ? 'disabled' : 'unknown')}</dd><dt>${t('controllers')}</dt><dd>${info?.controllers?.map(name => `<div>${esc(name)}</div>`).join('') || '—'}</dd></dl><div class="callout">${t('validationHint')}</div>`;
-    const checks = `<ul class="check-list">${[['installation', !!state.status.installed], ['resources', !!info && info.checks.filter(c => c.name !== 'device').every(c => c.ok)], ['nativeTerminal', !!info?.available?.terminal], ['ros2', !!state.status.ros2]].map(([key, ok]) => `<li><span class="dot ${ok ? 'ready' : ''}"></span>${t(key)}<span class="state">${t(ok ? 'ready' : 'unavailable')}</span></li>`).join('')}</ul>`;
+    const checks = `<ul class="check-list">${[['installation', !!state.status.installed], ['resources', !!info && info.checks.filter(c => c.name !== 'device' && !isRosWorkspaceCheck(c)).every(c => c.ok)], ['nativeTerminal', !!info?.available?.terminal], ['ros2', !!state.status.ros2]].map(([key, ok]) => `<li><span class="dot ${ok ? 'ready' : ''}"></span>${t(key)}<span class="state">${t(ok ? 'ready' : 'unavailable')}</span></li>`).join('')}</ul>`;
     return `<div class="grid"><div class="card-stack">${card('profile', '', 'robot', profileBody)}<section id="connection-settings">${card('connection', 'connectionSub', 'plug', connBody)}</section></div><div class="card-stack">${card('summary', '', 'model', summary)}${card('status', 'statusSub', 'diagnostics', checks)}</div></div>`;
 }
 function robotPage() { return pageHead('robotTitle', 'robotDesc') + connectionSettingsHtml(); }
@@ -3439,14 +3585,18 @@ function workbenchStatusValues() {
     const connected=workbenchConnected(), x=connected?state.telemetry||{}:{};
     const fresh=telemetryFresh(x), age=telemetryAgeMs(x);
     const unread=busyText('未读取','Not read');
-    const connection=connected?busyText('已连接','Connected'):
-        (state.connectingWorkbench||state.session?.mode==='workbench'&&state.session.state==='starting')?busyText('连接中','Connecting'):busyText('未连接','Disconnected');
+    const offline = connected && (x.backend === 'mock' || (x.write_enabled ?? state.info?.write_enabled) === false);
+    const hardware = connected && !offline && x.hardware_connected === true;
+    const connection = hardware ? busyText('真机已连接','Hardware connected')
+        : offline ? busyText('模拟运行中','Simulation running')
+        : connected || state.connectingWorkbench || state.session?.mode === 'workbench' && state.session.state === 'starting'
+            ? busyText('连接中','Connecting') : busyText('未连接','Disconnected');
     const configured=state.readiness?.commissioning?.selected_path||state.capabilityProfile?.core?.control?.runtime?.control_path;
     const reported=x.fault?.code||x.last_fault;
     const fault=reported&&!['NONE','OK'].includes(reported)?reported:x.robot_state==='FAULT'?busyText('故障','Fault'):'';
     return {
-        connection:[busyText('连接','Connection'),connection,connected?'ready':''],
-        source:[busyText('来源','Source'),x.write_enabled===false||x.backend==='mock'?busyText('离线模拟','Offline simulation'):fresh?busyText('原生会话','Native session'):unread,''],
+        connection:[busyText('连接','Connection'),connection,hardware?'ready':''],
+        source:[busyText('来源','Source'),offline?busyText('离线模拟','Offline simulation'):fresh?busyText('原生会话','Native session'):unread,''],
         behavior:[fresh&&x.control_path?busyText('执行路径','Execution path'):busyText('配置路径','Configured path'),(fresh&&x.control_path||configured)?profileOptionLabel(fresh&&x.control_path?x.control_path:configured):unread,''],
         task:[busyText('交互模式','Interaction mode'),fresh&&x.impedance_mode?taskStateLabel(x.impedance_mode):unread,''],
         age:[busyText('距最近反馈','Time since feedback'),Number.isFinite(age)?age.toFixed(0)+' ms':unread,Number.isFinite(age)&&!fresh?'warning':''],
@@ -3630,7 +3780,7 @@ function robotOperationHtml() {
       <div class="robot-operation-state"><span class="robot-operation-dot ${robotState === 'ACTIVE' ? 'on' : robotState === 'FAULT' ? 'fault' : 'idle'}" aria-hidden="true"></span><strong>${en ? 'Robot state' : '机械臂状态'}</strong><span id="control-task-state">${esc(robotState)}</span></div>
       <div class="robot-operation-group robot-operation-main" role="group" aria-label="${en ? 'Power and stop' : '使能与停放'}">${actions([['activate', t('activateRobot')], ['park', t('parkRobot')], ['deactivate', t('deactivateRobot')]])}</div>
       <div class="robot-operation-group robot-operation-recovery" role="group" aria-label="${en ? 'Hold and recovery' : '保持与恢复'}">${actions([['rigid_hold', en ? 'Rigid hold here' : '当前位置刚性保持'], ['fault_drag_recovery', t('dragRecovery')], ['clear_fault', t('clearFault')]])}</div>
-      <div class="robot-operation-guidance"><p id="control-operation-hint" class="hint"></p><div id="control-operation-next"></div></div>
+      <div class="robot-operation-guidance"><p id="control-operation-hint" class="hint"></p><div id="control-operation-next"><button type="button" id="control-operation-configure" class="button" hidden>${busyText('前往配置','Open configuration')}</button></div></div>
     </section>${retainedFaultHtml()}`;
 }
 let robotOperationHeaderObserver = null;
@@ -7322,7 +7472,9 @@ function bindConnectionPortControls() {
         profileLoadGeneration++;
         const legacy = $(key); if (legacy) legacy.value = value;
         refreshConnectionPortControls();
-        operation(save);
+        if ($('commission-feedback-port')) commissioningFeedbackOperation(
+            busyText('正在检查串口设置','Checking serial settings'), recheckCommissioningFeedback);
+        else operation(save);
     };
     if (port) port.onchange = () => update('serial_port', port.value);
     if (bus) bus.onchange = () => update('bus', bus.value);
@@ -7813,7 +7965,7 @@ function controlOperationProblem(action) {
     if (!workbenchConnected()) return msg('请先连接工作台', 'Connect the workspace first');
     const emergency = action === 'deactivate';
     if (!emergency && !['park','hold','rigid_hold'].includes(action) && state.modelReloadPending) return msg('配置已更新，请断开并重新连接', 'Configuration changed; disconnect and reconnect');
-    if (!emergency && (x.write_enabled ?? state.readiness?.connection_readiness?.write_enabled) === false) return msg('当前使用离线后端，不读取电机反馈；在执行路径与响应中开放硬件访问并重新连接后使用实机', 'This is an offline backend without motor feedback; enable hardware access in Execution path and response and reconnect');
+    if (!emergency && (x.write_enabled ?? state.readiness?.connection_readiness?.write_enabled) === false) return msg('当前使用离线后端，不读取电机反馈；在执行路径与连接中核对硬件访问配置并重新连接', 'This is an offline backend without motor feedback; review hardware access in Execution path and connection, then reconnect');
     const fault = x.robot_state === 'FAULT', active = x.robot_state === 'ACTIVE', inactive = x.robot_state === 'INACTIVE';
     const configured = mode => gainModeConfigured(mode);
     if (action === 'deactivate') return active || fault ? '' : msg('机械臂已失能', 'The robot is already disabled');
@@ -7841,11 +7993,13 @@ function updateWorkbenchControlState() {
         button.disabled = !!reason; button.title = reason;
     });
     if ($('control-operation-hint')) $('control-operation-hint').textContent = !workbenchConnected() ? busyText('连接工作台后可使能机械臂', 'Connect the workspace to activate the robot') : state.modelReloadPending ? busyText('配置已更新，请失能并断开会话，再重新连接以应用', 'Configuration changed; disable, disconnect and reconnect to apply') : x.robot_state === 'FAULT' ? busyText('处理故障原因后选择恢复方式；立即失能可释放执行器', 'Resolve the fault, then choose recovery; Disable releases the actuators') : controlOperationProblem(x.robot_state === 'ACTIVE' ? 'park' : 'activate');
-    if ($('control-operation-next')) {
-        const field = state.readiness?.connection_readiness?.write_enabled === false ? 'core.control.runtime.write_enabled' : !gainModeConfigured('RIGID') ? 'core.control.controller.rigid.kp' : '';
-        const node=$('control-operation-next');
-        node.innerHTML = field && workbenchConnected() ? setupActionHtml({page:'profile_setup',group:profileGroupForField(field),field},busyText('前往配置','Open configuration')) : '';
-        node.querySelectorAll('[data-setup-target]').forEach(button=>button.onclick=()=>operation(()=>openSetupTarget(JSON.parse(button.dataset.setupTarget))));
+    const configure = $('control-operation-configure');
+    if (configure) {
+        const field = state.readiness?.connection_readiness?.write_enabled === false
+            ? 'core.control.runtime.write_enabled' : !gainModeConfigured('RIGID') ? 'core.control.controller.rigid.kp' : '';
+        if (configure.dataset.field !== field) configure.dataset.field = field;
+        const hidden = !field || !workbenchConnected();
+        if (configure.hidden !== hidden) configure.hidden = hidden;
     }
     document.querySelectorAll('[data-gain-purpose]').forEach(button => {
         const purpose=button.dataset.gainPurpose;
@@ -7869,6 +8023,7 @@ function updateWorkbenchControlState() {
 function applyWorkbenchSnapshot(snapshot) { if (!snapshot || typeof snapshot !== 'object') return; acceptTelemetrySnapshot(snapshot); updateWorkbenchLive(); }
 async function switchWorkbenchMode(kind, mode) { if (state.workbenchPending?.kind || state.blockingBusy) return; state.workbenchPending = { kind, value: mode }; updateWorkbenchControlState(); const message = kind === 'impedance' ? busyText(`正在切换阻抗模式至 ${mode}`, `Switching impedance mode to ${mode}...`) : busyText(`正在切换模型前馈至 ${mode}`, `Switching model feedforward to ${mode}...`); try { return await blockingOperation(message, async () => { await new Promise(resolve => requestAnimationFrame(resolve)); const method = kind === 'impedance' ? 'set_impedance_mode' : 'set_model_feedforward_mode'; const snapshot = await workbenchRequest(method, { mode }); applyWorkbenchSnapshot(snapshot); return snapshot; }); } finally { state.workbenchPending = { kind: '', value: '' }; updateWorkbenchControlState(); } }
 function updateWorkbenchLive() {
+    if (state.page === 'lifecycle') refreshLifecycleBringup();
     if ($('robot-operation')) updateWorkbenchControlState();
     if (state.page === 'profile_setup') { refreshRuntimeSavePreview(); updateWorkbenchModel(); return; }
     if (!['workbench', 'geometry', 'calibration', 'diagnostics'].includes(state.page)) { if($('workbench-viewport'))updateWorkbenchModel(); return; } const x = state.telemetry || {};
@@ -8437,18 +8592,30 @@ function runPage() {
     return pageHead(pageLabel(),'',button('launch-session','launch','run','primary'))+studioIntegrationRunHtml(state.mode);
 }
 function diagnosticsPage() {
-    const checks = [{ name: 'installation', ok: !!state.status.installed, detail: state.status.prefix || t('notInstalled') }, ...(state.info?.checks || [])];
+    const resourceChecks = state.info?.checks || [];
+    const checks = [{ name: 'installation', ok: !!state.status.installed, detail: state.status.prefix || t('notInstalled') },
+        ...resourceChecks.filter(check => !isRosWorkspaceCheck(check))];
+    const rosChecks = resourceChecks.filter(isRosWorkspaceCheck);
     const connect = `${workspaceSessionActionHtml()}${button('check-now', 'checkNow', 'refresh')}`;
-    const live = workbenchConnected() && state.telemetry?.valid;
-    const snapshot = live ? `<section class="card diagnostic-live"><div class="card-head"><h2 class="section-title">${busyText('实时反馈','Live feedback')}</h2></div><div class="card-body">${diagnosticsPanelHtml()}</div></section>` : `<section class="studio-shell-diagnostic-empty"><span class="diagnostic-snapshot-icon">${icon('plug')}</span><div><h2>${busyText('等待实时反馈','Waiting for live feedback')}</h2><p>${busyText('连接工作台后可查看关节和执行器反馈','Connect the workspace to inspect joint and actuator feedback')}</p></div></section>`;
-    const checkRows = checks.map(c => {
+    const connected = workbenchConnected(), feedback = state.telemetry;
+    const offline = connected && (feedback?.backend === 'mock' || (feedback?.write_enabled ?? state.info?.write_enabled) === false);
+    const live = connected && feedback?.valid === true && (offline || feedback.hardware_connected === true);
+    const waitingTitle = offline ? busyText('离线模拟已启动','Offline simulation is running')
+        : connected ? busyText('等待真机反馈','Waiting for hardware feedback') : busyText('真机未连接','Hardware disconnected');
+    const waitingHint = offline ? busyText('当前会话未读取电机反馈','The current session does not read motor feedback')
+        : busyText('连接真机后可查看各关节和执行器反馈','Connect the hardware to inspect joint and actuator feedback');
+    const snapshot = live
+        ? `<section class="card diagnostic-live"><div class="card-head"><h2 class="section-title">${offline ? busyText('模拟反馈','Simulated feedback') : busyText('真机反馈','Hardware feedback')}</h2></div><div class="card-body">${diagnosticsPanelHtml()}</div></section>`
+        : `<section class="studio-shell-diagnostic-empty"><span class="diagnostic-snapshot-icon">${icon('plug')}</span><div><h2>${waitingTitle}</h2><p>${waitingHint}</p></div></section>`;
+    const checkRows = list => list.map(c => {
         const detail = String(c.detail ?? '');
         const value = c.name!=='device' && studioIsAbsolutePath(detail) ? studioFilePathHtml(detail,'',c.ok) : esc(detail);
         return `<div class="diag-row"><span class="dot ${c.ok ? 'ready' : 'error'}"></span><span class="name">${t(c.name)}</span><div class="detail">${value}</div><span class="state ${c.ok ? '' : 'error'}">${t(c.ok ? 'pass' : 'fail')}</span></div>`;
     }).join('');
     const completed = checks.filter(c => c.ok).length;
-    const health = `<section class="diagnostic-health card"><div class="card-head">${icon('diagnostics')}<h2 class="section-title">${t('checks')}</h2><span class="diagnostic-count">${completed} / ${checks.length} ${busyText('项通过','passed')}</span></div><div class="card-body">${checkRows}</div></section>`;
-    return pageHead('diagTitle', '', connect) + `<div class="studio-shell-diagnostics"><div class="studio-shell-diagnostic-overview">${live ? snapshot + health : health + snapshot}</div><details class="diagnostic-settings studio-shell-diagnostic-details"><summary>${busyText('Profile 与连接覆盖设置', 'Profile and connection overrides')}</summary><div class="studio-shell-details-body">${connectionSettingsHtml()}</div></details><details class="studio-shell-diagnostic-details"><summary>${t('installHelp')}</summary><div class="studio-shell-details-body studio-shell-install-help"><p class="hint">${t('installHelpSub')}</p><p>${t('installHint')}</p><div><h3>${busyText('独立运行 Core 与图形工作台','Standalone Core and desktop workspace')}</h3><pre class="install-command"><code>./install.sh --preset standalone --yes</code></pre></div><div><h3>${busyText('可选 ROS2 与 MoveIt 适配层','Optional ROS2 and MoveIt adapters')}</h3><pre class="install-command"><code>./install.sh --preset ros2 --yes</code></pre></div><p class="hint">${t('validationHint')}</p></div></details></div>`;
+    const health = `<section class="diagnostic-health card"><div class="card-head">${icon('diagnostics')}<h2 class="section-title">${t('checks')}</h2><span class="diagnostic-count">${completed} / ${checks.length} ${busyText('项通过','passed')}</span></div><div class="card-body">${checkRows(checks)}</div></section>`;
+    const rosDetails = rosChecks.length ? `<details class="studio-shell-diagnostic-details"><summary>${busyText('ROS2 接入检查','ROS2 integration checks')}</summary><div class="studio-shell-details-body">${checkRows(rosChecks)}</div></details>` : '';
+    return pageHead('diagTitle', '', connect) + `<div class="studio-shell-diagnostics"><div class="studio-shell-diagnostic-overview">${live ? snapshot + health : health + snapshot}</div>${rosDetails}<details class="diagnostic-settings studio-shell-diagnostic-details"><summary>${busyText('Profile 与连接覆盖设置', 'Profile and connection overrides')}</summary><div class="studio-shell-details-body">${connectionSettingsHtml()}</div></details><details class="studio-shell-diagnostic-details"><summary>${t('installHelp')}</summary><div class="studio-shell-details-body studio-shell-install-help"><p class="hint">${t('installHelpSub')}</p><p>${t('installHint')}</p><div><h3>${busyText('独立运行 Core 与图形工作台','Standalone Core and desktop workspace')}</h3><pre class="install-command"><code>./install.sh --preset standalone --yes</code></pre></div><div><h3>${busyText('可选 ROS2 与 MoveIt 适配层','Optional ROS2 and MoveIt adapters')}</h3><pre class="install-command"><code>./install.sh --preset ros2 --yes</code></pre></div><p class="hint">${t('validationHint')}</p></div></details></div>`;
 }
 function settingsPage() {
     const appearance = ['system','dark','light'].map(theme =>
@@ -8672,17 +8839,22 @@ function updateProfileSwitch(input) {
     switchNode.dataset.switchState = input.checked ? 'on' : 'off';
     input.setAttribute('aria-checked', String(input.checked));
 }
-function readProfileInput(input) {
+function readProfileInput(input, edited = false) {
     const path = JSON.parse(input.dataset.profileField), id = path.join('.'), root = state.profileEditor;
     if (!root || input.disabled) return;
     let target = root;
     for (const key of path.slice(0,-1)) target = target[key];
     const key = path.at(-1), old = target[key];
+    const actuatorId = isActuatorIdField(path);
+    // Collecting a retained invalid draft must not reinterpret it after a base switch
+    if (actuatorId && !edited && input.value === state.profileRawInputs?.[id] && state.profileFieldErrors?.[id])
+        throw new Error(state.profileFieldErrors[id]);
     let value;
     try {
         // Display precision is independent of the saved draft. Collecting an
         // untouched short value must preserve the exact value read from disk.
-        if (input.dataset.displayValue !== undefined && input.value === input.dataset.displayValue && JSON.stringify(old) === input.dataset.sourceValue && !state.profileRawInputs?.[id]) value = old;
+        if (actuatorId) value = parseActuatorId(input.value);
+        else if (input.dataset.displayValue !== undefined && input.value === input.dataset.displayValue && JSON.stringify(old) === input.dataset.sourceValue && !state.profileRawInputs?.[id]) value = old;
         else if (typeof old === 'boolean') value = input.checked;
         else if (typeof old === 'number') {
             if (!input.value.trim() || !Number.isFinite(Number(input.value))) throw new Error(busyText('请输入有限数值','Enter a finite number'));
@@ -8877,7 +9049,9 @@ function render(options = {}) {
     page.innerHTML = factory();
     const taskContext=commissioningContextHtml();if(taskContext){const contextHead=page.querySelector(':scope > .page-head');if(contextHead)contextHead.insertAdjacentHTML('afterend',taskContext);}
     const studio = !!state.config.profile && state.page !== 'start';
-    if (studio && !(stationSelection && ['library', 'stations'].includes(state.page)) && !page.querySelector('#robot-operation') &&
+    const feedbackCheck = page.querySelector('[data-commissioning-feedback]');
+    const showMotionControls = !feedbackCheck || ['ACTIVE','FAULT'].includes(state.telemetry?.robot_state);
+    if (studio && showMotionControls && !(stationSelection && ['library', 'stations'].includes(state.page)) && !page.querySelector('#robot-operation') &&
         (workbenchConnected() || state.page==='diagnostics' || state.page==='studio_directory' && state.studioDirectory==='parking')) {
         const head = page.querySelector(':scope > .page-head');
         if (head) head.insertAdjacentHTML('afterend', calibrationQuickControlsHtml());
@@ -9093,6 +9267,7 @@ async function navigate(page) {
         if (!current()) return;
         // The same Profile draft survives navigation to response recording and back
         render();
+        if (page === 'profile_setup') queueWorkbenchAdmittanceLoad();
     } catch (error) {
         if (!current()) return;
         state.page = previousPage;
@@ -9101,6 +9276,11 @@ async function navigate(page) {
     }
 }
 function bindPage() {
+    const configure = $('control-operation-configure');
+    if (configure) configure.onclick = () => {
+        const field = configure.dataset.field;
+        if (field && !configure.hidden) return operation(() => openSetupTarget({page:'profile_setup',field}));
+    };
     if ($('profile-chain-rename')) $('profile-chain-rename').onclick = showProfileChainRename;
     bindConnectionPortControls();
     bindGraphicsActions();
@@ -9178,6 +9358,9 @@ function bindPage() {
         switchProfileGroup(button.dataset.profileGroup);
     });
     if ($('profile-group-select')) $('profile-group-select').onchange = event => switchProfileGroup(event.target.value);
+    document.querySelectorAll('[data-actuator-id-radix]').forEach(button => {
+        button.onclick = () => switchActuatorIdRadix(Number(button.dataset.actuatorIdRadix));
+    });
     document.querySelectorAll('[data-choice-selector]').forEach(select => select.addEventListener('change', () => {
         const wrapper = select.closest('.hardware-choice');
         const input = wrapper?.querySelector('[data-profile-field]');
@@ -9200,7 +9383,8 @@ function bindPage() {
             try {
                 readProfileInput(field);invalidateAdmittanceDraft(field);updateProfileSwitch(field);
                 if (profileParkingFieldChanged(field)) return;
-                const id=JSON.parse(field.dataset.profileField).join('.');
+                const path=JSON.parse(field.dataset.profileField),id=path.join('.');
+                if (isActuatorIdField(path)) field.value = formatActuatorId(profileGet(state.profileEditor, path));
                 if (id==='profile_entry.hardware.plugin') refreshProfileDriverSelection();
                 if (id==='core.control.runtime.control_path') {
                     state.profileResponsePath=state.profileEditor.core.control.runtime.control_path;
@@ -9213,7 +9397,7 @@ function bindPage() {
             catch (error) { state.profileError = error.message; refreshProfileGuidance(); refreshProfileParkingTargetErrors(); }
         };
         field.oninput = () => {
-            try { readProfileInput(field); invalidateAdmittanceDraft(field); updateProfileSwitch(field); refreshProfileGuidance(); refreshRuntimeSavePreview(); refreshProfileParkingTargetErrors(); }
+            try { readProfileInput(field, true); invalidateAdmittanceDraft(field); updateProfileSwitch(field); refreshProfileGuidance(); refreshRuntimeSavePreview(); refreshProfileParkingTargetErrors(); }
             catch { refreshProfileGuidance(); refreshProfileParkingTargetErrors(); }
         };
     });
@@ -9700,36 +9884,59 @@ function bindPage() {
 async function workbenchRequest(method, params = {}) { if (workbenchRecoveryRequired()) throw new Error('native session is unresponsive; force disconnect after making hardware safe'); if (!workbenchConnected()) throw new Error('workspace session is not connected'); return api.request('workbench_request', { method, params }); }
 async function loadAdmittance() {
     if (!workbenchConnected()) return;
+    const scope = state;
     const epoch = state.workbenchEpoch;
     const runtime = await workbenchRequest('get_admittance');
-    if (epoch !== state.workbenchEpoch || !workbenchConnected()) return;
+    if (state !== scope || epoch !== state.workbenchEpoch || !workbenchConnected()) return;
     state.admittance = runtime; state.savePreview = null; refreshRuntimeSavePreview();
 }
-async function startWorkbench() {
+function queueWorkbenchAdmittanceLoad() {
+    const scope = state, epoch = state.workbenchEpoch;
+    const current = () => state === scope && state.workbenchEpoch === epoch && workbenchConnected() &&
+        !state.runtimeStarting && !state.connectingWorkbench && !workbenchRecoveryRequired() &&
+        !document.querySelector('[data-commissioning-feedback]');
+    if (!current() || state.admittance) return;
+    setTimeout(async () => {
+        if (!current() || state.admittance) return;
+        try { await loadAdmittance(); }
+        catch (error) { if (current()) toast(error, true); }
+    }, 0);
+}
+async function startWorkbench({requireHardware = false} = {}) {
     if (profileSelectionLocked()) return;
-    // Finish the inspection overlay before opening a confirmation or starting the connection
-    // Both confirmed and remembered paths then use one connection overlay only
-    const inspected = await blockingOperation(busyText('正在检查工作台连接条件', 'Checking workspace connection'), async () => {
-        if (await inspect() === false) return false;
+    // Finish the preflight overlay before opening the hardware confirmation.
+    const run = requireHardware ? commissioningFeedbackOperation : blockingOperation;
+    const inspected = await run(busyText('正在检查工作台连接条件', 'Checking workspace connection'), async () => {
+        if (requireHardware) {
+            if (!await recheckCommissioningFeedback()) return false;
+            const connection = state.readiness?.connection_readiness;
+            if (connection?.feedback_blockers?.length) return false;
+            if (state.info?.write_enabled !== true || connection?.hardware_connectable !== true)
+                throw new Error(busyText('真机连接条件尚未满足，请核对配置','Review the hardware configuration before connecting'));
+        } else if (await inspect() === false) return false;
         if (!state.info?.available?.workbench) throw new Error('Structured workspace is unavailable');
         await checkStationConnection();
         return true;
     });
     if (!inspected) return;
-    if (state.info.write_enabled === false)
+    if (!requireHardware && state.info.write_enabled === false)
         return blockingOperation(busyText('正在连接控制工作台', 'Connecting control workspace'), () => connectWorkbench(false));
-    return workbenchConfirm();
+    return workbenchConfirm({requireHardware});
 }
-async function connectWorkbench(confirmed) {
+async function connectWorkbench(confirmed, {requireHardware = false} = {}) {
     if (profileSelectionLocked()) return;
     const config = { ...state.config }, fingerprint = state.info?.fingerprint;
     state.connectingWorkbench = true; state.runtimeStarting = true; state.busy = true; render();
     try {
         state.readiness = await api.request('readiness', { config });
-        syncStationSession(await api.request('workbench_start', { config, confirmed, fingerprint }));
-        await loadAdmittance(); await refreshTeachTrajectories();
-        if (state.page === 'geometry') await refreshGeometryRepeatStatus();
-        state.calibrationRuntimeCandidates = await api.request('calibration_candidate_status', {}); state.teachLoadedId = '';
+        syncStationSession(await api.request('workbench_start', { config, confirmed, fingerprint,
+            ...(requireHardware ? {require_hardware:true} : {}) }));
+        if (!requireHardware) {
+            await loadAdmittance(); await refreshTeachTrajectories();
+            if (state.page === 'geometry') await refreshGeometryRepeatStatus();
+            state.calibrationRuntimeCandidates = await api.request('calibration_candidate_status', {});
+        }
+        state.teachLoadedId = '';
     } finally { state.connectingWorkbench = false; state.runtimeStarting = false; state.busy = false; render(); }
 }
 function confirmCalibrationPark(action) {
@@ -9823,24 +10030,28 @@ function rememberRobotReminder(kind) {
 function robotReminderCheckbox() {
     return `<label class="robot-reminder-choice"><input type="checkbox" id="robot-never-remind"><span>${state.language === 'en' ? 'Do not show this reminder again for this robot and configuration' : '永不提醒（仅限此机械臂的当前配置）'}</span></label>`;
 }
-function workbenchConfirm() {
+function workbenchConfirm({requireHardware = false} = {}) {
     const kind = 'connect_workspace';
+    const run = requireHardware ? commissioningFeedbackOperation : blockingOperation;
+    const title = requireHardware ? busyText('连接真机并检查反馈','Connect hardware and check feedback') : t('workbenchTitle');
+    const progress = requireHardware ? busyText('正在连接真机并读取反馈','Connecting hardware and reading feedback')
+        : busyText('正在连接控制工作台', 'Connecting control workspace');
     // Explicitly clicking Connect remains necessary; only its repeated informational popup is optional
     if (robotReminderDismissed(kind)) {
         // Inspection has finished, so the remembered path must still issue workbench_start
-        return blockingOperation(busyText('正在连接控制工作台', 'Connecting control workspace'), () => connectWorkbench(true));
+        return run(progress, () => connectWorkbench(true, {requireHardware}));
     }
     const info = state.info, dialog = $('confirm-dialog');
     if (!info || !dialog || dialog.open) return;
-    dialog.innerHTML = `<div class="eyebrow">${t('real')}</div><h3>${t('workbenchTitle')}</h3><p>${t('realDesc')}</p><dl class="kv"><dt>${t('profileName')}</dt><dd>${esc(info.profile)}</dd><dt>${t('serial')}</dt><dd>${esc(info.devices.join(', ') || '—')}</dd><dt>${t('writeEnabled')}</dt><dd>${t(info.write_enabled === true ? 'enabled' : 'unknown')}</dd></dl><p class="hint">${state.language === 'en' ? 'Connecting does not activate motors. Before enabling, check Safety acceleration, URDF position and velocity limits, joint mapping and mechanical support' : '连接不会使能电机，使能前请核对 Safety 加速度、URDF 位置及速度限制、电机映射和机械支撑'}</p><label class="confirmation"><input id="workspace-confirmed" type="checkbox"><span>${t('confirm')}</span></label>${robotReminderCheckbox()}<div class="actions"><button id="workspace-cancel" class="button">${t('cancel')}</button><button id="workspace-connect" class="button primary" disabled>${t('startWorkbench')}</button></div>`;
+    dialog.innerHTML = `<div class="eyebrow">${t('real')}</div><h3>${title}</h3><p>${t('realDesc')}</p><dl class="kv"><dt>${t('profileName')}</dt><dd>${esc(requireHardware ? stationTargetLabel() || info.profile : info.profile)}</dd><dt>${t('serial')}</dt><dd>${esc(info.devices.join(', ') || '—')}</dd><dt>${t('writeEnabled')}</dt><dd>${t(info.write_enabled === true ? 'enabled' : 'unknown')}</dd></dl><p class="hint">${state.language === 'en' ? 'Connecting does not activate motors. Before enabling, check Safety acceleration, URDF position and velocity limits, joint mapping and mechanical support' : '连接不会使能电机，使能前请核对 Safety 加速度、URDF 位置及速度限制、电机映射和机械支撑'}</p><label class="confirmation"><input id="workspace-confirmed" type="checkbox"><span>${t('confirm')}</span></label>${robotReminderCheckbox()}<div class="actions"><button id="workspace-cancel" class="button">${t('cancel')}</button><button id="workspace-connect" class="button primary" disabled>${requireHardware ? title : t('startWorkbench')}</button></div>`;
     showWorkspaceDialog(dialog);
     $('workspace-confirmed').onchange = () => $('workspace-connect').disabled = !$('workspace-confirmed').checked;
     $('workspace-cancel').onclick = () => dialog.close();
     $('workspace-connect').onclick = () => {
         const remember = $('robot-never-remind')?.checked === true;
         dialog.close();
-        blockingOperation(busyText('正在连接控制工作台', 'Connecting control workspace'), async () => {
-            await connectWorkbench(true);
+        run(progress, async () => {
+            await connectWorkbench(true, {requireHardware});
             if (remember) rememberRobotReminder(kind);
         });
     };
@@ -9967,7 +10178,9 @@ function onEvent(event) {
         if (calibration?.directory && !state.modelCalibrationOffline) state.modelCalibrationDirectory = calibration.directory;
         const phaseBoundary = calibration?.phase !== previousCalibrationPhase && ['waiting_replay_confirmation', 'complete', 'cancelled', 'failed'].includes(calibration?.phase);
         const robotStateChanged = state.telemetry?.robot_state !== previousRobotState;
-        if (state.page === 'diagnostics' && !previousValid && event.data?.valid === true) {
+        const feedbackControlsChanged = state.page === 'lifecycle' && !!document.querySelector('[data-commissioning-feedback]') &&
+            ['ACTIVE','FAULT'].includes(previousRobotState) !== ['ACTIVE','FAULT'].includes(state.telemetry?.robot_state);
+        if ((state.page === 'diagnostics' && !previousValid && event.data?.valid === true) || feedbackControlsChanged) {
             render();
         } else if (phaseBoundary && state.page === 'calibration') {
             refreshCalibrationOrDefer();
@@ -9978,7 +10191,7 @@ function onEvent(event) {
         if (robotStateChanged) { refreshGainApplyControls(); refreshCalibrationQuickControls(); refreshCalibrationActionControls(); }
         syncCompletedGainCandidate(calibration);
     }
-    if (event.event === 'session') { const hadTemporary=activeTemporaryOverrides().length>0; if(event.mode==='workbench') { if(!synchronizeWorkbenchSession(event))return; } else state.session=event; studioRecordEvent(event); if(event.state==='exited')state.lastSessionExit={error:event.error || event.reason || '',exit_code:event.exit_code}; if (event.mode === 'workbench' && event.state === 'running' && !event.recovery_required && !state.admittance) { const context = state; setTimeout(() => { if (state === context && state.session.session_id === event.session_id) operation(loadAdmittance); }, 0); } if (event.state === 'exited') { state.teachLoadedId = ''; state.teachRuntime = null; state.geometryContactReady = false; state.geometryRepeatSupported = null; state.geometryRepeatError = ''; state.admittance = null; state.calibrationRuntimeCandidates = null; if (event.force_stop_unverified && event.mode === 'workbench') toast(busyText('已强制终止控制进程，但无法确认执行器已经失能或临时参数已安全恢复，请检查硬件', 'Control process force-terminated; motor disable and safe temporary parameter restoration are unverified'), true); else if (hadTemporary && event.mode === 'workbench') toast(busyText('工作台已断连，临时参数不再生效，重新连接后将使用原始配置', 'Workspace disconnected; temporary parameters no longer apply, original settings will be used on reconnect')); const overlay = $('model-calibration-overlay'); if (overlay) { overlay.hidden = true; overlay.setAttribute('aria-hidden', 'true'); } } render(); }
+    if (event.event === 'session') { const hadTemporary=activeTemporaryOverrides().length>0; if(event.mode==='workbench') { if(!synchronizeWorkbenchSession(event))return; } else state.session=event; studioRecordEvent(event); if(event.state==='exited')state.lastSessionExit={error:event.error || event.reason || '',exit_code:event.exit_code}; if (event.mode === 'workbench' && event.state === 'running') queueWorkbenchAdmittanceLoad(); if (event.state === 'exited') { state.teachLoadedId = ''; state.teachRuntime = null; state.geometryContactReady = false; state.geometryRepeatSupported = null; state.geometryRepeatError = ''; state.admittance = null; state.calibrationRuntimeCandidates = null; if (event.force_stop_unverified && event.mode === 'workbench') toast(busyText('已强制终止控制进程，但无法确认执行器已经失能或临时参数已安全恢复，请检查硬件', 'Control process force-terminated; motor disable and safe temporary parameter restoration are unverified'), true); else if (hadTemporary && event.mode === 'workbench') toast(busyText('工作台已断连，临时参数不再生效，重新连接后将使用原始配置', 'Workspace disconnected; temporary parameters no longer apply, original settings will be used on reconnect')); const overlay = $('model-calibration-overlay'); if (overlay) { overlay.hidden = true; overlay.setAttribute('aria-hidden', 'true'); } } render(); }
     if (event.event === 'error') { state.backendError = event.error; toast(event.error, true); statusUI(); }
 }
 async function boot() {

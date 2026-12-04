@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import yaml
 
@@ -180,6 +180,10 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertTrue(incomplete['connection_readiness']['offline_connectable'])
         self.assertFalse(incomplete['connection_readiness']['hardware_connectable'])
         self.assertEqual(incomplete['setup_issues'][0]['path'], 'hardware.buses')
+        blocker_ids = [item['id'] for item in incomplete['connection_readiness']['feedback_blockers']]
+        self.assertIn('hardware.buses', blocker_ids)
+        self.assertIn('profile_entry.hardware.plugin', blocker_ids)
+        self.assertIn('hardware_access', blocker_ids)
         editable = library.profile_editor_load(first)
         editable['core']['calibration']['joints']['l_j1']['joint_zero_offset'] = 0.1
         saved = library.profile_editor_save(first, editable)
@@ -187,6 +191,40 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertEqual(library.profile_editor_load(second)['core']['calibration']['joints']['l_j1']['joint_zero_offset'], 0.0)
         self.assertEqual(library.profile_editor_load(configs[0])['core']['calibration']['joints']['l_j1']['joint_zero_offset'], 0.0)
         self.assertNotEqual(profile_home(inspector.inspect(first), ROOT), profile_home(inspector.inspect(second), ROOT))
+
+        # Bind a synthetic observation to the same saved device and chain.
+        # No working hardware driver or real session is opened by this test.
+        info = inspector.inspect(first)
+        path = Path(info['resources']['core'])
+        core = yaml.safe_load(path.read_text())
+        core['control']['runtime']['write_enabled'] = True
+        path.write_text(yaml.safe_dump(core))
+        fingerprint = inspector.inspect(first)['fingerprint']
+        native = Mock()
+        names = chains[0]['joint_names']
+        snapshot = {'write_enabled': True, 'hardware_connected': True, 'robot_state': 'INACTIVE',
+                    'valid': True, 'joint_names': names, 'feedback_age_ms': 4,
+                    'joint': {key: [0] * len(names) for key in ('pos', 'vel', 'tor')},
+                    'actuator': {'online': [1] * len(names), 'enabled': [0] * len(names),
+                                 'feedback_age_ms': [4] * len(names)}}
+        native.request.return_value = {**snapshot, 'write_enabled': False}
+        with self.assertRaisesRegex(ValueError, 'keep the robot inactive'):
+            library.record_commissioning_feedback(first, {}, native, fingerprint)
+        native.request.return_value = {**snapshot, 'actuator': {**snapshot['actuator'],
+                                                                 'feedback_age_ms': [None] + [4] * (len(names) - 1)}}
+        with self.assertRaisesRegex(ValueError, 'l_j1'):
+            library.record_commissioning_feedback(first, {}, native, fingerprint)
+        self.assertFalse(library._readiness(first)['connection_readiness']['feedback_verified'])
+        native.request.return_value = snapshot
+        verified = library.record_commissioning_feedback(first, {'model_check__chain': True}, native, fingerprint)
+        native.request.assert_called_with('observe', {}, timeout=8)
+        self.assertTrue(verified['connection_readiness']['feedback_verified'])
+        self.assertEqual(verified['connection_readiness']['feedback_receipt']['joint_names'], names)
+        self.assertFalse(verified['inspection_result']['completed'])
+        self.assertFalse(library._readiness(second)['connection_readiness']['feedback_verified'])
+        core['safety_policy']['state_timeout_s'] *= 2
+        path.write_text(yaml.safe_dump(core))
+        self.assertFalse(library._readiness(first)['connection_readiness']['feedback_verified'])
 
         single = library.create_profile({**options, **chains[0], 'profile': 'legacy'})
         self.assertEqual(single['profile'], 'legacy')

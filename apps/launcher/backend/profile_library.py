@@ -245,6 +245,8 @@ class ProfileLibrary:
                 'absolute_accuracy': self._digest(geometry, calibration)}
             for stage, scope in domain.items():
                 scopes[commissioning_stage_key(stage, path)] = scope
+        scopes['native_feedback'] = self._digest(scopes['bringup'], runtime.get('write_enabled'),
+                                                 safety.get('state_timeout_s'))
         return scopes
 
     def _readiness_meta(self, info, scopes=None):
@@ -326,21 +328,85 @@ class ProfileLibrary:
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
+    @staticmethod
+    def _feedback_timeout_ms(core):
+        seconds = (core.get('safety_policy') or {}).get('state_timeout_s')
+        return (seconds * 1000 if isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+                and math.isfinite(seconds) and seconds > 0 else 250)
+
+    def _feedback_blockers(self, info, checks, setup_issues, profile_setup, write_enabled):
+        blockers = []
+        resources = {item['name']: item.get('detail', '') for item in info.get('checks', [])}
+        for resource, group, label, label_en in (
+            ('core', 'model', 'Core 配置', 'Core configuration'),
+            ('description', 'model', '模型文件', 'Robot description'),
+            ('hardware', 'hardware', '硬件配置', 'Hardware configuration'),
+        ):
+            if not checks.get(resource):
+                detail = resources.get(resource, '')
+                blockers.append({'id': resource, 'message': f'{label}缺失或无法读取 {detail}'.strip(),
+                                 'message_en': f'{label_en} is missing or unreadable {detail}'.strip(),
+                                 'action': {'page': 'profile_setup', 'group': group,
+                                            'label': f'检查{label}', 'label_en': f'Check {label_en}'}})
+        if (not (info.get('available') or {}).get('workbench') and isinstance(self.inspector, Inspector)
+                and not self.inspector.machine_terminal()):
+            blockers.append({'id': 'workbench', 'message': '未找到原生工作台组件',
+                             'message_en': 'The native workspace component is unavailable'})
+        for issue in setup_issues:
+            path = issue.get('path') or 'configuration'
+            label, label_en = {
+                'model': ('检查模型配置', 'Review model configuration'),
+                'hardware': ('检查硬件配置', 'Review hardware configuration'),
+                'mapping': ('核对关节映射', 'Review joint mapping'),
+                'safety': ('检查安全边界', 'Review safety limits'),
+                'motion': ('检查控制配置', 'Review control configuration'),
+            }.get(issue.get('group'), ('检查参数', 'Review parameters'))
+            if path.startswith('hardware.damiao.actuators'):
+                label, label_en = '核对执行器映射', 'Review actuator mapping'
+            elif path.startswith('hardware.buses') or path == 'hardware.damiao.bus':
+                label, label_en = '检查总线配置', 'Review bus configuration'
+            elif path == 'profile_entry.hardware.plugin':
+                label, label_en = '配置硬件驱动', 'Configure hardware driver'
+            blockers.append({'id': path, 'message': issue['message'],
+                             'action': {**issue['action'], 'label': label, 'label_en': label_en}})
+        if not profile_setup and not blockers:
+            blockers.append({'id': 'configuration', 'message': '当前 Profile 的原生连接配置尚不完整',
+                             'message_en': 'Native connection configuration is incomplete',
+                             'action': {'page': 'profile_setup', 'group': 'hardware',
+                                        'label': '检查硬件配置', 'label_en': 'Review hardware configuration'}})
+        for item in info.get('checks', []):
+            if item['name'] == 'device' and not item['ok']:
+                detail = item.get('detail', '')
+                blockers.append({'id': 'device', 'message': f'串口 {detail} 不存在或无法读写',
+                                 'message_en': f'Serial port {detail} is missing or inaccessible'})
+        if not write_enabled:
+            blockers.append({'id': 'hardware_access', 'message': '当前 Profile 的硬件访问关闭，工作台只会启动离线模拟',
+                             'message_en': 'Hardware access is off. The workspace can only start an offline simulation',
+                             'action': {'page': 'profile_setup', 'group': 'motion',
+                                        'field': 'core.control.runtime.write_enabled',
+                                        'label': '检查硬件访问', 'label_en': 'Review hardware access'}})
+        return blockers
+
     def _readiness(self, config):
         try:
             info = self.inspector.inspect(config)
         except Exception as error:
             return {'state': 'configuring', 'next_stage': 'profile_setup', 'checks': {},
-                    'modes': {}, 'modes_by_path': {'MIT': {}, 'CSP': {}}, 'reason': str(error), 'fingerprint': ''}
+                    'modes': {}, 'modes_by_path': {'MIT': {}, 'CSP': {}}, 'reason': str(error), 'fingerprint': '',
+                    'connection_readiness': {'hardware_connectable': False, 'feedback_verified': False,
+                        'feedback_blockers': [{'id': 'profile', 'message': str(error)}]}}
         checks = {item['name']: bool(item['ok']) for item in info.get('checks', [])}
         try:
             authored_core = read_yaml(info['resources']['core']) if checks.get('core') else {}
             core = canonical_core(authored_core)
-        except (ValueError, TypeError, KeyError) as error:
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            issue = self._field_issue(str(error))
             return {'state': 'configuring', 'verification_state': 'pending', 'next_stage': 'profile_setup',
                     'checks': {}, 'modes': {}, 'modes_by_path': {'MIT': {}, 'CSP': {}}, 'gain_purposes': {}, 'control_available': False,
-                    'reason': str(error), 'setup_issues': [self._field_issue(str(error))],
-                    'next_actions': [self._field_issue(str(error))['action']], 'fingerprint': info.get('fingerprint', '')}
+                    'reason': str(error), 'setup_issues': [issue],
+                    'next_actions': [issue['action']], 'fingerprint': info.get('fingerprint', ''),
+                    'connection_readiness': {'hardware_connectable': False, 'feedback_verified': False,
+                        'feedback_blockers': [{'id': 'core', 'message': str(error), 'action': issue['action']}]}}
         try:
             hardware = read_yaml(info['resources']['hardware']) if checks.get('hardware') else {}
         except (OSError, ValueError, yaml.YAMLError):
@@ -398,13 +464,13 @@ class ProfileLibrary:
         if core_issues:
             profile_setup = False
             reason = core_issues[0]['message']
-        if profile_setup and isinstance(self.inspector, Inspector):
+        if info.get('hardware_plugin') and isinstance(self.inspector, Inspector):
             driver = self.inspector.hardware_driver(info['hardware_plugin'])
             if not driver['installed']:
                 profile_setup = False
                 missing_driver = self._field_issue('profile_entry.hardware.plugin ' + driver['message'])
                 setup_issues.append(missing_driver)
-                reason = missing_driver['message']
+                reason = reason or missing_driver['message']
         if profile_setup:
             try:
                 entry = self._selected_profile_entry(info)
@@ -669,6 +735,12 @@ class ProfileLibrary:
             item = dict(record)
             item['status'] = status(item, scopes.get(commissioning_stage_key('admittance_response', item.get('control_path', selected_path))))
             response_records.append(item)
+        write_enabled = runtime.get('write_enabled') is True
+        feedback_receipt = (meta.get('measurements') or {}).get('bringup') or {}
+        feedback_verified = (isinstance(feedback_receipt, dict) and feedback_receipt.get('kind') == 'native_feedback' and
+                             status(feedback_receipt, scopes.get('native_feedback')) == 'verified')
+        if feedback_verified:
+            values['bringup'] = 'verified'
         return {'state': state, 'verification_state': verification_state, 'next_stage': 'profile_setup' if not profile_setup else 'ready',
                 'checks': values, 'modes': mode_states, 'modes_by_path': modes_by_path, 'reason': reason,
                 'gain_initialization': meta.get('gain_initialization'),
@@ -678,7 +750,11 @@ class ProfileLibrary:
                 'connection_readiness': {'structurally_valid': profile_setup, 'read_only_connectable': offline_ready,
                     'offline_connectable': offline_ready, 'hardware_connectable': profile_setup,
                     'offline_issues': core_issues,
-                    'write_enabled': runtime.get('write_enabled') is True, 'basic_calibration_ready': calibration_ready,
+                    'write_enabled': write_enabled, 'basic_calibration_ready': calibration_ready,
+                    'feedback_blockers': self._feedback_blockers(info, checks, setup_issues, profile_setup, write_enabled),
+                    'feedback_timeout_ms': self._feedback_timeout_ms(core), 'feedback_verified': feedback_verified,
+                    'feedback_receipt': {'recorded_at': feedback_receipt.get('recorded_at'), **(feedback_receipt.get('summary') or {})}
+                        if feedback_verified else None,
                     'basic_calibration_prerequisites': prerequisites,
                     'next_actions': [item['action'] for item in prerequisites if not item['ready']]},
                 'setup_issues': setup_issues, 'next_actions': next_actions, 'gain_purposes': gain_purposes,
@@ -928,6 +1004,71 @@ class ProfileLibrary:
             qualified = qualified and validation.get('observation_validated') is True
             _atomic_yaml_text(core_path, self._validation_text(core_text, {'response_validated': qualified}))
         return {'receipt': receipt, 'requires_reconnect': not bool(binding_error), 'response_validated': qualified}
+
+    @staticmethod
+    def _verified_feedback_ages(sample, names, timeout_ms):
+        if (sample.get('write_enabled') is not True or sample.get('hardware_connected') is not True or
+                sample.get('robot_state') != 'INACTIVE'):
+            raise ValueError('请先连接当前设备的真机，并保持机械臂失能 / Connect the selected device and keep the robot inactive')
+        if not names or sample.get('joint_names') != names:
+            raise ValueError('反馈关节与当前控制链不一致 / Feedback joints do not match the selected control chain')
+        if sample.get('valid') is not True:
+            raise ValueError('尚未收到有效的真机反馈 / No valid hardware feedback has been received')
+        count = len(names)
+        joint, actuator = sample.get('joint') or {}, sample.get('actuator') or {}
+        pos, vel, effort = joint.get('pos'), joint.get('vel'), joint.get('tor')
+        online, enabled = actuator.get('online'), actuator.get('enabled')
+        ages = actuator.get('feedback_age_ms', [sample.get('feedback_age_ms')] * count)
+        if not all(isinstance(values, list) and len(values) == count
+                   for values in (pos, vel, effort, online, enabled, ages)):
+            raise ValueError('反馈未覆盖全部关节 / Feedback does not cover every joint')
+        if any(value not in (False, 0) for value in enabled):
+            raise ValueError('请先确认所有执行器均已失能 / Verify every actuator is disabled first')
+        missing = [name for name, up, age, q, dq, tau in zip(names, online, ages, pos, vel, effort)
+                   if up not in (True, 1) or not all(isinstance(value, (int, float)) and
+                       not isinstance(value, bool) and math.isfinite(value) for value in (age, q, dq, tau))
+                   or not 0 <= age <= timeout_ms]
+        if missing:
+            raise ValueError('这些关节缺少新鲜有效的真机反馈 / Missing fresh valid hardware feedback: ' + ', '.join(missing))
+        return ages
+
+    def record_commissioning_feedback(self, config, answers, native, native_fingerprint):
+        if not isinstance(answers, dict):
+            raise ValueError('检查内容必须是对象')
+        info = self.inspector.inspect(config)
+        if native is None or info.get('write_enabled') is not True or info['fingerprint'] != native_fingerprint:
+            raise ValueError('请连接与当前设备和控制链配置一致的真机会话 / Connect hardware with the current device and chain settings')
+        core = canonical_core(read_yaml(info['resources']['core']))
+        hardware = read_yaml(info['resources']['hardware'])
+        scopes = self._dependencies(info, core, hardware)
+        names = core['model']['joint_names']
+        # Read a new observation instead of reusing the last snapshot in the renderer.
+        sample = native.request('observe', {}, timeout=8)
+        ages = self._verified_feedback_ages(sample, names, self._feedback_timeout_ms(core))
+        if self.inspector.inspect(config)['fingerprint'] != native_fingerprint:
+            raise ValueError('配置已变更，请重新连接后再验证 / Configuration changed; reconnect before verifying feedback')
+
+        path, meta = self._readiness_meta(info, scopes)
+        model_checks = {key: answers['model_check__' + key] for key, _ in COMMISSIONING_REVIEWS['model_check'][2]
+                        if 'model_check__' + key in answers}
+        if model_checks or 'note' in answers:
+            previous = (meta.get('stages') or {}).get('model_check') or {}
+            if previous.get('scope') == scopes['model_check']:
+                model_checks = {**(previous.get('observations') or {}), 'note': previous.get('note', ''), **model_checks}
+            if 'note' in answers:
+                model_checks['note'] = answers['note']
+            self.record_stage(config, 'model_check', model_checks)
+            path, meta = self._readiness_meta(info, scopes)
+
+        meta['profile'] = info['profile']
+        meta.setdefault('measurements', {})['bringup'] = {
+            'kind': 'native_feedback', 'result': 'passed', 'scope': scopes['native_feedback'],
+            'recorded_at': time.time(), 'summary': {'joint_names': names, 'feedback_age_ms': max(ages)},
+        }
+        _atomic_yaml(path, meta)
+        readiness = self._readiness(config)
+        self._inspection_result(readiness, 'model_connection')
+        return readiness
 
     def record_stage(self, config, stage, answers, native=None, native_fingerprint=None):
         """Save scoped inspections without requiring an active hardware session.
