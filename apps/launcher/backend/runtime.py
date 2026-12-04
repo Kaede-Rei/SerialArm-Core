@@ -48,7 +48,7 @@ class Supervisor:
                     try: fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     except BlockingIOError:
                         lease.close()
-                        raise ValueError('device is owned by another Launcher: ' + device)
+                        raise ValueError('串口正由另一运行会话占用，共用总线须由同一个会话管理 / Serial adapter is already in use by another session: ' + device)
                     self.leases.append(lease)
                 if not argv or not shutil.which(str(argv[0]), path=env.get('PATH')):
                     raise FileNotFoundError(str(argv[0]) if argv else 'empty command')

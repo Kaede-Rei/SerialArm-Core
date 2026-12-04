@@ -148,7 +148,7 @@ async function studioNavigate(route, {record=null}={}) {
 }
 function studioBreadcrumbHtml() {
     const route=studioRouteKey(),parents=studioAncestors(route);
-    return `<span>${esc(currentStationGroup()?.label || state.config.profile || t('workspace'))}</span>${parents.map(parent=>icon('arrow')+studioRouteButton(parent,'studio-crumb')).join('')}${icon('arrow')}<strong>${esc(studioPageLabel(route))}</strong>`;
+    return `<span>${esc(stationTargetLabel() || state.config.profile || t('workspace'))}</span>${parents.map(parent=>icon('arrow')+studioRouteButton(parent,'studio-crumb')).join('')}${icon('arrow')}<strong>${esc(studioPageLabel(route))}</strong>`;
 }
 function studioSyncNavigation() {
     const route=studioRouteKey(),section=studioSection();

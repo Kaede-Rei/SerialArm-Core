@@ -19,6 +19,7 @@ def resolve_profile(context):
         robot_profile,
         profile_file=context.launch_configurations.get("profile_file", ""),
         resource_paths=context.launch_configurations.get("resource_paths", ""),
+        chain_id=context.launch_configurations.get("chain_id", ""),
     )
     use_sim_time = context.launch_configurations.get(
         "use_sim_time", "false"
@@ -98,6 +99,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("robot_profile"),
+            DeclareLaunchArgument("chain_id", default_value=""),
             DeclareLaunchArgument("profile_file", default_value=""),
             DeclareLaunchArgument("resource_paths", default_value=""),
             DeclareLaunchArgument("use_sim_time", default_value="false"),

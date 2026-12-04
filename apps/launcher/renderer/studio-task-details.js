@@ -34,7 +34,7 @@ const studioTaskStages = {
     ],
 };
 function studioTaskViewKey(tool, record='draft') {
-    return JSON.stringify([state.config.profile_file||'',state.config.profile||'',tool,record]);
+    return JSON.stringify([...profileWorkspaceIdentity(),tool,record]);
 }
 function studioStageViewKey(tool,record) {
     return studioTaskViewKey(tool,record||'draft');

@@ -18,7 +18,7 @@ def resolve_profile(context):
     profile = load_profile(
         robot_profile,
         profile_file=context.launch_configurations.get("profile_file", ""),
-        resource_paths=context.launch_configurations.get("resource_paths", ""),
+        description_only=True,
     )
     use_sim_time = context.launch_configurations.get(
         "use_sim_time", "false"

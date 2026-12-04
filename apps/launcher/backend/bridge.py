@@ -20,14 +20,14 @@ if sys.prefix != sys.base_prefix:
 
 from user_errors import describe
 
-from profiles import Inspector, command_for, config_values
+from profiles import Inspector, command_for, config_values, profile_chain_entry
 from runtime import Supervisor
 from machine import NativeSession
 from model_runtime import ModelRuntime
 from workspace_scene import SceneRuntime
 from persistence import (export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
 from profile_library import ProfileLibrary
-from profile_storage import profile_home, category_directory, workspace_group
+from profile_storage import profile_home, category_directory, scoped_profile
 from model_calibration_alignment import compare_calibration_urdfs
 from tcp_calibration import TcpCalibration
 
@@ -39,15 +39,18 @@ OFFLINE_CALIBRATION_METHODS = frozenset((
 ))
 
 
-def offline_profile_home(inspector, config):
+def offline_profile_scope(inspector, config):
     # Historical task inventory must not require hardware files, Core readiness or a live session
     selected = config_values(config)
     if not selected['profile']:
         raise ValueError('尚未选择机器人 Profile，扫描历史任务前请选择机器人，或直接加载任务目录，无需连接机械臂')
     listing = inspector.profiles(selected)
-    if selected['profile'] not in {item['name'] for item in listing['profiles']}:
+    entry = next((item for item in listing['profiles'] if item['name'] == selected['profile']), None)
+    if entry is None:
         raise ValueError(f'未找到机器人 Profile {selected["profile"]!r}，请检查 Profile 文件 {listing["profile_file"]}，或直接加载历史任务目录')
-    return profile_home({'profile': selected['profile'], 'profile_file': listing['profile_file']}, ROOT)
+    profile = entry.get('data', {})
+    _, chain, _ = profile_chain_entry(profile, selected['chain_id'])
+    return {**selected, 'profile_file': listing['profile_file'], 'chain_id': chain['id'], 'named_chains': 'chains' in profile}
 
 
 def offline_task_home(directory, fallback_root):
@@ -522,10 +525,12 @@ def main():
                     session = native_status if native_status.get('state') in ('running', 'stopping') else manager.status()
                     result = {**inspector.status(), 'session': session, 'workbench': native_status}
                 elif method == 'profiles': result = inspector.profiles(params)
-                elif method == 'profile_library': result = profile_library.list()
+                elif method == 'profile_library': result = profile_library.list(params.get('devices'))
                 elif method == 'profile_source_inspect': result = profile_library.discover_profile_source(params.get('source', ''))
                 elif method == 'profile_library_register': result = profile_library.register(params.get('profile_file', ''), params.get('profile', ''), params.get('resource_paths', ''), params.get('policy', 'error'))
                 elif method == 'profile_library_remove': result = profile_library.remove(params.get('id', ''))
+                elif method == 'profile_chain_rename': result = profile_library.rename_chain(config_values(params.get('config', {})), params.get('name'))
+                elif method == 'profile_chains_merge': result = profile_library.merge_chains(params)
                 elif method == 'description_inspect': result = profile_library.inspect_description(params.get('source', ''), params.get('model_relative', ''))
                 elif method == 'description_create_profile': result = profile_library.create_profile(params)
                 elif method == 'readiness': result = profile_library._readiness(config_values(params.get('config', params)))
@@ -727,7 +732,8 @@ def main():
                     if manager.status().get('state') in ('running', 'stopping'): raise ValueError('another Launcher session is already running')
                     config = config_values(params.get('config', {}))
                     info = inspector.inspect(config)
-                    if not info['available'].get('workbench'): raise ValueError('structured workspace is unavailable; install Standalone terminal components')
+                    if not info['available'].get('workbench'):
+                        raise ValueError(info.get('connection_override_problem') or 'structured workspace is unavailable; install Standalone terminal components')
                     admission = profile_library._readiness(config)
                     offline = info['write_enabled'] is False
                     allowed = ((admission.get('connection_readiness') or {}).get('offline_connectable') is True
@@ -745,7 +751,7 @@ def main():
                     if not offline:
                         argv += ['--hardware-plugin', info['hardware_plugin'], '--hardware-config', info['resources']['hardware']]
                     for key, flag in [('serial_port', '--serial-port'), ('baudrate', '--baudrate'), ('bus', '--bus')]:
-                        if config[key]: argv += [flag, config[key]]
+                        if config[key] and not info.get('connection_override_problem'): argv += [flag, config[key]]
                     env = dict(os.environ)
                     env['SERIAL_ARM_PROFILE_STORAGE'] = str(profile_home(info, ROOT) / '.serialarm')
                     if config['resource_paths']:
@@ -880,11 +886,11 @@ def main():
                 elif method in ('calibration_tool_records','calibration_tool_records_page'):
                     from workflow_registry import scan, scan_page
                     offline_config = params.get('config') or active_workbench_config or {}
-                    selected = config_values(offline_config)
+                    selected = offline_profile_scope(inspector, offline_config)
                     scanner = scan_page if method.endswith('_page') else scan
-                    result = scanner(offline_profile_home(inspector, selected), params.get('kind', ''), params.get('limit', 60),
+                    result = scanner(profile_home(selected, ROOT), params.get('kind', ''), params.get('limit', 60),
                                   offset=params.get('offset',0), query=params.get('query',''),
-                                  legacy_root=None if workspace_group() else ROOT, profile_name=selected['profile'])
+                                  legacy_root=None if scoped_profile(selected) else ROOT, profile_name=selected['profile'])
                 elif method == 'calibration_candidates':
                     from workflow_registry import candidates
                     result = candidates(params.get('directory',''),params.get('kind',''))
@@ -910,9 +916,9 @@ def main():
                     result = compare_calibration_urdfs(summary['directory'], summary['metadata'], current_model['urdf'])
                 elif method == 'model_calibration_records':
                     offline_config = params.get('config') or active_workbench_config or {}
-                    selected = config_values(offline_config)
-                    result = list_model_calibration_records(offline_profile_home(inspector, selected),
-                                                           legacy_root=None if workspace_group() else ROOT,
+                    selected = offline_profile_scope(inspector, offline_config)
+                    result = list_model_calibration_records(profile_home(selected, ROOT),
+                                                           legacy_root=None if scoped_profile(selected) else ROOT,
                                                            profile_name=selected['profile'])
                 elif method == 'model_calibration_preview_save':
                     config = config_values(params.get('config', {}))
@@ -985,7 +991,18 @@ def main():
                     if any(not c['ok'] for c in info['checks'] if c['name'] == 'device'):
                         raise ValueError('device is missing or not readable/writable')
                     config['profile_file'] = info['profile_file']
+                    if info['device_id']:
+                        config['profile_file'] = profile_library.runtime_profile_file(info)
+                        config['resource_paths'] = os.pathsep.join(filter(None, (
+                            config['resource_paths'], str(Path(info['profile_file']).parent))))
+                        config['chain_id'] = ''
+                    elif info['named_chains']:
+                        config['chain_id'] = info['chain_id']
+                    else:
+                        config['chain_id'] = ''
                     argv, extra = command_for(mode, config)
+                    if info['device_id'] or info['named_chains']:
+                        extra['SERIAL_ARM_PROFILE_STORAGE'] = str(profile_home(info, ROOT) / '.serialarm')
                     launch_env = inspector.launch_environment(mode)
                     result = manager.start(argv, dict(launch_env, **extra, TERM='xterm-256color'),
                                            info['devices'], mode)

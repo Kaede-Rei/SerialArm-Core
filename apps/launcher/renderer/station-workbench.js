@@ -18,6 +18,22 @@ function currentStationGroup() {
     return activeStation()?.groups.find(group => group.id === stationSelection.groupId);
 }
 
+function stationTargetLabel(group = currentStationGroup(), station = activeStation()) {
+    if (!group || !station) return '';
+    const model = station.models.find(item => item.id === group.model);
+    const hasSeveralChains = station.groups.some(item => item.id !== group.id && item.model === group.model);
+    if (hasSeveralChains) return [model?.label, group.chainName || group.label].filter(Boolean).join(' / ');
+    return model?.label || group.label;
+}
+
+async function focusProfileDevice(config, chains, page, { created = false, legacyDefault = false } = {}) {
+    const stations = window.serialArmStations;
+    const device = stations.ensureDevice(config, chains, { legacyDefault });
+    const station = stations.get(device.id);
+    const group = station?.groups.find(item => item.chainId === config.chain_id) || station?.groups[0];
+    await focusStationGroup(device.id, group?.id, page, { created });
+}
+
 function stationContext(groupId) {
     if (!stationScopes.has(groupId)) stationScopes.set(groupId, { session: { state: 'idle' } });
     return stationScopes.get(groupId);
@@ -138,19 +154,25 @@ function leaveStationScope() {
     outputBuffer = '';
 }
 
-async function focusStationGroup(stationId, groupId, page) {
+async function focusStationGroup(stationId, groupId, page, { created = false, reload = false } = {}) {
     const station = window.serialArmStations.get(stationId);
     const group = station?.groups.find(item => item.id === groupId);
     if (!group) throw new Error(busyText('找不到此操作对象', 'Control target not found'));
     if (!stationSelection && profileSelectionLocked())
         throw new Error(busyText('请先断开当前单臂会话', 'Disconnect the current standalone session first'));
     if (state.runtimeStarting || state.motionSubmitting || state.parkingBusy) return;
-    if (stationSelection?.groupId === groupId && !stationScopes.get(groupId)?.backendLost) {
+    if (!reload && stationSelection?.groupId === groupId && !stationScopes.get(groupId)?.backendLost) {
+        const changedScene = stationSelection.stationId !== stationId;
+        if (changedScene) {
+            stationSelection = { stationId, groupId };
+            invalidateStationScene();
+            renderedPage = '';
+        }
         if (page !== state.page) {
             const fromStart = state.page === 'start';
             await navigate(page);
             if (fromStart && state.page === page) shell();
-        }
+        } else if (changedScene) shell();
         return;
     }
 
@@ -170,10 +192,21 @@ async function focusStationGroup(stationId, groupId, page) {
     pageModelMount = null;
 
     stationSelection = { stationId, groupId };
+    if (reload) {
+        scope.state = null;
+        scope.telemetry = null;
+        scope.receivedAt = null;
+        scope.wasLive = false;
+    }
     scope.state ||= structuredClone(profileWorkspaceDefaults);
     state = scope.state;
     updateWorkspaceState(state, previous, page);
     state.config = config;
+    if (created) {
+        state.createdProfileWizard = true;
+        state.descriptionStep = 4;
+        state.profileGroup = 'hardware';
+    }
     state.source = config.profile_file ? 'external' : 'builtin';
     state.activeLibraryId = state.library.find(entry => entry.profile === config.profile &&
         (entry.source === 'builtin' ? !config.profile_file : entry.profile_file === config.profile_file))?.id || '';
@@ -194,13 +227,16 @@ async function focusStationGroup(stationId, groupId, page) {
         state.readiness = readiness;
         outputBuffer = logs || '';
         if (!state.modelData && info.available?.model) await loadModelData().catch(error => toast(error, true));
-        if (page === 'workbench') {
+        if (page === 'workbench' || page === 'profile_setup') {
             try {
                 const editor = await api.request('profile_editor_load', { config });
                 state.capabilityProfile = editor;
                 if (!state.profileEditor) state.profileEditor = structuredClone(editor);
                 state.capabilityProfileError = '';
-            } catch (error) { state.capabilityProfileError = error.message; }
+            } catch (error) {
+                if (page === 'profile_setup') throw error;
+                state.capabilityProfileError = error.message;
+            }
         }
         if (workbenchConnected()) {
             if (scope.telemetry) {
@@ -219,34 +255,6 @@ async function focusStationGroup(stationId, groupId, page) {
         shell();
         throw error;
     }
-}
-
-function stationSelectorHtml() {
-    const station = activeStation();
-    if (!station || station.groups.length < 2 || state.workbenchTab !== 'control') return '';
-    const label = busyText('操作对象', 'Control target');
-    return `<label class="studio-station-target"><span>${label}</span>
-        <select id="station-control-target" aria-label="${label}">${station.groups.map(group => {
-            const model = station.models.find(item => item.id === group.model);
-            const sharesModel = station.groups.some(item => item.id !== group.id && item.model === group.model);
-            const text = sharesModel ? (model?.label || '') + ' / ' + group.label : group.label;
-            return `<option value="${esc(group.id)}" ${group.id === stationSelection.groupId ? 'selected' : ''}>${esc(text)}</option>`;
-        }).join('')}</select></label>`;
-}
-
-function bindStationSelector() {
-    const select = $('station-control-target');
-    if (!select) return;
-    select.onchange = () => {
-        const requested = select.value, stationId = stationSelection?.stationId;
-        if (!stationId || state.blockingBusy || state.runtimeStarting || state.motionSubmitting || state.parkingBusy) {
-            select.value = stationSelection?.groupId || '';
-            window.serialArmStudio?.enhanceSelects();
-            return;
-        }
-        void blockingOperation(busyText('正在切换操作对象', 'Switching control target'),
-            () => focusStationGroup(stationId, requested, 'workbench'));
-    };
 }
 
 const stationPreview = { record: null, wanted: false, pump: null };
@@ -399,19 +407,18 @@ function applyStationViewerVisibility(view, station, reference) {
 
 function stationTreeHtml() {
     const station = activeStation();
-    if (!station?.models.length) return '';
+    if (!station?.models.length || (station.standalone && station.groups.length < 2)) return '';
     const hidden = stationViewerHidden.get(station.id) || new Set();
     const shown = station.groups.filter(group => !hidden.has(group.id)).length;
     return `<details class="model-display-options model-combination-tree">
-        <summary>${busyText('组合树', 'Group tree')}<span data-station-tree-count>${shown}/${station.groups.length}</span></summary>
+        <summary>${station.standalone ? busyText('控制链树', 'Control chain tree') : busyText('组合树', 'Group tree')}<span data-station-tree-count>${shown}/${station.groups.length}</span></summary>
         <div class="model-display-options-body">
             <strong>${esc(station.name)}</strong>
             <ul>${station.models.map(model => {
                 const members = station.groups.filter(group => group.model === model.id);
                 const shared = members.length > 1;
-                const label = shared ? model.label : members[0]?.label || model.label;
                 return `<li><label><input type="checkbox" data-viewer-model="${esc(model.id)}">
-                    <span>${esc(label)}</span></label>
+                    <span>${esc(model.label)}</span></label>
                     ${shared ? `<ul>${members.map(group => `<li><label><input type="checkbox" data-viewer-member="${esc(group.id)}">
                         <span>${esc(group.label)}</span></label></li>`).join('')}</ul>` : ''}
                     </li>`;
@@ -537,7 +544,7 @@ function showStationResults(result, input) {
     if (legend) legend.hidden = !result.target;
     const station = activeStation();
     const unknownMount = (station?.models || []).filter(model => !model.mount).map(model => esc(model.label));
-    const offline = station?.groups.filter(group => !input.groups[group.id]?.live).map(group => esc(group.label)) || [];
+    const offline = station?.groups.filter(group => !input.groups[group.id]?.live).map(group => esc(stationTargetLabel(group, station))) || [];
     const html = (offline.length ? '<p class="hint">' + busyText('离线姿态', 'Offline pose') + ' · ' + offline.join('、') + '</p>' : '') +
         (unknownMount.length ? '<p class="hint">' + busyText('安装位姿待确认', 'Mount pose unconfirmed') + ' · ' + unknownMount.join('、') + '</p>' : '') +
         stationResultRow(busyText('当前场景', 'Current scene'), result.current) +

@@ -40,7 +40,7 @@ class NativeSession:
             except BlockingIOError:
                 lease.close()
                 self._release()
-                raise ValueError('device is owned by another Launcher: ' + device)
+                raise ValueError('串口正由另一运行会话占用，共用总线须由同一个会话管理 / Serial adapter is already in use by another session: ' + device)
             self.leases.append(lease)
 
     def _release(self):

@@ -264,15 +264,19 @@
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
     document.addEventListener('click', event => {
-        if (!detailsSupported || event.defaultPrevented || composing || !(event.target instanceof Element)) return;
+        if (event.defaultPrevented || composing || !(event.target instanceof Element)) return;
         const trigger=event.target.closest('[data-studio-disclosure-target]');
         if(trigger) {
             const target=document.getElementById(trigger.dataset.studioDisclosureTarget);
             if(target instanceof HTMLDetailsElement && !trigger.disabled) {
-                event.preventDefault(); animateDisclosure(target,!target.open,target.getBoundingClientRect().height);
+                event.preventDefault();
+                if (detailsSupported) animateDisclosure(target,!target.open,target.getBoundingClientRect().height);
+                else target.open = !target.open;
+                trigger.setAttribute('aria-expanded', String(target.open));
             }
             return;
         }
+        if (!detailsSupported) return;
         const summary = event.target.closest('summary'), node = summary?.parentElement;
         if (!(node instanceof HTMLDetailsElement) || node.hasAttribute('data-layout-preview-managed') || node.firstElementChild !== summary || event.target.closest('a,button,input,select,textarea,[contenteditable]')) return;
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);

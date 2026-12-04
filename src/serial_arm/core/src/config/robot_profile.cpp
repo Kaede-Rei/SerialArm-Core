@@ -10,6 +10,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <utility>
 
 #if defined(__linux__)
 #include <unistd.h>
@@ -96,7 +97,7 @@ std::optional<fs::path> find_package_share(const std::vector<std::string>& roots
 }
 
 std::string resolve_plugin(const std::vector<std::string>& roots, const std::string& plugin) {
-    if(plugin.find('/') != std::string::npos) return plugin;
+    if(plugin.empty() || plugin.find('/') != std::string::npos) return plugin;
     const std::string library_name = "lib" + plugin + ".so";
     for(const auto& root_value : roots) {
         const fs::path root(root_value);
@@ -164,6 +165,43 @@ tl::expected<std::string, RobotProfileErrInfo> resolve_package_path(
     return (*share / relative_path).lexically_normal().string();
 }
 
+tl::expected<std::pair<std::string, YAML::Node>, RobotProfileErrInfo> select_profile_chain(
+    const YAML::Node& profile,
+    const std::string& profile_name,
+    const std::string& requested_chain) {
+    const YAML::Node chains = profile["chains"];
+    const std::string context = "robot_profile '" + profile_name + "'";
+    if(!chains) {
+        if(requested_chain.empty() || requested_chain == "main") return std::make_pair(std::string("main"), profile);
+        return tl::make_unexpected(err(RobotProfileErr::CHAIN_NOT_FOUND,
+            context + " 没有控制链 '" + requested_chain + "'；可选控制链: main"));
+    }
+    if(!chains.IsMap() || chains.size() == 0) {
+        return tl::make_unexpected(err(RobotProfileErr::PROFILE_LOAD_FAILED, context + " 的 chains 必须是非空映射"));
+    }
+    if(requested_chain.empty() && chains.size() == 1) {
+        const auto chain = chains.begin();
+        return std::make_pair(chain->first.as<std::string>(), YAML::Node(chain->second));
+    }
+    if(!requested_chain.empty() && chains[requested_chain]) {
+        return std::make_pair(requested_chain, chains[requested_chain]);
+    }
+
+    std::ostringstream message;
+    message << context;
+    if(requested_chain.empty()) message << " 包含多条控制链，请指定控制链 ID";
+    else message << " 没有控制链 '" << requested_chain << "'";
+    message << "；可选控制链: ";
+    bool first = true;
+    for(const auto& chain : chains) {
+        if(!first) message << ", ";
+        message << chain.first.as<std::string>();
+        first = false;
+    }
+    return tl::make_unexpected(err(
+        requested_chain.empty() ? RobotProfileErr::CHAIN_REQUIRED : RobotProfileErr::CHAIN_NOT_FOUND, message.str()));
+}
+
 } // namespace
 
 std::vector<std::string> robot_profile_search_paths(const RobotProfileLoadOptions& options) {
@@ -229,8 +267,13 @@ tl::expected<RobotProfileCore, RobotProfileErrInfo> load_robot_profile_core(cons
         }
 
         const YAML::Node profile = root["profiles"][profile_name];
-        if(!profile["core"] || !profile["hardware"]) {
-            return tl::make_unexpected(err(RobotProfileErr::MISSING_FIELD, "robot_profile '" + profile_name + "' 缺少 core 或 hardware"));
+        const auto selected = select_profile_chain(profile, profile_name, options.chain);
+        if(!selected) return tl::make_unexpected(selected.error());
+        const auto& [chain_id, chain] = *selected;
+        if(!chain.IsMap() || !chain["core"] || !chain["hardware"]) {
+            const std::string location = "robot_profile '" + profile_name + "'"
+                + (profile["chains"] ? " 控制链 '" + chain_id + "'" : "");
+            return tl::make_unexpected(err(RobotProfileErr::MISSING_FIELD, location + " 缺少 core 或 hardware"));
         }
 
         std::vector<std::string> profile_roots = roots;
@@ -238,9 +281,9 @@ tl::expected<RobotProfileCore, RobotProfileErrInfo> load_robot_profile_core(cons
         profile_roots.push_back(profile_file.parent_path().parent_path().string());
         profile_roots.push_back(profile_file.parent_path().parent_path().parent_path().string());
 
-        auto core_config = resolve_package_path(profile["core"], "package", "config", profile_roots);
+        auto core_config = resolve_package_path(chain["core"], "package", "config", profile_roots);
         if(!core_config) return tl::make_unexpected(core_config.error());
-        const YAML::Node hardware = profile["hardware"];
+        const YAML::Node hardware = chain["hardware"];
         if(!hardware["plugin"]) {
             return tl::make_unexpected(err(RobotProfileErr::MISSING_FIELD, "robot_profile '" + profile_name + "' 缺少 hardware.plugin"));
         }
@@ -254,6 +297,7 @@ tl::expected<RobotProfileCore, RobotProfileErrInfo> load_robot_profile_core(cons
             *core_config,
             hardware_plugin,
             *hardware_config,
+            chain_id,
         };
     }
     if(checked_files.empty()) {

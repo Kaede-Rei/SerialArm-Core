@@ -125,6 +125,9 @@ class TcpCalibration:
     def _same_session_profile(session, info):
         if not isinstance(session, dict) or session.get('profile') != info['profile']:
             return False
+        if (session.get('device_id', '') != info.get('device_id', '') or
+                (session.get('chain_id') or 'main') != (info.get('chain_id') or 'main')):
+            return False
         source = session.get('profile_file')
         if not isinstance(source, str) or not source:
             return False
@@ -160,7 +163,7 @@ class TcpCalibration:
         return session, info, core, core_path, urdf
 
     def _directory(self, info, purpose='tcp'):
-        readiness = self.library._readiness_path(info['profile_file'], info['profile'])
+        readiness = self.library._readiness_path(info['profile_file'], info['profile'], info)
         directory = readiness.parent.parent / ('geometry-calibration' if purpose == 'diagnostic' else 'tcp-calibration') / info['profile']
         return directory
 
@@ -183,6 +186,7 @@ class TcpCalibration:
         # Native runtime must know the frame; native feedback determines its pose
         previous = self.session
         self.session = {'purpose': purpose, 'profile': info['profile'], 'profile_file': info['profile_file'],
+                        'device_id': info.get('device_id', ''), 'chain_id': info.get('chain_id', 'main'),
                         'core_hash': _digest(core_path), 'urdf_hash': _digest(urdf),
                         'kinematics_hash': self.library._digest(self._kinematics_scope(core)),
                         'calibration_hash': self.library._digest(core.get('calibration')),
@@ -599,8 +603,7 @@ class TcpCalibration:
             (package / 'core.yaml').write_text(yaml.safe_dump(four_mode_core(new_core), allow_unicode=True, sort_keys=False), encoding='utf-8')
             hardware = Path(info['resources']['hardware'])
             shutil.copy2(hardware, package / 'hardware.yaml')
-            profile_doc = yaml.safe_load(Path(info['profile_file']).read_text(encoding='utf-8'))
-            entry = copy.deepcopy(profile_doc['profiles'][info['profile']])
+            entry = copy.deepcopy(self.library._selected_profile_entry(info))
             entry['core'] = {'package':package_name, 'config':'core.yaml'}
             entry['hardware'].update(config_package=package_name, config='hardware.yaml')
             entry['description'] = {'package':package_name, 'urdf':'robot.urdf'}
@@ -612,7 +615,8 @@ class TcpCalibration:
             return {**preview, 'path':str(bundle_report), 'directory':str(bundle), 'bundle_directory':str(bundle),
                     'candidate_urdf':str(package/'robot.urdf'), 'candidate_core':str(package/'core.yaml'),
                     'profile_file':str(profile_path), 'resource_paths':str(bundle),
-                    'config':{**config, 'profile':info['profile'], 'profile_file':str(profile_path), 'resource_paths':str(bundle)}}
+                    'config':{**config, 'profile':info['profile'], 'profile_file':str(profile_path), 'resource_paths':str(bundle),
+                              'chain_id':'main', 'device_id':'', 'legacy_default':False}}
         except Exception:
             shutil.rmtree(bundle, ignore_errors=True)
             raise

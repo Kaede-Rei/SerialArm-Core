@@ -18,6 +18,8 @@ enum class RobotProfileErr {
     PROFILE_NOT_FOUND,       ///< 指定 profile name 不存在
     MISSING_FIELD,           ///< 缺少必需字段
     RESOURCE_NOT_FOUND,      ///< 无法解析 package/resource 路径
+    CHAIN_NOT_FOUND,         ///< 指定控制链不存在
+    CHAIN_REQUIRED,          ///< 多链 Profile 需要指定控制链
 };
 
 /**
@@ -37,6 +39,7 @@ struct RobotProfileCore {
     std::string core_config_path;     ///< Core YAML 绝对路径
     std::string hardware_plugin;      ///< Hardware Backend plugin 名称或路径
     std::string hardware_config_path; ///< Hardware YAML 绝对路径
+    std::string chain;                ///< 已解析的控制链 ID
 };
 
 /**
@@ -45,6 +48,7 @@ struct RobotProfileCore {
 struct RobotProfileLoadOptions {
     std::string profile_file;                 ///< 显式 Profile 文件；非空时最高优先级
     std::vector<std::string> resource_paths;  ///< 额外 SerialArm resource roots
+    std::string chain;                        ///< 控制链 ID；单链时可省略
 };
 
 // ! ========================= 接 口 类 / 函 数 声 明 ========================= ! //

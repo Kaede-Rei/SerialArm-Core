@@ -16,7 +16,7 @@ import sys
 
 import yaml
 
-from profiles import Inspector, config_values, read_yaml, text
+from profiles import Inspector, config_values, profile_chain_entry, profile_chains, read_yaml, text, validate_config_id
 from control_parameters import canonical_core, four_mode_core, four_mode_control_text, effective_hardware, interaction_configuration, complete_mapping_values, revoke_changed_interaction_validation
 from gravity_recovery_validation import gravity_validation_context, gravity_validation_changes, gravity_trusted
 from parameter_contract import field_constraints, constraint_errors, parking_complete, parking_plan
@@ -116,11 +116,11 @@ class ProfileLibrary:
     def _write_library(self, data):
         _atomic_yaml(self.library_file, {'profiles': data.get('profiles', {}), 'hidden_builtin': sorted(set(data.get('hidden_builtin', [])))})
 
-    def _readiness_path(self, profile_file, profile):
+    def _readiness_path(self, profile_file, profile, scope=None):
         # Profile-specific state, including installed built-ins, is never shared
         # between unrelated robot identities
         from profile_storage import profile_home
-        return profile_home({'profile': profile, 'profile_file': profile_file}, self.root) / '.serialarm' / 'readiness' / 'checks.yaml'
+        return profile_home(scope or {'profile': profile, 'profile_file': profile_file}, self.root) / '.serialarm' / 'readiness' / 'checks.yaml'
 
     _STAGES = ('model_check', 'bringup', 'mapping_calibration', 'geometry_calibration',
                'gravity_verification', 'dynamics_calibration', 'validation')
@@ -170,7 +170,9 @@ class ProfileLibrary:
         controller = (core.get('control') or {}).get('controller') or {}
         shutdown = core.get('shutdown') or {}
         capability = core.get('capability') or {}
-        hardware_hash = self._digest(info.get('hardware_plugin'), effective_hardware(hardware, info.get('connection_overrides')), info.get('devices'))
+        overrides = None if info.get('connection_override_problem') else info.get('connection_overrides')
+        connected_hardware = effective_hardware(hardware, overrides)
+        hardware_hash = self._digest(info.get('hardware_plugin'), connected_hardware, info.get('devices'))
         model_chain = {key: value for key, value in model.items() if key not in ('gravity_scale', 'gravity_correction_path', 'gravity_model_validated')}
         model_hash = self._digest(source, model_chain)
         startup_hash = self._digest(model_hash, hardware_hash, calibration,
@@ -219,7 +221,7 @@ class ProfileLibrary:
         for path in ('MIT', 'CSP'):
             hold_scope = self._digest(mapping, path, controller.get('rigid') if path == 'MIT' else safety.get('max_tracking_error'))
             domain = {'model_check': geometry, 'mapping_calibration': mapping,
-                'bringup': self._digest(mapping, effective_hardware(hardware, info.get('connection_overrides'))),
+                'bringup': self._digest(mapping, connected_hardware),
                 'safety_setup': self._digest(hold_scope, safety), 'startup_hold': hold_scope,
                 'stop_fault_check': self._digest(hold_scope, safety.get('fault_recovery')),
                 'gravity_verification': gravity_hash,
@@ -246,10 +248,10 @@ class ProfileLibrary:
         return scopes
 
     def _readiness_meta(self, info, scopes=None):
-        from profile_storage import legacy_profile_homes, workspace_group
-        path = self._readiness_path(info['profile_file'], info['profile'])
+        from profile_storage import legacy_profile_homes, scoped_profile
+        path = self._readiness_path(info['profile_file'], info['profile'], info)
         candidates = [(path, True)]
-        if not workspace_group():
+        if not scoped_profile(info):
             safe = ''.join(c if c.isalnum() or c in '_-' else '_' for c in str(info['profile'])) or 'profile'
             old_path = (self.library_file.parent / 'readiness' / f'{safe}.yaml') if str(info['profile_file']).startswith(str(self.root / 'src/robot_supports/profiles')) else (Path(info['profile_file']).parent / '.serialarm' / 'readiness' / f'{safe}.yaml')
             candidates.append((old_path, True))
@@ -292,18 +294,34 @@ class ProfileLibrary:
                 for key, value in record.items():
                     if key not in ('stages', 'modes', 'gain_purposes', 'measurements') and key not in meta:
                         meta[key] = value
+        if info.get('device_id') and 'gain_initialization' not in meta:
+            # Seed only model-derived setup information. Operating evidence is
+            # tied to the physical device and never inherited from the template.
+            template_scope = {**info, 'device_id': '', 'legacy_default': True}
+            template = self._readiness_path(info['profile_file'], info['profile'], template_scope)
+            if template.is_file():
+                defaults = read_yaml(template)
+                for key in ('managed_by_launcher', 'source_urdf_fingerprint', 'gain_initialization'):
+                    if key in defaults: meta.setdefault(key, defaults[key])
         if meta:
             meta['profile'] = info['profile']
             if imported:
                 _atomic_yaml(path, meta)
         return path, meta
 
+    @staticmethod
+    def _selected_profile_entry(info):
+        if 'profile_entry' in info:
+            return info['profile_entry']
+        profile = read_yaml(info['profile_file'])['profiles'][info['profile']]
+        return profile_chain_entry(profile, info.get('chain_id', ''))[0]
+
     def _is_official_profile(self, info):
         # Identity must come from the actual built-in profile catalogue, never
         # from a user-supplied display name or a claimed source flag
         try:
             catalogue = self.inspector.profiles({})
-            return (Path(info['profile_file']).resolve() == Path(catalogue['profile_file']).resolve()
+            return (not info.get('device_id') and Path(info['profile_file']).resolve() == Path(catalogue['profile_file']).resolve()
                     and info['profile'] in {item['name'] for item in catalogue['profiles']})
         except (OSError, ValueError, KeyError, TypeError):
             return False
@@ -335,10 +353,12 @@ class ProfileLibrary:
         setup_issues = []
         if checks.get('core'):
             try:
-                entry = (read_yaml(info['profile_file']).get('profiles') or {})[info['profile']]
+                entry = self._selected_profile_entry(info)
                 setup_issues = self._setup_issues(core, hardware, entry)
             except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
                 pass
+        if info.get('connection_override_problem'):
+            setup_issues.insert(0, self._field_issue('hardware.buses ' + info['connection_override_problem']))
         if profile_setup and info['hardware_plugin'] == 'serial_arm_hardware_damiao':
             damiao = hardware.get('damiao') or {}
             acts = damiao.get('actuators') or {}
@@ -387,7 +407,7 @@ class ProfileLibrary:
                 reason = missing_driver['message']
         if profile_setup:
             try:
-                entry = (read_yaml(info['profile_file']).get('profiles') or {})[info['profile']]
+                entry = self._selected_profile_entry(info)
                 self._validate_core_profile(core, hardware, entry, Path(info['resources']['core']), core)
             except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError) as error:
                 profile_setup = False
@@ -1144,33 +1164,78 @@ class ProfileLibrary:
         _atomic_yaml(meta_path, meta)
         return self._readiness(config)
 
-    def list(self):
+    def list(self, default_devices=None):
+        defaults = {}
+        for device in default_devices if isinstance(default_devices, list) else ():
+            if not isinstance(device, list) or not device:
+                continue
+            try:
+                configs = [config_values(config) for config in device]
+            except ValueError:
+                continue
+            first = configs[0]
+            identity = (first['profile'], first['profile_file'], first['device_id'])
+            if first['device_id'] and all(
+                    (config['profile'], config['profile_file'], config['device_id']) == identity for config in configs):
+                defaults.setdefault(identity[:2], configs)
+
+        def readiness_for(config, readiness, chains, legacy):
+            configs = defaults.get((config['profile'], config['profile_file']), [])
+            if (legacy or not configs or len(configs) != len(chains) or
+                    {item['chain_id'] for item in configs} != {chain['id'] for chain in chains}):
+                return readiness
+            states = [self._readiness(item) for item in configs]
+            return next((state for state in states if state.get('state') != 'ready'), states[0])
+
         data = self._library_data(); items=[]
         builtin = self.inspector.profiles({})
         for p in builtin['profiles']:
             if p['name'] in data['hidden_builtin']: continue
             config={'profile':p['name'],'profile_file':'','resource_paths':'','serial_port':'','baudrate':'','bus':''}
-            items.append({'id':'builtin:'+p['name'],'profile':p['name'],'source':'builtin','profile_file':builtin['profile_file'],'resource_paths':'','readiness':self._builtin_readiness(config)})
+            chains = profile_chains(p.get('data', {}))
+            legacy = 'chains' not in p.get('data', {})
+            items.append({'id':'builtin:'+p['name'],'profile':p['name'],'source':'builtin','profile_file':builtin['profile_file'],
+                          'resource_paths':'','readiness':readiness_for(config, self._builtin_readiness(config), chains, legacy),
+                          'chains':chains, 'legacy_profile':legacy})
         for key, value in sorted(data['profiles'].items()):
             if not isinstance(value, dict): continue
             config={'profile':text(value.get('profile')),'profile_file':text(value.get('profile_file')),'resource_paths':text(value.get('resource_paths')),'serial_port':'','baudrate':'','bus':''}
-            items.append({'id':'user:'+key,'profile':config['profile'],'source':'external','profile_file':config['profile_file'],'resource_paths':config['resource_paths'],'readiness':self._readiness(config)})
+            readiness = self._readiness(config)
+            info = readiness.get('info', {})
+            chains, legacy = info.get('chains', []), info.get('legacy_profile', True)
+            items.append({'id':'user:'+key,'profile':config['profile'],'source':'external','profile_file':config['profile_file'],
+                          'resource_paths':config['resource_paths'],'readiness':readiness_for(config, readiness, chains, legacy),
+                          'chains':chains,'legacy_profile':legacy})
         return {'path':str(self.library_file.resolve()),'profiles':items}
 
     def register(self, profile_file, profile, resource_paths='', policy='error'):
-        profile_file = str(Path(profile_file).expanduser().resolve()); profile=text(profile); resource_paths=text(resource_paths)
-        self.inspector.inspect({'profile':profile,'profile_file':profile_file,'resource_paths':resource_paths})
-        data=self._library_data(); key=profile
-        if key in data['profiles']:
-            if policy == 'replace': pass
-            elif policy == 'suffix':
-                i=2
-                while f'{profile}_{i}' in data['profiles']: i+=1
-                key=f'{profile}_{i}'
-            else: raise ValueError('Profile Library already contains this profile id')
-        data['profiles'][key]={'profile_file':profile_file,'profile':profile,'resource_paths':resource_paths}
+        config = {'profile_file': profile_file, 'profile': profile, 'resource_paths': resource_paths}
+        return self._register_profiles([config], policy)[0]
+
+    def _register_profiles(self, configs, policy):
+        entries = []
+        for config in configs:
+            entry = {'profile_file': str(Path(config['profile_file']).expanduser().resolve()),
+                     'profile': text(config.get('profile')), 'resource_paths': text(config.get('resource_paths'))}
+            self.inspector.inspect(entry)
+            entries.append(entry)
+        data = self._library_data()
+        results = []
+        for entry in entries:
+            profile = entry['profile']
+            key = profile
+            if key in data['profiles']:
+                if policy == 'suffix':
+                    i = 2
+                    while f'{profile}_{i}' in data['profiles']:
+                        i += 1
+                    key = f'{profile}_{i}'
+                elif policy != 'replace':
+                    raise ValueError('Profile Library already contains this profile id')
+            data['profiles'][key] = entry
+            results.append({'id': 'user:' + key, **entry})
         self._write_library(data)
-        return {'id':'user:'+key,'profile':profile,'profile_file':profile_file,'resource_paths':resource_paths}
+        return results
 
     def remove(self, entry_id):
         data=self._library_data(); entry_id=text(entry_id)
@@ -1202,9 +1267,102 @@ class ProfileLibrary:
         result=[]
         for candidate in candidates:
             profiles=read_yaml(candidate).get('profiles') or {}
-            for name in profiles:
-                result.append({'profile_file':str(candidate),'profile':name,'resource_paths':str(path if path.is_dir() else candidate.parent)})
+            for name, profile in profiles.items():
+                result.append({'profile_file':str(candidate),'profile':name,'resource_paths':str(path if path.is_dir() else candidate.parent),
+                               'chains':profile_chains(profile), 'legacy_profile':'chains' not in profile})
         return {'candidates':result}
+
+    def rename_chain(self, config, name):
+        listing = self.inspector.profiles(config)
+        path = Path(listing['profile_file'])
+        data = read_yaml(path)
+        profile = data['profiles'].get(config['profile'])
+        if not profile or 'chains' not in profile:
+            raise ValueError('请选择支持命名的控制链 / Select a named control chain')
+        _, selected, chains = profile_chain_entry(profile, config.get('chain_id', ''))
+        if not config.get('chain_id') and len(chains) > 1:
+            raise ValueError('请选择要重命名的控制链 / Select a control chain to rename')
+        name = text(name)
+        if not name or len(name) > 80:
+            raise ValueError('控制链名称应包含 1 到 80 个字符 / Use 1–80 characters for the chain name')
+        if any(chain['id'] != selected['id'] and chain['name'].casefold() == name.casefold() for chain in chains):
+            raise ValueError('控制链名称不能重复 / Control chain names must be unique')
+        if selected['name'] != name:
+            profile['chains'][selected['id']]['name'] = name
+            _atomic_yaml(path, data)
+        return {'chains': profile_chains(profile)}
+
+    def merge_chains(self, options):
+        profile = text(options.get('profile'))
+        if not profile or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in profile):
+            raise ValueError('Profile id may contain letters, numbers, underscore, and hyphen only')
+        selections = options.get('chains')
+        if not isinstance(selections, list) or len(selections) < 2:
+            raise ValueError('请选择同一设备的至少两条控制链 / Select at least two chains from one device')
+        path = Path(text(options.get('profile_file'))).expanduser().resolve()
+        original = path.read_text()
+        catalogue = read_yaml(path)
+        entries = catalogue['profiles']
+        if profile in entries:
+            raise ValueError('Profile 标识已存在 / Profile ID already exists')
+        config = {'profile_file': str(path), 'resource_paths': text(options.get('resource_paths') or str(path.parent))}
+        shared, urdf_path, chains, names, used_profiles, joints = None, None, {}, set(), set(), set()
+        for selection in selections:
+            if not isinstance(selection, dict):
+                raise ValueError('无效的控制链选择 / Invalid control chain selection')
+            source_name = text(selection.get('profile'))
+            entry = entries.get(source_name)
+            chain = validate_config_id(selection.get('id'), 'chain ID')
+            label = text(selection.get('name'))
+            if not isinstance(entry, dict) or 'chains' in entry or source_name in used_profiles:
+                raise ValueError('请选择同一清单内的不同单链 Profile / Select distinct single-chain Profiles in one catalogue')
+            if not label or len(label) > 80 or label.casefold() in names or chain in chains:
+                raise ValueError('每条控制链需要唯一的名称和标识 / Use a unique control chain name and ID')
+            info = self.inspector.inspect({**config, 'profile': source_name})
+            model = info['model_identity']
+            owned = set(model['joint_names'])
+            common = {key: value for key, value in entry.items() if key not in ('core', 'hardware')}
+            if not model['urdf_sha256'] or (urdf_path and urdf_path != model['urdf_path']):
+                raise ValueError('控制链必须引用同一份 URDF / The control chains must reference the same URDF file')
+            if not owned or joints.intersection(owned):
+                raise ValueError('控制链不能重复控制关节 / Shared control chains overlap')
+            if shared is not None and common != shared:
+                raise ValueError('整机配置不一致 / Shared robot configuration differs')
+            shared, urdf_path = common, model['urdf_path']
+            chains[chain] = {'name': label, 'core': entry['core'], 'hardware': entry['hardware']}
+            used_profiles.add(source_name)
+            names.add(label.casefold())
+            joints.update(owned)
+        entries[profile] = {**shared, 'chains': chains}
+        scopes = self._library_data()
+        saved = scopes['profiles']
+        sources = [key for key, value in saved.items() if isinstance(value, dict) and
+                   value.get('profile') in used_profiles and value.get('profile_file') == str(path)]
+        key = profile
+        suffix = 2
+        while key in saved and key not in sources:
+            key = f'{profile}_{suffix}'
+            suffix += 1
+        for source in sources: saved.pop(source)
+        saved[key] = {**config, 'profile': profile}
+        _atomic_yaml(path, catalogue)
+        try:
+            self._write_library(scopes)
+        except Exception:
+            _atomic_yaml_text(path, original)
+            raise
+        return {**saved[key], 'id': 'user:' + key, 'config': {**saved[key], 'chain_id': next(iter(chains))},
+                'chains': profile_chains(entries[profile]), 'legacy_profile': False}
+
+    def runtime_profile_file(self, info):
+        # Terminal and optional ROS adapters both accept a resolved catalogue;
+        # use the device-owned files when launched outside the workbench.
+        entry = copy.deepcopy(self._selected_profile_entry(info))
+        for resource in ('core', 'hardware'):
+            entry[resource]['config'] = info['resources'][resource]
+        path = Path(info['configuration_entry_path']).with_name('runtime-profile.yaml')
+        _atomic_yaml(path, {'profiles': {info['profile']: entry}})
+        return str(path)
 
     def _description_source(self, source):
         path=Path(source).expanduser().resolve()
@@ -1407,115 +1565,180 @@ class ProfileLibrary:
     def _joint_map(names, value): return {name:value for name in names}
 
     def create_profile(self, options):
-        source=text(options.get('source')); analysis=self.inspect_description(source, options.get('model_relative', ''))
-        if analysis.get('model_choices'): raise ValueError('Select a model before creating the Profile')
+        profile = text(options.get('profile'))
+        if not profile or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in profile):
+            raise ValueError('Profile id may contain letters, numbers, underscore, and hyphen only')
+        named = 'chains' in options
+        chains = options['chains'] if named else [{**options, 'id': 'main', 'name': '默认控制链'}]
+        if not isinstance(chains, list) or not chains or not all(isinstance(chain, dict) for chain in chains):
+            raise ValueError('至少需要一条控制链 / Define at least one control chain')
+        analysis = self.inspect_description(text(options.get('source')), options.get('model_relative', ''))
+        if analysis.get('model_choices'):
+            raise ValueError('Select a model before creating the Profile')
         if analysis.get('model_issues'):
             raise ValueError(analysis['model_issues'][0]['message'])
-        profile=text(options.get('profile'))
-        if not profile or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in profile): raise ValueError('Profile id may contain letters, numbers, underscore, and hyphen only')
-        destination=Path(text(options.get('destination'))).expanduser().resolve()
-        package_dir=destination/profile
+        ids, names, owned_joints = set(), set(), set()
+        known_joints = {j['name'] for j in analysis['joints']
+                        if j['type'] in ('revolute', 'continuous', 'prismatic') and not j.get('mimic')}
+        by_child = {joint['child']: joint for joint in analysis['joints']}
+        for chain in chains:
+            chain_id = validate_config_id(chain.get('id'), 'chain ID')
+            label = text(chain.get('name'))
+            if not label or len(label) > 80:
+                raise ValueError('控制链名称应包含 1 到 80 个字符 / Use 1–80 characters for the chain name')
+            if chain_id in ids or label.casefold() in names:
+                raise ValueError('控制链名称和 ID 不能重复 / Use a unique ID and name for each chain')
+            ids.add(chain_id)
+            names.add(label.casefold())
+            joints = chain.get('joint_names') or []
+            if (not isinstance(joints, list) or not joints or not all(isinstance(joint, str) for joint in joints)
+                    or len(set(joints)) != len(joints) or not set(joints).issubset(known_joints)):
+                raise ValueError('select unique controlled joints from the Description')
+            base, tool = chain.get('base_frame'), chain.get('tool_frame')
+            if base not in analysis['links'] or tool not in analysis['links']:
+                raise ValueError('base/tool frame must exist in the Description')
+            if named:
+                current, path, visited = tool, [], set()
+                while current != base and current in by_child and current not in visited:
+                    visited.add(current)
+                    joint = by_child[current]
+                    if joint['name'] in known_joints:
+                        path.append(joint['name'])
+                    current = joint['parent']
+                if current != base or joints != list(reversed(path)):
+                    raise ValueError(f'{label} 的受控关节与控制链不一致 / Controlled joints do not match the chain')
+                overlap = sorted(owned_joints.intersection(joints))
+                if overlap:
+                    raise ValueError('控制链不能重复控制关节 / Shared control chains overlap: ' + ', '.join(overlap))
+                owned_joints.update(joints)
+
+        destination = Path(text(options.get('destination'))).expanduser().resolve()
+        package_dir = destination / profile
         source_package = Path(analysis['package_root']).resolve()
         if package_dir == source_package or package_dir.is_relative_to(source_package):
             raise ValueError('destination 输出目录不能位于源 Description 目录内，请选择其外部目录')
-        if package_dir.exists() and any(package_dir.iterdir()): raise ValueError('destination Profile package already exists and is not empty')
-        requested_joints = options.get('joint_names') or []
-        known_joints = {j['name'] for j in analysis['joints'] if j['type'] != 'fixed'}
-        if not isinstance(requested_joints, list) or not requested_joints or len(set(requested_joints)) != len(requested_joints) or not set(requested_joints).issubset(known_joints):
-            raise ValueError('select unique controlled joints from the Description')
-        if options.get('base_frame') not in analysis['links'] or options.get('tool_frame') not in analysis['links']:
-            raise ValueError('base/tool frame must exist in the Description')
+        if package_dir.exists():
+            if not package_dir.is_dir() or any(package_dir.iterdir()):
+                raise ValueError('destination Profile package already exists and is not empty')
+            package_dir.rmdir()
+        package_dir.mkdir(parents=True)
         try:
-            package_dir.mkdir(parents=True,exist_ok=True)
-            copied=package_dir/analysis['package_name']; shutil.copytree(analysis['package_root'],copied,dirs_exist_ok=True)
+            copied = package_dir / analysis['package_name']
+            shutil.copytree(source_package, copied)
             self._collect_description_resources(analysis, package_dir, copied)
-            config_dir=copied/'config'/'serialarm'; config_dir.mkdir(parents=True,exist_ok=True)
-            joints=[text(x) for x in options.get('joint_names',[]) if text(x)]
-            if not joints: raise ValueError('select at least one controlled joint')
-            base=text(options.get('base_frame')); tool=text(options.get('tool_frame'))
-            if base not in analysis['links'] or tool not in analysis['links']: raise ValueError('base/tool frame must exist in the Description')
-            zeros=self._joint_map(joints,0.0); ones=self._joint_map(joints,1.0)
-            # Zero placeholders are replaced by model-derived per-axis suggestions below
-            kp_rigid=zeros.copy(); kd_rigid=zeros.copy(); kp_soft=zeros.copy(); kd_soft=zeros.copy()
-            core={
-              'model':{'urdf_path':'../../'+analysis['urdf_relative'].replace('\\','/'),'joint_names':joints,'base_frame':base,'tool_frame':tool,'gravity':[0.0,0.0,-9.81],'gravity_scale':ones,'gravity_model_validated':False},
-              'calibration':{'joints':{j:{'direction':1.0,'pos_ratio':1.0,'tor_ratio':1.0,'joint_zero_offset':0.0,'actuator_zero_offset':0.0} for j in joints}},
-              'control':{'runtime':{'ctrl_frequency_hz':200.0,'joint_acc_filter_alpha':0.2,'write_enabled':False,'model_feedforward_mode':'GRAVITY','control_path':'MIT'},'controller':{'allow_full_cmd':False,'rigid':{'kp':kp_rigid,'kd':kd_rigid},'compliant':{'kp':kp_soft,'kd':kd_soft},'drag':{'kp':zeros,'kd':zeros.copy()}}},
-              'safety_policy':{'position_margin':zeros.copy(),'cmd_vel_scale':0.25,'state_vel_scale':1.0,'max_acc':self._joint_map(joints,2.0),'max_dt_s':0.02,'state_timeout_s':0.05,'cmd_timeout_s':0.10,'require_all_actuators_online':True,'require_all_actuators_enabled':True,'reject_motor_error':True,'require_continuous_cmd':False,'fault_recovery':{'default_mode':'rigid_hold','allow_drag_recovery':True,'require_operator_request':True,'recovery_timeout_s':30.0,'velocity_tolerance':self._joint_map(joints,.05)}},
-              'shutdown': {'paths': {path: {'enabled': False, 'strategy': 'RIGID',
-                  'park_pos': self._joint_map(joints, 0.0), 'speed_scale': 0.05,
-                  'position_tolerance': self._joint_map(joints, .05), 'velocity_tolerance': self._joint_map(joints, .05),
-                  'settle_time_s': 0.25, 'timeout_s': 10.0} for path in ('MIT', 'CSP')}},
-
-            }
-            # If the Description already supplies a robot-specific Core config,
-            # preserve its gains; new automatic calibration independently derives
-            # its model seed and never treats those gains as measured baseline
-            authored_config = copied / 'config' / 'core' / f'{profile}.yaml'
-            if authored_config.is_file():
-                authored_core = read_yaml(authored_config)
-                authored_model = authored_core.get('model') or {}
-                if (authored_model.get('joint_names') != joints or
-                    authored_model.get('base_frame') != base or
-                    authored_model.get('tool_frame') != tool):
-                    raise ValueError('Description 自带 Core 配置的关节或坐标系与当前 Profile 不匹配，请核对后再导入')
-                authored_urdf = (authored_config.parent / str(authored_model.get('urdf_path', ''))).resolve()
-                expected_urdf = (copied / analysis['urdf_relative']).resolve()
-                if authored_urdf != expected_urdf or not authored_urdf.is_file():
-                    raise ValueError('Description 自带 Core 配置中的 URDF 路径与所选模型不匹配')
-                core_config_relative = f'config/core/{profile}.yaml'
-                # Normalize only the newly copied package, never its source
-                authored_config.write_text(four_mode_control_text(authored_config.read_text()), encoding='utf-8')
-                # Keep an already included legacy copy consistent, for consumers
-                # still accessing config/serialarm/core.yaml directly
-                legacy_copy = config_dir / 'core.yaml'
-                if legacy_copy.is_file():
-                    legacy_copy.write_bytes(authored_config.read_bytes())
-            else:
-                core_config_relative = 'config/serialarm/core.yaml'
-                _atomic_yaml(config_dir/'core.yaml',four_mode_core(core))
-            hardware_plugin=text(options.get('hardware_plugin'))
-            if hardware_plugin and any(c in hardware_plugin for c in '\0\r\n'):
-                raise ValueError('hardware_plugin contains an invalid path')
-            hardware={}
-            actuators=options.get('actuators') or []
-            complete=hardware_plugin=='serial_arm_hardware_damiao' and len(actuators)==len(joints) and all(text(a.get('motor_type')) and int(a.get('motor_id',0))>0 for a in actuators)
-            if hardware_plugin=='serial_arm_hardware_damiao':
-                if len(actuators)!=len(joints):
-                    actuators = list(actuators[:len(joints)]) + [{} for _ in range(max(0,len(joints)-len(actuators)))]
-                bus=text(options.get('bus')) or 'main_can'; device=text(options.get('device')) or '/dev/ttyACM0'; baud=int(options.get('baudrate') or 921600)
-                hardware={'buses':{bus:{'type':'can','backend':'damiao_usb2can','device':device,'baudrate':baud}},'damiao':{'bus':bus,'refresh_state_in_read':False,'feedback_timeout_s':0.05,'activation_retries':3,'startup_read_cycles':5,'actuators':{j:{'name':text(a.get('name')) or f'actuator{i+1}','motor_id':int(a.get('motor_id') or i+1),'master_id':int(a.get('master_id') or 0),'motor_type':text(a.get('motor_type'))} for i,(j,a) in enumerate(zip(joints,actuators))}}}
-            _atomic_yaml(config_dir/'hardware.yaml',hardware)
-            initialization = None
-            if not authored_config.is_file():
-                from gain_initialization import initialize_profile_gains, MODEL_GAIN_REFERENCE_COMMENT
-                initialization = initialize_profile_gains(self.inspector, config_dir/'core.yaml', core,
-                    copied/analysis['urdf_relative'], hardware, hardware_plugin, apply_generated=True)
-                _atomic_yaml_text(config_dir/'core.yaml', MODEL_GAIN_REFERENCE_COMMENT +
-                    yaml.safe_dump(four_mode_core(core), allow_unicode=True, sort_keys=False))
-            else:
-                from gain_initialization import initialize_profile_gains
-                initialization = initialize_profile_gains(self.inspector, authored_config,
-                    canonical_core(read_yaml(authored_config)), copied/analysis['urdf_relative'], hardware, hardware_plugin)
-                initialization['existing_configuration_preserved'] = True
-            if initialization:
-                (config_dir/'gain-initialization.json').write_text(json.dumps(initialization,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
-            entry={'core':{'package':analysis['package_name'],'config':core_config_relative},'hardware':{'plugin':hardware_plugin,'config_package':analysis['package_name'],'config':'config/serialarm/hardware.yaml'},'description':{'package':analysis['package_name'],'urdf':analysis['urdf_relative'].replace('\\','/')}}
-            if analysis['ros2_control_xacro']:
-                entry['description']['ros2_control_xacro']=str(Path(analysis['ros2_control_xacro']).relative_to(analysis['package_root'])).replace('\\','/')
-            profile_file=package_dir/'robot_profiles.yaml'; _atomic_yaml(profile_file,{'profiles':{profile:entry}})
-            readiness=self._readiness_path(profile_file, profile); _atomic_yaml(readiness,{'profile':profile,'managed_by_launcher':True,'source_urdf_fingerprint':analysis['fingerprint'],'stages':{},'gain_initialization':initialization})
-            return {'package':str(package_dir),'profile_file':str(profile_file),'profile':profile,'resource_paths':str(package_dir),'hardware_complete':complete,'gain_initialization':initialization,'config':{'profile':profile,'profile_file':str(profile_file),'resource_paths':str(package_dir),'serial_port':'','baudrate':'','bus':''}}
+            profile_file = package_dir / 'robot_profiles.yaml'
+            scopes = {chain['id']: {'profile': profile, 'profile_file': str(profile_file),
+                'chain_id': chain['id'], 'named_chains': named} for chain in chains}
+            entries, initializations, complete = {}, {}, True
+            for chain in chains:
+                chain_id = chain['id']
+                entry, chain_complete, initialization = self._write_description_chain(
+                    chain, analysis, copied, profile if len(chains) == 1 else chain_id, len(chains) > 1)
+                description = entry.pop('description')
+                entries[chain_id] = {'name': text(chain['name']), **entry}
+                initializations[chain_id] = initialization
+                complete &= chain_complete
+                readiness = self._readiness_path(str(profile_file), profile, scopes[chain_id])
+                _atomic_yaml(readiness, {'profile': profile, 'managed_by_launcher': True,
+                    'source_urdf_fingerprint': analysis['fingerprint'], 'stages': {}, 'gain_initialization': initialization})
+            first = chains[0]['id']
+            document = {'description': description, 'chains': entries} if named else {
+                'description': description, **{field: entries[first][field] for field in ('core', 'hardware')}}
+            _atomic_yaml(profile_file, {'profiles': {profile: document}})
+            config = {'profile': profile, 'profile_file': str(profile_file), 'resource_paths': str(package_dir),
+                      'serial_port': '', 'baudrate': '', 'bus': '', 'chain_id': first}
+            return {'package': str(package_dir), 'profile_file': str(profile_file), 'profile': profile,
+                    'resource_paths': str(package_dir), 'hardware_complete': complete,
+                    'gain_initialization': initializations[first], 'config': config, 'chains': profile_chains(document),
+                    'legacy_profile': not named}
         except Exception:
-            if package_dir.exists(): shutil.rmtree(package_dir)
+            shutil.rmtree(package_dir)
             raise
+
+    def _write_description_chain(self, options, analysis, copied, profile, shared):
+        config_dir = copied / 'config' / 'serialarm'
+        if shared:
+            config_dir = config_dir / profile
+        config_dir.mkdir(parents=True, exist_ok=True)
+        joints = options['joint_names']
+        base, tool = options['base_frame'], options['tool_frame']
+        zeros=self._joint_map(joints,0.0); ones=self._joint_map(joints,1.0)
+        # Zero placeholders are replaced by model-derived per-axis suggestions below
+        kp_rigid=zeros.copy(); kd_rigid=zeros.copy(); kp_soft=zeros.copy(); kd_soft=zeros.copy()
+        core={
+          'model':{'urdf_path':Path(os.path.relpath(copied / analysis['urdf_relative'], config_dir)).as_posix(),'joint_names':joints,'base_frame':base,'tool_frame':tool,'gravity':[0.0,0.0,-9.81],'gravity_scale':ones,'gravity_model_validated':False},
+          'calibration':{'joints':{j:{'direction':1.0,'pos_ratio':1.0,'tor_ratio':1.0,'joint_zero_offset':0.0,'actuator_zero_offset':0.0} for j in joints}},
+          'control':{'runtime':{'ctrl_frequency_hz':200.0,'joint_acc_filter_alpha':0.2,'write_enabled':False,'model_feedforward_mode':'GRAVITY','control_path':'MIT'},'controller':{'allow_full_cmd':False,'rigid':{'kp':kp_rigid,'kd':kd_rigid},'compliant':{'kp':kp_soft,'kd':kd_soft},'drag':{'kp':zeros,'kd':zeros.copy()}}},
+          'safety_policy':{'position_margin':zeros.copy(),'cmd_vel_scale':0.25,'state_vel_scale':1.0,'max_acc':self._joint_map(joints,2.0),'max_dt_s':0.02,'state_timeout_s':0.05,'cmd_timeout_s':0.10,'require_all_actuators_online':True,'require_all_actuators_enabled':True,'reject_motor_error':True,'require_continuous_cmd':False,'fault_recovery':{'default_mode':'rigid_hold','allow_drag_recovery':True,'require_operator_request':True,'recovery_timeout_s':30.0,'velocity_tolerance':self._joint_map(joints,.05)}},
+          'shutdown': {'paths': {path: {'enabled': False, 'strategy': 'RIGID',
+              'park_pos': self._joint_map(joints, 0.0), 'speed_scale': 0.05,
+              'position_tolerance': self._joint_map(joints, .05), 'velocity_tolerance': self._joint_map(joints, .05),
+              'settle_time_s': 0.25, 'timeout_s': 10.0} for path in ('MIT', 'CSP')}},
+
+        }
+        # If the Description already supplies a robot-specific Core config,
+        # preserve its gains; new automatic calibration independently derives
+        # its model seed and never treats those gains as measured baseline
+        authored_config = copied / 'config' / 'core' / f'{profile}.yaml'
+        if authored_config.is_file():
+            authored_core = read_yaml(authored_config)
+            authored_model = authored_core.get('model') or {}
+            if (authored_model.get('joint_names') != joints or
+                authored_model.get('base_frame') != base or
+                authored_model.get('tool_frame') != tool):
+                raise ValueError('Description 自带 Core 配置的关节或坐标系与当前 Profile 不匹配，请核对后再导入')
+            authored_urdf = (authored_config.parent / str(authored_model.get('urdf_path', ''))).resolve()
+            expected_urdf = (copied / analysis['urdf_relative']).resolve()
+            if authored_urdf != expected_urdf or not authored_urdf.is_file():
+                raise ValueError('Description 自带 Core 配置中的 URDF 路径与所选模型不匹配')
+            core_config_relative = f'config/core/{profile}.yaml'
+            # Normalize only the newly copied package, never its source
+            authored_config.write_text(four_mode_control_text(authored_config.read_text()), encoding='utf-8')
+            # Keep an already included legacy copy consistent, for consumers
+            # still accessing config/serialarm/core.yaml directly
+            legacy_copy = config_dir / 'core.yaml'
+            if not shared and legacy_copy.is_file():
+                legacy_copy.write_bytes(authored_config.read_bytes())
+        else:
+            core_config_relative = (config_dir / 'core.yaml').relative_to(copied).as_posix()
+            _atomic_yaml(config_dir/'core.yaml',four_mode_core(core))
+        hardware_plugin=text(options.get('hardware_plugin'))
+        if hardware_plugin and any(c in hardware_plugin for c in '\0\r\n'):
+            raise ValueError('hardware_plugin contains an invalid path')
+        hardware={}
+        actuators=options.get('actuators') or []
+        complete=hardware_plugin=='serial_arm_hardware_damiao' and len(actuators)==len(joints) and all(text(a.get('motor_type')) and int(a.get('motor_id',0))>0 for a in actuators)
+        if hardware_plugin=='serial_arm_hardware_damiao':
+            if len(actuators)!=len(joints):
+                actuators = list(actuators[:len(joints)]) + [{} for _ in range(max(0,len(joints)-len(actuators)))]
+            bus=text(options.get('bus')) or 'main_can'; device=text(options.get('device')) or '/dev/ttyACM0'; baud=int(options.get('baudrate') or 921600)
+            hardware={'buses':{bus:{'type':'can','backend':'damiao_usb2can','device':device,'baudrate':baud}},'damiao':{'bus':bus,'refresh_state_in_read':False,'feedback_timeout_s':0.05,'activation_retries':3,'startup_read_cycles':5,'actuators':{j:{'name':text(a.get('name')) or f'actuator{i+1}','motor_id':int(a.get('motor_id') or i+1),'master_id':int(a.get('master_id') or 0),'motor_type':text(a.get('motor_type'))} for i,(j,a) in enumerate(zip(joints,actuators))}}}
+        _atomic_yaml(config_dir/'hardware.yaml',hardware)
+        initialization = None
+        if not authored_config.is_file():
+            from gain_initialization import initialize_profile_gains, MODEL_GAIN_REFERENCE_COMMENT
+            initialization = initialize_profile_gains(self.inspector, config_dir/'core.yaml', core,
+                copied/analysis['urdf_relative'], hardware, hardware_plugin, apply_generated=True)
+            _atomic_yaml_text(config_dir/'core.yaml', MODEL_GAIN_REFERENCE_COMMENT +
+                yaml.safe_dump(four_mode_core(core), allow_unicode=True, sort_keys=False))
+        else:
+            from gain_initialization import initialize_profile_gains
+            initialization = initialize_profile_gains(self.inspector, authored_config,
+                canonical_core(read_yaml(authored_config)), copied/analysis['urdf_relative'], hardware, hardware_plugin)
+            initialization['existing_configuration_preserved'] = True
+        if initialization:
+            (config_dir/'gain-initialization.json').write_text(json.dumps(initialization,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+        entry={'core':{'package':analysis['package_name'],'config':core_config_relative},'hardware':{'plugin':hardware_plugin,'config_package':analysis['package_name'],'config':(config_dir / 'hardware.yaml').relative_to(copied).as_posix()},'description':{'package':analysis['package_name'],'urdf':analysis['urdf_relative'].replace('\\','/')}}
+        if analysis['ros2_control_xacro']:
+            entry['description']['ros2_control_xacro']=str(Path(analysis['ros2_control_xacro']).relative_to(analysis['package_root'])).replace('\\','/')
+        return entry, complete, initialization
 
     def mark_stage(self, config, stage, confirmed=True):
         raise ValueError('已停用单击确认，请使用带观察记录和运行证据的阶段验收')
 
     def _profile_config_paths(self, config):
         info = self.inspector.inspect(config)
-        return info, Path(info['resources']['core']), Path(info['resources']['hardware']), Path(info['profile_file'])
+        return info, Path(info['resources']['core']), Path(info['resources']['hardware']), Path(info.get('configuration_entry_path', info['profile_file']))
 
     _DAMIAO_MOTOR_TYPES = frozenset((
         'DM4310', 'DM4310_48V', 'DM4340', 'DM4340_48V', 'DM6006',
@@ -1619,7 +1842,7 @@ class ProfileLibrary:
         info, core_path, hardware_path, profile_path = self._profile_config_paths(config)
         core = canonical_core(read_yaml(core_path))
         hardware = read_yaml(hardware_path) if hardware_path.is_file() else {}
-        profile = read_yaml(profile_path)['profiles'][info['profile']]
+        profile = self._selected_profile_entry(info)
         gravity_context = gravity_validation_context(core, core_path, hardware, (profile.get('hardware') or {}).get('plugin'))
         self._gravity_validation_baselines.setdefault((str(core_path), _sha(core_path),
             _sha(hardware_path) if hardware_path.is_file() else '', _sha(profile_path)), gravity_context)
@@ -1642,6 +1865,9 @@ class ProfileLibrary:
         except (OSError, ET.ParseError, KeyError, ValueError):
             urdf_effort_limits = {}
             urdf_joint_limits = {}
+        setup_issues = self._setup_issues(core, hardware, profile)
+        if info.get('connection_override_problem'):
+            setup_issues.insert(0, self._field_issue('hardware.buses ' + info['connection_override_problem']))
         return {
             'profile': info['profile'], 'core_path': str(core_path),
             'hardware_path': str(hardware_path), 'profile_path': str(profile_path),
@@ -1656,8 +1882,8 @@ class ProfileLibrary:
             'field_constraints': field_constraints(core, hardware, profile, urdf_joint_limits),
             'original_gravity_model_validated': gravity_trusted(core),
             'hardware_plugin': (profile.get('hardware') or {}).get('plugin', ''),
-            'setup_issues': self._setup_issues(core, hardware, profile),
-            'managed_by_launcher': self._readiness_path(info['profile_file'], info['profile']).is_file(),
+            'setup_issues': setup_issues,
+            'managed_by_launcher': bool(self._readiness_meta(info)[1].get('managed_by_launcher')),
         }
 
     def hardware_inspect(self, config, plugin=None):
@@ -1958,7 +2184,7 @@ class ProfileLibrary:
         info, core_path, hardware_path, profile_path = self._profile_config_paths(config)
         before = canonical_core(read_yaml(core_path))
         hardware = read_yaml(hardware_path) if hardware_path.is_file() else {}
-        entry = read_yaml(profile_path)['profiles'][info['profile']]
+        entry = self._selected_profile_entry(info)
         current = gravity_validation_context(before, core_path, hardware, (entry.get('hardware') or {}).get('plugin'))
         core = canonical_core(payload['core']) if isinstance(payload.get('core'), dict) else before
         submitted_entry = payload.get('profile_entry') or entry
@@ -1980,7 +2206,7 @@ class ProfileLibrary:
         before_core = canonical_core(read_yaml(core_path))
         before_hw = read_yaml(hw_path) if hw_path.is_file() else {}
         profile_data = read_yaml(profile_path)
-        original_entry = profile_data['profiles'][info['profile']]
+        original_entry = self._selected_profile_entry(info)
         selected = payload.get('selected_paths')
         if selected is not None:
             if not isinstance(selected, list) or not selected:
@@ -2063,8 +2289,7 @@ class ProfileLibrary:
         self._same_structure(original_entry,entry,'profile')
         if entry.get('core') != original_entry.get('core') or entry.get('description') != original_entry.get('description'):
             raise ValueError('profile.core 和 profile.description 关联不允许在参数编辑中切换，请重新导入 Profile')
-        readiness_path = self._readiness_path(info['profile_file'], info['profile'])
-        readiness_meta = read_yaml(readiness_path) if readiness_path.is_file() else {}
+        readiness_path, readiness_meta = self._readiness_meta(info)
         pending_model = readiness_meta.get('gain_initialization') or {}
         generated_roles = ('rigid', 'compliant')
         controller = core['control'].get('controller') or {}
@@ -2108,7 +2333,14 @@ class ProfileLibrary:
             if modern_text != original_text: desired[core_path] = modern_text
         if hardware != before_hw: desired[hw_path] = yaml.safe_dump(hardware, allow_unicode=True, sort_keys=False)
         next_profiles = copy.deepcopy(profile_data)
-        next_profiles['profiles'][info['profile']] = entry
+        if info.get('device_id'):
+            if entry.get('hardware') != original_entry.get('hardware'):
+                next_profiles['hardware'] = entry['hardware']
+        elif info.get('named_chains'):
+            chain = next_profiles['profiles'][info['profile']]['chains'][info['chain_id']]
+            chain['hardware'] = entry['hardware']
+        else:
+            next_profiles['profiles'][info['profile']] = entry
         if next_profiles != profile_data: desired[profile_path] = yaml.safe_dump(next_profiles, allow_unicode=True, sort_keys=False)
         if core_path in desired and core_path.parent.name == 'core' and core_path.parent.parent.name == 'config':
             compatibility = core_path.parent.parent / 'serialarm' / 'core.yaml'

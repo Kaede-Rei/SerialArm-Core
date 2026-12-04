@@ -916,12 +916,15 @@ def main() -> int:
     parser.add_argument("--hardware-plugin")
     parser.add_argument("--hardware-config")
     parser.add_argument("--robot-profile")
+    parser.add_argument("--chain", type=non_empty, default=None, help="Control chain ID in the Profile")
     parser.add_argument("--profile-file", default="")
     parser.add_argument("--serial-port", type=non_empty)
     parser.add_argument("--baudrate", type=positive_int)
     parser.add_argument("--bus", type=non_empty)
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
+    if args.chain and not args.robot_profile:
+        parser.error("--chain 需要与 --robot-profile 一起使用")
 
     try:
         serial_arm_module = import_serial_arm()
@@ -933,7 +936,7 @@ def main() -> int:
                 )
                 return 2
             profile = serial_arm_module.load_robot_profile_core(
-                args.robot_profile, args.profile_file
+                args.robot_profile, args.profile_file, chain=args.chain or ""
             )
             config = Path(profile.core_config_path)
             hardware_plugin = profile.hardware_plugin

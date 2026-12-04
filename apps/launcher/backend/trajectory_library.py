@@ -24,7 +24,7 @@ class TrajectoryLibrary:
 
     @staticmethod
     def _identity(scope):
-        return {key: value for key, value in scope.items() if key != '_storage_home'}
+        return {key: value for key, value in scope.items() if key not in ('_storage_home', '_scoped')}
 
     def folder(self, scope):
         home = scope.get('_storage_home')
@@ -57,7 +57,7 @@ class TrajectoryLibrary:
     def scope(info, repository_root=None):
         core = info['resources']['core']
         import yaml
-        from profile_storage import profile_home
+        from profile_storage import profile_home, scoped_profile
         conf = yaml.safe_load(Path(core).read_text())
         model = conf['model']
         urdf = (Path(core).parent / model['urdf_path']).resolve()
@@ -75,7 +75,7 @@ class TrajectoryLibrary:
                     urdf_sha256=hashlib.sha256(urdf.read_bytes()).hexdigest(),
                     mapping_sha256=mapping_hash,
                     base_frame=model['base_frame'], tool_frame=model['tool_frame'],
-                    _storage_home=str(profile_home(info, root)))
+                    _storage_home=str(profile_home(info, root)), _scoped=scoped_profile(info))
 
     @staticmethod
     def validate_csv(path, joints):
@@ -111,8 +111,7 @@ class TrajectoryLibrary:
         return {'samples':count, 'duration_s':round((count-1)*interval,3), 'start':start,'end':end}
 
     def _roots(self, scope):
-        from profile_storage import workspace_group
-        if workspace_group():
+        if scope.get('_scoped'):
             return [self.folder(scope)]
         return [self.folder(scope), self.legacy_root / safe_profile(scope['profile'])]
 

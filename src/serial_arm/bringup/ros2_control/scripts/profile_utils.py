@@ -99,12 +99,20 @@ def _require_mapping(profile, key, robot_profile, profiles_file):
     return value
 
 
-def _profile_packages(profile):
+def _profile_packages(profile, chain_id):
+    chains = profile.get("chains")
+    runtime = profile
+    if isinstance(chains, dict):
+        runtime = chains.get(chain_id)
+        if not chain_id and len(chains) == 1:
+            runtime = next(iter(chains.values()))
+        if not isinstance(runtime, dict):
+            runtime = {}
     packages = []
     candidates = [
-        (profile.get("core") or {}).get("package"),
-        (profile.get("hardware") or {}).get("config_package"),
-        (profile.get("hardware") or {}).get("plugin"),
+        (runtime.get("core") or {}).get("package"),
+        (runtime.get("hardware") or {}).get("config_package"),
+        (runtime.get("hardware") or {}).get("plugin"),
         (profile.get("description") or {}).get("package"),
         (profile.get("controllers") or {}).get("package"),
         (profile.get("moveit") or {}).get("package"),
@@ -115,10 +123,10 @@ def _profile_packages(profile):
     return packages
 
 
-def _ament_resource_paths(profile):
+def _ament_resource_paths(profile, chain_id):
     """Return install prefixes for packages that are visible in the current ROS 2 overlay"""
     paths = []
-    for package in _profile_packages(profile):
+    for package in _profile_packages(profile, chain_id):
         try:
             prefix = str(Path(get_package_prefix(package)))
         except Exception:
@@ -138,7 +146,7 @@ def _merge_resource_paths(explicit_paths, discovered_paths):
     return result
 
 
-def load_profile(robot_profile, profile_file="", resource_paths=None):
+def load_profile(robot_profile, profile_file="", resource_paths=None, *, chain_id="", description_only=False):
     profiles_file = resolve_profiles_file(profile_file)
     profiles = _load_profiles_document(profiles_file)
     if robot_profile not in profiles:
@@ -155,22 +163,24 @@ def load_profile(robot_profile, profile_file="", resource_paths=None):
         )
     profile = dict(raw_profile)
 
-    explicit_resource_paths = normalize_resource_paths(resource_paths)
-    resolved_resource_paths = _merge_resource_paths(
-        explicit_resource_paths,
-        _ament_resource_paths(profile),
-    )
-
-    core_profile = load_core_profile(
-        robot_profile,
-        str(profiles_file),
-        resolved_resource_paths,
-    )
     profile["profile_file"] = str(profiles_file)
-    profile["resource_paths"] = resolved_resource_paths
-    profile["core_config_path"] = core_profile.core_config_path
-    profile["hardware_plugin"] = core_profile.hardware_plugin
-    profile["hardware_config_path"] = core_profile.hardware_config_path
+    if not description_only:
+        explicit_resource_paths = normalize_resource_paths(resource_paths)
+        resolved_resource_paths = _merge_resource_paths(
+            explicit_resource_paths,
+            _ament_resource_paths(profile, chain_id),
+        )
+        core_profile = load_core_profile(
+            robot_profile,
+            str(profiles_file),
+            resolved_resource_paths,
+            chain_id=chain_id,
+        )
+        profile["chain_id"] = core_profile.chain
+        profile["resource_paths"] = resolved_resource_paths
+        profile["core_config_path"] = core_profile.core_config_path
+        profile["hardware_plugin"] = core_profile.hardware_plugin
+        profile["hardware_config_path"] = core_profile.hardware_config_path
 
     description = _require_mapping(
         profile, "description", robot_profile, profiles_file
@@ -199,6 +209,9 @@ def load_profile(robot_profile, profile_file="", resource_paths=None):
             f"Robot profile '{robot_profile}' in '{profiles_file}' must define "
             "description.xacro or description.urdf"
         )
+
+    if description_only:
+        return profile
 
     ros2_control_xacro = description.get("ros2_control_xacro")
     if not ros2_control_xacro:
@@ -240,7 +253,7 @@ def load_profile(robot_profile, profile_file="", resource_paths=None):
     return profile
 
 
-def load_core_profile(robot_profile, profiles_file, resource_paths=None):
+def load_core_profile(robot_profile, profiles_file, resource_paths=None, *, chain_id=""):
     try:
         from serial_arm import load_robot_profile_core
     except ImportError as error:
@@ -252,6 +265,7 @@ def load_core_profile(robot_profile, profiles_file, resource_paths=None):
         robot_profile,
         profiles_file,
         normalize_resource_paths(resource_paths),
+        chain=chain_id,
     )
 
 

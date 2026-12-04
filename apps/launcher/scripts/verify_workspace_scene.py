@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
 import yaml
@@ -129,6 +130,83 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertIn(['Body:l_link7', 'Body:r_link7'], result['contacts'])
         self.assertIn(['Body:l_link7', 'C:link7'], result['unavailable'])
         self.assertNotIn(['Body:l_link7', 'Body:r_link7'], result['unavailable'])
+
+    def test_description_import_creates_one_profile_with_named_chains(self):
+        root = Path(self.folder.name)
+        inspector = Inspector(ROOT)
+        with patch.dict(os.environ, {'SERIAL_ARM_PROFILE_LIBRARY': str(root / 'library.yaml')}):
+            library = ProfileLibrary(ROOT, inspector)
+        chains = [{
+            'id': name, 'name': '左臂' if name == 'left' else '右臂', 'base_frame': 'torso', 'tool_frame': f'{prefix}link7',
+            'joint_names': [f'{prefix}j{i}' for i in range(1, 8)],
+        } for name, prefix in [('left', 'l_'), ('right', 'r_')]]
+        source = root / 'fixture' / 'shared.urdf'
+        model = ET.parse(source)
+        for link in model.getroot().findall('link'):
+            link.append(ET.fromstring('<inertial><mass value="0.5"/>'
+                '<inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01"/></inertial>'))
+        model.write(source)
+        options = {'source': str(source), 'destination': str(root), 'profile': 'shared-device'}
+        with self.assertRaisesRegex(ValueError, 'overlap'):
+            library.create_profile({**options, 'chains': [chains[0], {**chains[0], 'id': 'duplicate', 'name': '重复链'}]})
+        self.assertFalse((root / 'shared-device').exists())
+        self.assertFalse(library.library_file.exists())
+
+        result = library.create_profile({**options, 'chains': chains})
+        manifest = Path(result['profile_file'])
+        entries = yaml.safe_load(manifest.read_text())['profiles']
+        self.assertEqual(set(entries), {'shared-device'})
+        self.assertEqual(set(entries['shared-device']['chains']), {'left', 'right'})
+        library.register(str(manifest), 'shared-device', result['resource_paths'])
+        self.assertEqual(set(library._library_data()['profiles']), {'shared-device'})
+        configs = [{**result['config'], 'chain_id': chain['id']} for chain in chains]
+        infos = [inspector.inspect(config) for config in configs]
+        self.assertEqual(infos[0]['model_identity']['urdf_path'], infos[1]['model_identity']['urdf_path'])
+        self.assertNotEqual(infos[0]['resources']['core'], infos[1]['resources']['core'])
+        self.assertNotEqual(infos[0]['resources']['hardware'], infos[1]['resources']['hardware'])
+        for info, chain in zip(infos, chains):
+            self.assertEqual(info['model_identity']['joint_names'], chain['joint_names'])
+        renamed = library.rename_chain(configs[0], '第一控制链')
+        self.assertEqual(renamed['chains'][0], {'id': 'left', 'name': '第一控制链'})
+        self.assertEqual(inspector.inspect(configs[0])['fingerprint'], infos[0]['fingerprint'])
+
+        first = {**configs[0], 'device_id': 'device-a'}
+        second = {**configs[0], 'device_id': 'device-b'}
+        catalogue = library.list([[first, {**configs[1], 'device_id': 'device-a'}]])
+        entry = next(item for item in catalogue['profiles'] if item['profile'] == 'shared-device')
+        self.assertEqual(entry['readiness']['info']['device_id'], 'device-a')
+        self.assertEqual(entry['chains'], renamed['chains'])
+        incomplete = library._readiness({**first, 'serial_port': '/dev/unconfigured-arm'})
+        self.assertTrue(incomplete['connection_readiness']['offline_connectable'])
+        self.assertFalse(incomplete['connection_readiness']['hardware_connectable'])
+        self.assertEqual(incomplete['setup_issues'][0]['path'], 'hardware.buses')
+        editable = library.profile_editor_load(first)
+        editable['core']['calibration']['joints']['l_j1']['joint_zero_offset'] = 0.1
+        saved = library.profile_editor_save(first, editable)
+        self.assertEqual(saved['core']['calibration']['joints']['l_j1']['joint_zero_offset'], 0.1)
+        self.assertEqual(library.profile_editor_load(second)['core']['calibration']['joints']['l_j1']['joint_zero_offset'], 0.0)
+        self.assertEqual(library.profile_editor_load(configs[0])['core']['calibration']['joints']['l_j1']['joint_zero_offset'], 0.0)
+        self.assertNotEqual(profile_home(inspector.inspect(first), ROOT), profile_home(inspector.inspect(second), ROOT))
+
+        single = library.create_profile({**options, **chains[0], 'profile': 'legacy'})
+        self.assertEqual(single['profile'], 'legacy')
+        self.assertTrue(inspector.inspect(single['config'])['resources']['core'].endswith('/config/serialarm/core.yaml'))
+
+        # An explicit conversion leaves the source entries available to
+        # already-saved devices even when the merged entry replaces library rows.
+        split = {f'legacy-{key}': {**{field: chain[field] for field in ('core', 'hardware')},
+                 'description': entries['shared-device']['description']}
+                 for key, chain in entries['shared-device']['chains'].items()}
+        manifest.write_text(yaml.safe_dump({'profiles': split}, sort_keys=False))
+        for key in split: library.register(str(manifest), key, result['resource_paths'])
+        merged = library.merge_chains({'profile_file': str(manifest), 'profile': 'merged',
+            'resource_paths': result['resource_paths'], 'chains': [
+                {'profile': f'legacy-{chain["id"]}', 'id': chain['id'], 'name': chain['name']}
+                for chain in chains
+            ]})
+        self.assertEqual(set(yaml.safe_load(manifest.read_text())['profiles']), {*split, 'merged'})
+        self.assertNotIn('legacy-left', library._library_data()['profiles'])
+        self.assertEqual(inspector.inspect(merged['config'])['model_identity']['joint_names'], chains[0]['joint_names'])
 
     def test_repeated_profile_instances_have_separate_artifacts(self):
         inspector = Inspector(ROOT)

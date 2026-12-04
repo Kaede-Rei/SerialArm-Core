@@ -1,4 +1,4 @@
-"""Read-only configuration inspection; never instantiate hardware or open buses"""
+"""Resolve Profile configuration and inspect resources without opening hardware"""
 import glob
 import json
 import hashlib
@@ -6,11 +6,14 @@ import os
 from pathlib import Path
 import shutil
 import math
+import re
 import sysconfig
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlparse
 import yaml
+from control_parameters import effective_hardware
 
 MODES = ('terminal', 'hardware', 'moveit')
 ROS_LAUNCH = {'hardware': 'hardware.launch.py', 'moveit': 'moveit.launch.py'}
@@ -26,10 +29,92 @@ def text(value):
 def config_values(config):
     if not isinstance(config, dict): raise ValueError('configuration must be an object')
     result = {key: text(config.get(key, '')) for key in
-              ('profile', 'profile_file', 'serial_port', 'baudrate', 'bus', 'resource_paths')}
+              ('profile', 'profile_file', 'serial_port', 'baudrate', 'bus', 'resource_paths', 'chain_id', 'device_id')}
     if result['baudrate'] and (not result['baudrate'].isdigit() or int(result['baudrate']) < 1):
         raise ValueError('baudrate must be a positive integer')
+    for key in ('chain_id', 'device_id'):
+        if result[key]:
+            validate_config_id(result[key], key)
+    if config.get('legacy_default') is True and not result['device_id']:
+        result['legacy_default'] = True
     return result
+
+
+def validate_config_id(value, label):
+    if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', value):
+        raise ValueError(f'invalid {label}')
+    return value
+
+
+def profile_chains(profile):
+    if 'chains' not in profile:
+        return [{'id': 'main', 'name': '默认控制链'}]
+    chains = profile['chains']
+    if not isinstance(chains, dict) or not chains:
+        raise ValueError('Profile chains must be a nonempty mapping')
+    entries = []
+    for key, chain in chains.items():
+        validate_config_id(key, 'chain ID')
+        if not isinstance(chain, dict) or not text(chain.get('name')):
+            raise ValueError(f'{key} is missing a control chain name')
+        if not all(isinstance(chain.get(field), dict) for field in ('core', 'hardware')):
+            raise ValueError(f'{key} is missing a Core or Hardware configuration')
+        entries.append({'id': key, 'name': text(chain['name'])})
+    return entries
+
+
+def profile_chain_entry(profile, chain_id=''):
+    chains = profile_chains(profile)
+    selected = next((chain for chain in chains if chain['id'] == chain_id), chains[0] if not chain_id else None)
+    if selected is None:
+        raise ValueError(f'控制链不存在 / Unknown control chain: {chain_id}')
+    if 'chains' not in profile:
+        return profile, selected, chains
+    scoped = profile['chains'][selected['id']]
+    entry = {key: value for key, value in profile.items() if key != 'chains'}
+    entry.update({field: scoped[field] for field in ('core', 'hardware')})
+    return entry, selected, chains
+
+
+def device_configuration(info, repository_root, resources, entry):
+    from profile_storage import profile_home
+
+    target = profile_home(info, repository_root) / '.serialarm' / 'configuration'
+    if not target.is_dir():
+        core_path = Path(resources['core'])
+        core = read_yaml(core_path)
+        hardware_path = Path(resources.get('hardware') or '/missing')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix='.device-', dir=target.parent) as temporary:
+            staged = Path(temporary) / 'configuration'
+            staged.mkdir()
+            for section_name in ('model', 'dynamics'):
+                section = core.get(section_name) or {}
+                for field in ('urdf_path', 'gravity_correction_path'):
+                    if section.get(field):
+                        section[field] = os.path.relpath((core_path.parent / section[field]).resolve(), target)
+                if 'gravity_model_validated' in section:
+                    section['gravity_model_validated'] = False
+            admittance = (core.get('capability') or {}).get('admittance') or {}
+            for key in ('observation_validated', 'response_validated'):
+                if key in (admittance.get('validation') or {}):
+                    admittance['validation'][key] = False
+            (staged / 'core.yaml').write_text(yaml.safe_dump(core, allow_unicode=True, sort_keys=False))
+            if hardware_path.is_file():
+                shutil.copyfile(hardware_path, staged / 'hardware.yaml')
+            (staged / 'profile-entry.yaml').write_text(yaml.safe_dump(entry, allow_unicode=True, sort_keys=False))
+            try:
+                staged.rename(target)
+            except OSError:
+                if not target.is_dir():
+                    raise
+    config_entry = target / 'profile-entry.yaml'
+    device_entry = read_yaml(config_entry)
+    # References and shared model data still follow the Profile. Only the
+    # driver selection and writable Core/Hardware are local to the device.
+    profile_entry = {**entry, 'hardware': {**entry.get('hardware', {}),
+        'plugin': (device_entry.get('hardware') or {}).get('plugin', '')}}
+    return target, config_entry, profile_entry
 
 
 def serial_devices():
@@ -61,12 +146,12 @@ def command_for(mode, config):
         env['SERIAL_ARM_RESOURCE_PATH'] = c['resource_paths'] + (os.pathsep + os.environ['SERIAL_ARM_RESOURCE_PATH'] if os.environ.get('SERIAL_ARM_RESOURCE_PATH') else '')
     if mode == 'terminal':
         args = ['serial_arm_terminal', '--robot-profile', c['profile']]
-        for key, flag in [('profile_file', '--profile-file'), ('serial_port', '--serial-port'),
+        for key, flag in [('profile_file', '--profile-file'), ('chain_id', '--chain'), ('serial_port', '--serial-port'),
                           ('baudrate', '--baudrate'), ('bus', '--bus')]:
             if c[key]: args += [flag, c[key]]
     else:
         args = ['ros2', 'launch', 'serial_arm_ros2_control', ROS_LAUNCH[mode], 'robot_profile:=' + c['profile']]
-        keys = ['profile_file', 'resource_paths', 'serial_port', 'baudrate', 'bus']
+        keys = ['profile_file', 'resource_paths', 'chain_id', 'serial_port', 'baudrate', 'bus']
         args += [key + ':=' + c[key] for key in keys if c[key]]
     return args, env
 
@@ -489,6 +574,11 @@ class Inspector:
         profile = next((p['data'] for p in listing['profiles'] if p['name'] == c['profile']), None)
         if profile is None:
             raise ValueError(f'未找到机器人 Profile {c["profile"]!r}，请检查 Profile 清单 {listing["profile_file"]} 及外部 Profile 路径，无需连接真机即可加载历史任务')
+        canonical = 'chains' in profile
+        profile, chain, chains = profile_chain_entry(profile, c['chain_id'])
+        scope = {'profile': c['profile'], 'profile_file': listing['profile_file'],
+                 'chain_id': chain['id'], 'device_id': c['device_id'], 'named_chains': canonical,
+                 'legacy_profile': not canonical, 'legacy_default': not canonical and c.get('legacy_default') is True}
         roots = self.roots(c, listing['profile_file'])
         resources, checks = {}, []
         specs = [('core', 'core', 'package', 'config'), ('hardware', 'hardware', 'config_package', 'config'),
@@ -507,6 +597,16 @@ class Inspector:
                 checks.append({'name': key, 'ok': True, 'detail': str(path)})
             except (ValueError, OSError) as error:
                 checks.append({'name': key, 'ok': False, 'detail': str(error)})
+        config_entry = listing['profile_file']
+        if scope['device_id'] and any(x['name'] == 'core' and x['ok'] for x in checks):
+            target, config_entry, profile = device_configuration(scope, self.root, resources, profile)
+            for check in checks:
+                name = check['name']
+                if name not in ('core', 'hardware'): continue
+                path = target / (name + '.yaml')
+                if name == 'hardware' and not path.is_file() and not check['ok']: continue
+                resources[name] = str(path)
+                check.update(ok=path.is_file(), detail=str(path))
         core = read_yaml(resources['core']) if any(x['name'] == 'core' and x['ok'] for x in checks) else {}
         write_enabled = (core.get('control', {}).get('runtime', {}) or {}).get('write_enabled')
         if not isinstance(write_enabled, bool): write_enabled = None
@@ -519,14 +619,24 @@ class Inspector:
                 if check['name'] == 'hardware': check.update(ok=False, detail='硬件 YAML 无法读取 / Cannot read hardware YAML')
         buses = hw.get('buses', {})
         if not isinstance(buses, dict): raise ValueError('hardware buses must be a mapping')
+        overrides = {key: c[key] for key in ('serial_port', 'baudrate', 'bus') if c[key]}
+        connection_problem = ''
         bus_name = c['bus'] or (hw.get('damiao') or {}).get('bus', '')
-        if c['bus'] and c['bus'] not in buses: raise ValueError('selected bus is not in hardware configuration')
+        if c['bus'] and c['bus'] not in buses:
+            connection_problem = '所选总线不在硬件配置中 / The selected bus is missing from the hardware configuration'
+            bus_name = (hw.get('damiao') or {}).get('bus', '')
         if not bus_name and len(buses) == 1: bus_name = next(iter(buses))
+        if c['serial_port'] and not bus_name and len(buses) > 1:
+            connection_problem = '请先选择要覆盖串口的总线 / Select a bus before overriding its serial port'
+        if overrides and not connection_problem:
+            try:
+                effective_hardware(hw, overrides)
+            except ValueError as error:
+                connection_problem = str(error)
         selected = buses.get(bus_name, {})
         default_port = selected.get('device', '')
         devices = [text(v.get('device')) for v in buses.values() if isinstance(v, dict) and v.get('device')]
-        if c['serial_port']:
-            if not bus_name and len(buses) > 1: raise ValueError('choose a bus before overriding a multi-bus serial port')
+        if c['serial_port'] and not connection_problem:
             devices = [d for d in devices if d != default_port] + [c['serial_port']]
         devices = list(dict.fromkeys(d for d in devices if d.startswith('/')))
         for device in devices:
@@ -547,8 +657,8 @@ class Inspector:
         ros_installed = (installed and 'ros2' in components and 'python' in components
                          and ament_ready('serial_arm_ros2_control'))
         terminal_installed = installed and 'terminal' in components and bool(self.machine_terminal())
-        terminal_configured = all(okay.get(key, False) for key in ('core', 'hardware'))
-        ros_configured = all(okay.get(key, False) for key in ('core', 'hardware', 'ros2_control', 'controllers'))
+        terminal_configured = not connection_problem and all(okay.get(key, False) for key in ('core', 'hardware'))
+        ros_configured = not connection_problem and all(okay.get(key, False) for key in ('core', 'hardware', 'ros2_control', 'controllers'))
         ros_packages = all(ament_ready((profile.get(key) or {}).get('package', '')) for key in ('description', 'controllers'))
         moveit_package = (profile.get('moveit') or {}).get('package', '')
         try:
@@ -560,7 +670,7 @@ class Inspector:
             'terminal': terminal_installed and terminal_configured,
             'model': okay.get('core', False) and bool(self.model_probe()),
             'workbench': okay.get('core', False) and bool(self.machine_terminal())
-                         and (write_enabled is False or okay.get('hardware', False)),
+                         and (write_enabled is False or okay.get('hardware', False) and not connection_problem),
             'hardware': ros_installed and ros_configured and ros_packages and not adapter_problems['hardware'],
         }
         available['moveit'] = available['hardware'] and moveit_configured and moveit_installed and not adapter_problems['moveit']
@@ -583,18 +693,22 @@ class Inspector:
         correction = (core.get('model') or {}).get('gravity_correction_path')
         correction_path = (Path(resources['core']).parent / correction).resolve() if correction else None
         correction_digest = hashlib.sha256(correction_path.read_bytes()).hexdigest() if correction_path and correction_path.is_file() else ''
-        fingerprint = hashlib.sha256((model_digest + correction_digest + json.dumps(profile, sort_keys=True) + json.dumps(c, sort_keys=True) + ''.join(Path(v).read_text(errors='replace') for k, v in resources.items() if k in ('core', 'hardware') and Path(v).is_file())).encode()).hexdigest()
+        identity_config = {key: value for key, value in c.items() if key not in ('chain_id', 'device_id', 'legacy_default')}
+        if canonical: identity_config['chain_id'] = chain['id']
+        if c['device_id']: identity_config['device_id'] = c['device_id']
+        fingerprint = hashlib.sha256((model_digest + correction_digest + json.dumps(profile, sort_keys=True) + json.dumps(identity_config, sort_keys=True) + ''.join(Path(v).read_text(errors='replace') for k, v in resources.items() if k in ('core', 'hardware') and Path(v).is_file())).encode()).hexdigest()
         return {'fingerprint': fingerprint, 'model_identity': {
                     'urdf_path': str(model_path) if model_path else '', 'urdf_sha256': model_digest,
                     'joint_names': (core.get('model') or {}).get('joint_names', []),
                     'base_frame': (core.get('model') or {}).get('base_frame', ''),
                     'tool_frame': (core.get('model') or {}).get('tool_frame', '')},
-                'profile': c['profile'], 'profile_file': listing['profile_file'], 'resources': resources,
+                **scope, 'resources': resources, 'chains': chains, 'profile_entry': profile,
+                'configuration_entry_path': str(config_entry),
                 'checks': checks, 'available': available, 'adapter_status': adapter_status,
                 'unavailable_reasons': adapter_problems, 'write_enabled': write_enabled,
                 'devices': devices, 'default_port': default_port, 'default_baudrate': selected.get('baudrate', ''),
                 'serial_buses': [{'name': name, 'device': item.get('device', '')} for name, item in buses.items() if isinstance(item, dict)],
                 'joint_units': joint_units, 'bus': bus_name, 'hardware_plugin': (profile.get('hardware') or {}).get('plugin', ''),
-                'connection_overrides': {key: c[key] for key in ('serial_port', 'baudrate', 'bus') if c[key]},
+                'connection_overrides': overrides, 'connection_override_problem': connection_problem,
                 'controllers': (profile.get('controllers') or {}).get('spawn', ['joint_state_broadcaster', 'joint_trajectory_controller']),
                 'moveit_package': moveit_package, 'resource_paths': c['resource_paths']}

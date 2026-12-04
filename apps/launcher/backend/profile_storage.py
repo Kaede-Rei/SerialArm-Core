@@ -161,11 +161,26 @@ def workspace_group():
     return group
 
 
+def scoped_profile(info):
+    return bool(info.get('device_id') or info.get('named_chains') or
+                (workspace_group() and not info.get('legacy_default')))
+
+
 def profile_home(info, repository_root):
     _, _, _, home = _identity(info, repository_root)
+    device = info.get('device_id')
+    chain = info.get('chain_id') or 'main'
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', chain):
+        raise ValueError('Invalid control chain ID')
+    if device:
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}', device):
+            raise ValueError('Invalid device ID')
+        return home / '.serialarm' / 'devices' / device / chain
     group = workspace_group()
-    if group:
+    if group and not info.get('legacy_default'):
         return home / '.serialarm' / 'workspaces' / group
+    if info.get('named_chains'):
+        return home / '.serialarm' / 'chains' / chain
     _import_owned_records(info, repository_root, home)
     return home
 

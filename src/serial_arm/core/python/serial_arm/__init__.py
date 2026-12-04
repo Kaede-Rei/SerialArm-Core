@@ -137,6 +137,7 @@ class RobotSession:
         profile: str,
         *,
         profile_file: str | Path = "",
+        chain: str = "",
         resource_paths: Sequence[str | Path] | str = (),
         serial_port: str | None = None,
         baudrate: int | None = None,
@@ -144,12 +145,13 @@ class RobotSession:
     ) -> "RobotSession":
         """从与工作台相同的 Profile 解析会话；只配置，不使能机械臂
 
+        多链 Profile 需要通过 chain 指定控制链 ID
         resource_paths 接受资源目录序列，或与启动器一致的冒号分隔路径
         控制写入、模型、映射与 Safety 仍以 Profile 引用的 Core 配置为准
         """
         roots = resource_paths.split(os.pathsep) if isinstance(resource_paths, str) else resource_paths
         resolved = load_robot_profile_core(
-            profile, str(profile_file), [str(value) for value in roots if str(value)]
+            profile, str(profile_file), [str(value) for value in roots if str(value)], chain=chain
         )
         return cls(
             resolved.core_config_path,

@@ -90,6 +90,7 @@ struct CliOptions {
     std::string hardware_plugin;
     std::string hardware_config;
     std::string robot_profile;
+    std::string chain;
     std::string profiles_file;
     HardwareConfigOverrides hardware_overrides;
     bool show_help{ false };
@@ -514,6 +515,14 @@ bool parse_cli(int argc, char** argv, CliOptions& options) {
             if(i + 1 >= argc) return false;
             options.robot_profile = argv[++i];
         }
+        else if(arg == "--chain") {
+            if(i + 1 >= argc) return false;
+            options.chain = argv[++i];
+            if(options.chain.empty()) {
+                std::cerr << "Invalid chain: empty value\n";
+                return false;
+            }
+        }
         else if(arg == "--profile-file") {
             if(i + 1 >= argc) return false;
             options.profiles_file = argv[++i];
@@ -567,10 +576,11 @@ bool parse_cli(int argc, char** argv, CliOptions& options) {
 }
 
 void print_usage(const char* program) {
-    std::cout << "用法: " << program << " --robot-profile <name> [--profile-file <path>] [--serial-port <path>] [--baudrate <n>] [--bus <name>]\n";
+    std::cout << "用法: " << program << " --robot-profile <name> [--chain <id>] [--profile-file <path>] [--serial-port <path>] [--baudrate <n>] [--bus <name>]\n";
     std::cout << "路径: " << program << " [--config <path>] [--hardware-plugin <name>] [--hardware-config <path>]\n";
-    std::cout << "机器接口: " << program << " --machine --robot-profile <name> [connection overrides]\n";
+    std::cout << "机器接口: " << program << " --machine --robot-profile <name> [--chain <id>] [connection overrides]\n";
     std::cout << "比较: " << program << " --hardware-plugin <name> --hardware-config <path> --compare-config <config-a.yaml> <config-b.yaml>\n";
+    std::cout << "  --chain        Select the control chain of a multi-chain Profile\n";
     std::cout << "  --serial-port  Override serial port from robot profile hardware configuration\n";
     std::cout << "  --baudrate     Override serial baudrate\n";
     std::cout << "  --bus          Override hardware bus\n";
@@ -11978,6 +11988,10 @@ int main(int argc, char** argv) {
         print_usage(argv[0]);
         return EXIT_SUCCESS;
     }
+    if(!options.chain.empty() && options.robot_profile.empty()) {
+        std::cerr << "--chain 需要与 --robot-profile 一起使用\n";
+        return EXIT_FAILURE;
+    }
     if(!options.robot_profile.empty()) {
         if(!options.config_path.empty() && options.config_path != SERIAL_ARM_DEFAULT_CONFIG_PATH) {
             std::cerr << "--robot-profile 不能与 --config 同时使用\n";
@@ -11991,6 +12005,7 @@ int main(int argc, char** argv) {
         }
         RobotProfileLoadOptions profile_options;
         profile_options.profile_file = options.profiles_file;
+        profile_options.chain = options.chain;
         const auto profile = load_robot_profile_core(options.robot_profile, profile_options);
         if(!profile) {
             std::cerr << profile.error().message << '\n';

@@ -23,6 +23,7 @@ def resolve_profile(context):
         robot_profile,
         profile_file=profile_file,
         resource_paths=resource_paths,
+        chain_id=context.launch_configurations.get("chain_id", ""),
     )
     moveit_package = require_moveit_package(profile, robot_profile)
     return [
@@ -38,6 +39,7 @@ def resolve_profile(context):
             ),
             launch_arguments={
                 "robot_profile": robot_profile,
+                "chain_id": profile["chain_id"],
                 "profile_file": profile_file,
                 "resource_paths": resource_paths,
                 "use_sim_time": context.launch_configurations.get(
@@ -80,6 +82,7 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("robot_profile"),
+            DeclareLaunchArgument("chain_id", default_value=""),
             DeclareLaunchArgument("profile_file", default_value=""),
             DeclareLaunchArgument("resource_paths", default_value=""),
             DeclareLaunchArgument("use_sim_time", default_value="false"),

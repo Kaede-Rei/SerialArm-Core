@@ -428,7 +428,9 @@ void bind_enums(py::module_& module) {
         .value("PROFILE_LOAD_FAILED", RobotProfileErr::PROFILE_LOAD_FAILED)
         .value("PROFILE_NOT_FOUND", RobotProfileErr::PROFILE_NOT_FOUND)
         .value("MISSING_FIELD", RobotProfileErr::MISSING_FIELD)
-        .value("RESOURCE_NOT_FOUND", RobotProfileErr::RESOURCE_NOT_FOUND);
+        .value("RESOURCE_NOT_FOUND", RobotProfileErr::RESOURCE_NOT_FOUND)
+        .value("CHAIN_NOT_FOUND", RobotProfileErr::CHAIN_NOT_FOUND)
+        .value("CHAIN_REQUIRED", RobotProfileErr::CHAIN_REQUIRED);
 
     py::enum_<ReferenceGovernorErr>(module,"ReferenceGovernorErr")
         .value("INVALID_INPUT",ReferenceGovernorErr::INVALID_INPUT)
@@ -560,7 +562,8 @@ void bind_config(py::module_& module) {
         .def_readwrite("profile_file", &RobotProfileCore::profile_file)
         .def_readwrite("core_config_path", &RobotProfileCore::core_config_path)
         .def_readwrite("hardware_plugin", &RobotProfileCore::hardware_plugin)
-        .def_readwrite("hardware_config_path", &RobotProfileCore::hardware_config_path);
+        .def_readwrite("hardware_config_path", &RobotProfileCore::hardware_config_path)
+        .def_readwrite("chain", &RobotProfileCore::chain);
 
     py::class_<JointImpedanceGains>(module, "JointImpedanceGains")
         .def(py::init<>())
@@ -742,12 +745,14 @@ void bind_config(py::module_& module) {
     module.def("load_robot_profile_core", [](
         const std::string& profile_name,
         const std::string& profile_file,
-        const std::vector<std::string>& resource_paths) {
+        const std::vector<std::string>& resource_paths,
+        const std::string& chain) {
         RobotProfileLoadOptions options;
         options.profile_file = profile_file;
         options.resource_paths = resource_paths;
+        options.chain = chain;
         return unwrap_value(serial_arm::load_robot_profile_core(profile_name, options), [](const RobotProfileErrInfo& error) { return error.message; });
-        }, py::arg("profile_name"), py::arg("profile_file") = "", py::arg("resource_paths") = std::vector<std::string>{});
+        }, py::arg("profile_name"), py::arg("profile_file") = "", py::arg("resource_paths") = std::vector<std::string>{}, py::arg("chain") = "");
     module.def("validate_robot_core_cfg", [](const RobotCfg& cfg) {
         unwrap_void(validate_robot_core_cfg(cfg), [](const ConfigErrInfo& error) { return error.message; });
         });
