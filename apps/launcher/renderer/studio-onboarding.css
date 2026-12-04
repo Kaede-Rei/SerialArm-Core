@@ -102,6 +102,8 @@
 .description-wizard .studio-shell-description-layout { grid-template-columns:minmax(0,1fr); gap:18px; }
 .description-wizard .studio-shell-description-layout > * { min-width:0; margin:0; }
 .description-wizard .studio-shell-wizard-form > .card-body { padding:clamp(14px,2.3cqi,22px); }
+.description-model-issues { margin-block-end:18px; }
+.description-model-issues ul { display:grid; gap:6px; margin:0; padding:0; list-style:none; }
 .description-wizard .wizard-actions { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
 .description-wizard .wizard-actions > .primary { margin-inline-start:auto; }
 .description-wizard .wizard-summary { min-width:0; overflow-wrap:anywhere; }
