@@ -299,7 +299,10 @@
     }
     function segmentKey(group, items) {
         const profile=document.querySelector('.studio-shell-profile strong')?.textContent || '';
-        if (group.matches('.parameter-switch')) return `${profile}:switch:${group.querySelector('input').dataset.profileField}`;
+        if (group.matches('.parameter-switch')) {
+            const input=group.querySelector('input');
+            return `${profile}:switch:${input.dataset.profileField || input.id}`;
+        }
         // Optional actions may appear beside the choices after selection; they
         // must not replace the group's presentation state mid-flight.
         return `${profile}:${group.dataset.studioSubpageNav ? 'nav:'+group.dataset.studioSubpageNav : group.classList[0]}:${itemKey(items[0])}`;

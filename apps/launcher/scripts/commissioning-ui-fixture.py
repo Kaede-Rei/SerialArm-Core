@@ -54,7 +54,9 @@ class Inspector:
 inspector = Inspector()
 library = ProfileLibrary(home, inspector)
 if operation == 'readiness_record':
-    if params.get('force_complete') is True:
+    if 'gravity_permission' in params:
+        result = library.set_gravity_operator_permission(config, params.get('gravity_permission'), params.get('scope'))
+    elif params.get('force_complete') is True:
         if params.get('confirmed') is not True:
             raise ValueError('Explicit confirmation is required')
         result = library.force_complete_commissioning(config, params['stage'], params['path'])

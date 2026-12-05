@@ -442,6 +442,36 @@ async function testCommissioningOverride(){
  assert(commissioningTask(alternate.id,alternatePath).forced&&state.readiness.commissioning.selected_path===selectedPath&&
   document.querySelector('.onboarding-task-heading').textContent.includes('已强制完成'),
   'confirmation force-completes an alternate step without changing the selected path');
+ const saved=await api.request('profile_editor_load',{config:state.config});
+ onboardingOpenTask('gravity_verification','MIT');
+ force();
+ $('commission-override-confirm').click();
+ await wait(()=>!state.blockingBusy);
+ const scaleAction=[...document.querySelectorAll('[data-commissioning-task=gravity_verification] [data-setup-target]')]
+  .find(button=>JSON.parse(button.dataset.setupTarget).field==='core.model.gravity_scale');
+ assert(scaleAction&&commissioningTask('gravity_verification','MIT').forced,
+  'force-completed gravity verification links to the model parameters');
+ await openSetupTarget(JSON.parse(scaleAction.dataset.setupTarget));
+ const permit=()=>$('profile-gravity-permission');
+ assert(permit()?.checked&&!permit().disabled&&permit().closest('label').textContent.includes('操作员确认')&&
+  state.profileEditor.core.model.gravity_model_validated===false,'the force completion opens an editable operator switch at ON without claiming measured validation');
+ const switchNode=permit().parentElement;
+ const draft=JSON.stringify(profileChanges());
+ switchNode.querySelector('.switch-off').click();
+ await wait(()=>!state.blockingBusy);
+ assert(permit().parentElement===switchNode&&!permit().checked&&permit().getAttribute('aria-checked')==='false'&&
+  switchNode.dataset.switchState==='off'&&document.activeElement===permit(),
+  'switching the operator permission OFF keeps its spring surface and focus');
+ state.readiness=await api.request('readiness',{config:state.config});render();
+ assert(!permit()?.checked&&!permit().disabled&&commissioningTask('gravity_verification','MIT').forced,
+  'OFF survives readiness reload and retains the force-completion history');
+ permit().parentElement.querySelector('.switch-on').click();
+ await wait(()=>!state.blockingBusy);
+ state.readiness=await api.request('readiness',{config:state.config});
+ const reloaded=await api.request('profile_editor_load',{config:state.config});
+ assert(permit()?.checked&&state.readiness.gravity_operator_permission?.enabled===true&&
+  reloaded.core_sha===saved.core_sha&&reloaded.core.model.gravity_model_validated===false&&JSON.stringify(profileChanges())===draft,
+  'ON survives readiness reload with the Profile YAML and parameter draft intact');
  return checks;
 }
 function testCommissioningCopy(){

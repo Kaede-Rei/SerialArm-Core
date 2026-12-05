@@ -960,8 +960,12 @@ function readinessObserverStatusHtml() {
 }
 function readinessGravityStatusHtml() {
     const core=state.capabilityProfile?.core || state.profileEditor?.core || {};
-    const trusted=workbenchConnected()?state.telemetry?.gravity_model_validated===true:core.model?.gravity_model_validated===true;
-    return readinessStatusHtml(trusted?busyText('已确认','Confirmed'):busyText('待确认','Needs confirmation'),trusted?'ready':'pending');
+    const operator = state.readiness?.gravity_operator_permission;
+    const trusted = workbenchConnected() ? state.telemetry?.gravity_model_validated === true
+        : core.model?.gravity_model_validated === true || operator?.enabled === true;
+    const label = !trusted ? busyText('待确认','Needs confirmation') : operator
+        ? busyText('操作员已确认','Accepted by operator') : busyText('已确认','Confirmed');
+    return readinessStatusHtml(label, trusted ? 'ready' : 'pending');
 }
 function lifecycleStageLabel(stage, value) {
     const en = state.language === 'en';
@@ -1118,7 +1122,8 @@ function focusSetupTarget() {
     if (!action || action.page !== state.page) return;
     document.querySelectorAll('.setup-highlight').forEach(node=>node.classList.remove('setup-highlight'));
     let target = null;
-    if (action.field) target = [...document.querySelectorAll('[data-profile-field]')].find(node => {
+    if (action.field === 'core.model.gravity_model_validated') target = $('profile-gravity-permission');
+    if (action.field && !target) target = [...document.querySelectorAll('[data-profile-field]')].find(node => {
         const path = JSON.parse(node.dataset.profileField).join('.');
         return path === action.field || path.startsWith(action.field + '.');
     });
@@ -1917,6 +1922,11 @@ function validateProfileConstraint(path,value) {
     if(Number.isFinite(rule.min)&&(rule.exclusive_min?value<=rule.min:value<rule.min))throw Error(busyText(rule.exclusive_min?'必须大于 ':'不能小于 ',rule.exclusive_min?'Must be greater than ':'Must be at least ')+format(rule.min));
     if(Number.isFinite(rule.max)&&value>rule.max)throw Error(busyText('不能大于 ','Must be at most ')+format(rule.max));
 }
+function parameterSwitchHtml(value, label, attributes, disabled = false) {
+    return `<div class="parameter-switch" data-switch-state="${value ? 'on' : 'off'}">
+        <span class="switch-value switch-on" aria-hidden="true">ON</span><input type="checkbox" role="switch" aria-label="${esc(label)}" aria-checked="${value}" ${attributes} ${value ? 'checked' : ''} ${disabled ? 'disabled' : ''}><span class="switch-value switch-off" aria-hidden="true">OFF</span>
+    </div>`;
+}
 function profileField(path, value, labelOverride = '', shared = null) {
     profileSavedValues();
     const id = path.join('.');
@@ -1938,7 +1948,7 @@ function profileField(path, value, labelOverride = '', shared = null) {
     else if (isActuatorIdField(path)) input = `<input type="text" data-actuator-id spellcheck="false" ${data} value="${value == null ? '' : esc(formatActuatorId(value))}">`;
     else if(rule.choices)input=`<select ${data} ${readonly?'disabled':''}>${rule.choices.map(item=>{const choice=item?.value??item,label=path.at(-1)==='direction'?(choice===1?busyText('同向（+1）','Same direction (+1)'):busyText('反向（−1）','Reversed (−1)')):state.language==='en'?item?.label_en||item?.label||choice:item?.label||choice;return `<option value="${esc(choice)}" ${value===choice?'selected':''}>${esc(label)}</option>`;}).join('')}</select>`;
     else if (opts) input = `<select ${data} ${readonly ? 'disabled' : ''}>${opts.map(o => `<option value="${esc(o)}" ${value === o ? 'selected' : ''}>${esc(parkingStrategy?parkingStrategyLabel(o):profileOptionLabel(o))}</option>`).join('')}</select>`;
-    else if (typeof value === 'boolean') input = `<div class="parameter-switch" data-switch-state="${value ? 'on' : 'off'}"><span class="switch-value switch-on">ON</span><input type="checkbox" role="switch" aria-label="${esc(label)}" aria-checked="${value}" ${data} ${value ? 'checked' : ''} ${readonly ? 'disabled' : ''}><span class="switch-value switch-off">OFF</span></div>`;
+    else if (typeof value === 'boolean') input = parameterSwitchHtml(value, label, data, readonly);
     else if (numeric) input = `<input type="number" step="${rule.integer?'1':'any'}"${Number.isFinite(rule.min)?` min="${rule.min}"`:''}${Number.isFinite(rule.max)?` max="${rule.max}"`:''} ${data} value="${value===null?'':esc(displayValue)}" ${value===null?`placeholder="${busyText('未设置','Not set')}"`:''} ${readonly ? 'disabled' : ''}>`;
     else if (typeof value === 'string') input = `<input type="text" ${data} value="${esc(value)}" ${readonly ? 'disabled' : ''}>`;
     else if (value === null) input = `<input type="text" ${data} value="" placeholder="${busyText('填写配置值','Enter a value')}" ${readonly ? 'disabled' : ''}>`;
@@ -2677,6 +2687,7 @@ function profileModelHtml(editor) {
     ],'profile-gravity-scale-table'):'';
     const gravityFile=Object.hasOwn(model,'gravity_correction_path')?'':`<button class="button" id="profile-add-correction">${busyText('添加重力校正文件路径','Add gravity correction file')}</button>`;
     const gravityCheck=setupActionHtml({page:'calibration',entry:'gravity_verify'},busyText('打开重力模型验证','Open gravity verification'));
+    const operatorPermission = gravityOperatorPermissionHtml(state.readiness?.gravity_operator_permission);
     return `<div class="profile-model-fields">
         <section class="profile-model-geometry">
             <h3>${busyText('模型与坐标系','Model and frames')}</h3>
@@ -2688,10 +2699,51 @@ function profileModelHtml(editor) {
             <h3>${busyText('重力与补偿','Gravity and compensation')}</h3>
             ${renderFields(fields(['gravity']))}
             ${scaleTable}
-            ${renderFields(fields(gravityKeys.filter(key=>key!=='gravity'&&(!axisScales||key!=='gravity_scale'))))}
+            ${renderFields(fields(gravityKeys.filter(key=>key!=='gravity'&&(!axisScales||key!=='gravity_scale')&&(!operatorPermission||key!=='gravity_model_validated'))))}
+            ${operatorPermission}
             <div class="workspace-actions">${gravityCheck}${gravityFile}</div>
         </section>
     </div>`;
+}
+function gravityOperatorPermissionHtml(permission) {
+    if (!permission) return '';
+    const id = 'profile-gravity-permission', label = busyText('重力模型运行许可', 'Gravity model runtime permission');
+    const hint = busyText('操作员确认（强制完成），已连接的会话需重新连接后应用',
+        'Operator acceptance (force-completed). Reconnect an active session to apply changes');
+    return `<div class="parameter-fields"><label class="parameter-field" for="${id}"><span>${esc(label)}</span>
+        ${parameterSwitchHtml(permission.enabled, label, `id="${id}" aria-describedby="${id}-hint"`)}
+        <small id="${id}-hint">${esc(hint)}</small>
+    </label></div>`;
+}
+async function recordGravityOperatorPermission(input, enabled) {
+    const permission = state.readiness?.gravity_operator_permission;
+    input.checked = permission?.enabled === true;
+    if (!permission || permission.enabled === enabled || state.blockingBusy) return;
+    const config = {...state.config}, context = profileRequestContext();
+    const current = () => profileContextCurrent(context);
+    await blockingOperation(busyText('正在保存重力模型运行许可','Saving gravity model permission'), async () => {
+        try {
+            const readiness = await api.request('readiness_record', {
+                config, stage:'gravity_verification', gravity_permission:enabled, scope:permission.scope,
+            });
+            if (!current()) return;
+            state.readiness = readiness;
+            const reconnect = workbenchConnected() && await syncInspectionPermissions(readiness);
+            if (!current()) return;
+            if (input.isConnected) {
+                input.checked = readiness.gravity_operator_permission?.enabled === true;
+                updateProfileSwitch(input);
+            }
+            if (reconnect) toast(busyText('运行许可已保存，重新连接后应用','Runtime permission saved. Reconnect to apply it'));
+        } catch (error) {
+            if (!current()) return;
+            const readiness = await api.request('readiness', {config}).catch(() => null);
+            if (!current()) return;
+            state.readiness = readiness || {...state.readiness, gravity_operator_permission:null};
+            if (input.isConnected) render();
+            throw error;
+        }
+    });
 }
 function profileCenterBody(editor,key) {
     if(key==='integration')return `<div class="studio-integration profile-integration-editor">${studioIntegrationFiles('integration')}</div>`;
@@ -2911,6 +2963,17 @@ function openProfileReview(scope=null) {
 function bindProfileCenter() {
     if(!state.profileEditor)return;
     profileSavedValues();
+    const gravityPermission = $('profile-gravity-permission');
+    if (gravityPermission) {
+        gravityPermission.onchange = () => recordGravityOperatorPermission(gravityPermission, gravityPermission.checked);
+        for (const choice of gravityPermission.parentElement.querySelectorAll('.switch-value')) {
+            choice.onclick = event => {
+                event.preventDefault();
+                gravityPermission.focus({preventScroll:true});
+                return recordGravityOperatorPermission(gravityPermission, choice.classList.contains('switch-on'));
+            };
+        }
+    }
     document.querySelectorAll('[data-profile-review]').forEach(button=>button.onclick=()=>openProfileReview());
     document.querySelectorAll('[data-profile-save-group]').forEach(button=>button.onclick=()=>openProfileReview(canonicalProfileGroup(state.profileGroup)));
     document.querySelectorAll('[data-profile-review-close]').forEach(button=>button.onclick=()=>{

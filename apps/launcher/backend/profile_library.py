@@ -22,7 +22,8 @@ from gravity_recovery_validation import gravity_validation_context, gravity_vali
 from parameter_contract import field_constraints, constraint_errors, parking_complete, parking_plan
 from commissioning import (REVIEWS as COMMISSIONING_REVIEWS, FOUNDATION, PATH_STEPS,
     OPTIONAL as COMMISSIONING_OPTIONAL, stage_key as commissioning_stage_key,
-    accepted_override, override_key, review_requirements, task_answers, observation_confirmed, snapshot as commissioning_snapshot)
+    accepted_override, gravity_operator_permission, override_key, review_requirements, task_answers,
+    observation_confirmed, snapshot as commissioning_snapshot)
 
 
 def _sha(path):
@@ -384,11 +385,13 @@ class ProfileLibrary:
     @staticmethod
     def _commissioning_operator_permissions(core, meta, scopes):
         validation = ((core.get('capability') or {}).get('admittance') or {}).get('validation') or {}
-        return {key: True for key, authored, task, path in (
-            ('gravity_model_validated', gravity_trusted(core), 'gravity_verification', 'MIT'),
+        permissions = {key: True for key, authored, task, path in (
             ('observation_validated', validation.get('observation_validated'), 'observation_validation', 'CSP'),
             ('response_validated', validation.get('response_validated'), 'admittance_response', 'CSP'),
         ) if authored is not True and accepted_override(meta, scopes, task, path)}
+        if not gravity_trusted(core) and (gravity_operator_permission(meta, scopes) or {}).get('enabled') is True:
+            permissions['gravity_model_validated'] = True
+        return permissions
 
     def _feedback_blockers(self, info, checks, setup_issues, profile_setup, write_enabled):
         blockers = []
@@ -809,6 +812,7 @@ class ProfileLibrary:
                 'control_available': hardware_connectable, 'safety_summary': safety_summary,
                 'operation_readiness': operation_readiness,
                 'commissioning_operator_permissions': operator_permissions,
+                'gravity_operator_permission': None if trusted else gravity_operator_permission(meta, scopes),
                 'connection_readiness': {'structurally_valid': profile_setup, 'read_only_connectable': offline_ready,
                     'offline_connectable': offline_ready, 'hardware_connectable': hardware_connectable,
                     'offline_issues': core_issues,
@@ -1136,17 +1140,21 @@ class ProfileLibrary:
         self._inspection_result(readiness, 'model_connection')
         return readiness
 
-    def force_complete_commissioning(self, config, task, control_path):
-        if not isinstance(task, str) or not isinstance(control_path, str) or control_path not in PATH_STEPS:
-            raise ValueError('请指定接入任务和执行路径 / Specify a commissioning task and execution path')
-        if task not in (*FOUNDATION, *PATH_STEPS[control_path], *COMMISSIONING_OPTIONAL):
-            raise ValueError('当前执行路径不包含此接入任务 / This task does not belong to the selected execution path')
+    def _commissioning_record(self, config):
         info = self.inspector.inspect(config)
         core = canonical_core(read_yaml(info['resources']['core']))
         hardware_path = info['resources'].get('hardware')
         hardware = read_yaml(hardware_path) if hardware_path and Path(hardware_path).is_file() else {}
         scopes = self._dependencies(info, core, hardware)
         path, meta = self._readiness_meta(info, scopes)
+        return info, core, scopes, path, meta
+
+    def force_complete_commissioning(self, config, task, control_path):
+        if not isinstance(task, str) or not isinstance(control_path, str) or control_path not in PATH_STEPS:
+            raise ValueError('请指定接入任务和执行路径 / Specify a commissioning task and execution path')
+        if task not in (*FOUNDATION, *PATH_STEPS[control_path], *COMMISSIONING_OPTIONAL):
+            raise ValueError('当前执行路径不包含此接入任务 / This task does not belong to the selected execution path')
+        info, core, scopes, path, meta = self._commissioning_record(config)
         previous_permissions = self._commissioning_operator_permissions(core, meta, scopes)
         meta['profile'] = info['profile']
         meta.setdefault('commissioning_overrides', {})[override_key(task, control_path)] = {
@@ -1156,6 +1164,21 @@ class ProfileLibrary:
         readiness = self._readiness(config)
         readiness['requires_reconnect'] = previous_permissions != readiness.get('commissioning_operator_permissions', {})
         self._inspection_result(readiness, task, control_path=control_path)
+        return readiness
+
+    def set_gravity_operator_permission(self, config, enabled, scope):
+        if not isinstance(enabled, bool):
+            raise ValueError('请选择开启或关闭重力模型运行许可 / Choose whether to enable the gravity model permission')
+        _, core, scopes, path, meta = self._commissioning_record(config)
+        permission = gravity_operator_permission(meta, scopes)
+        if gravity_trusted(core) or permission is None or permission['scope'] != scope:
+            raise ValueError('重力模型运行许可已变化，请刷新接入状态 / The gravity model permission changed; refresh commissioning status')
+        changed = permission['enabled'] != enabled
+        if changed:
+            meta['commissioning_overrides'][override_key('gravity_verification', 'MIT')]['gravity_enabled'] = enabled
+            _atomic_yaml(path, meta)
+        readiness = self._readiness(config)
+        readiness['requires_reconnect'] = changed
         return readiness
 
     def record_stage(self, config, stage, answers, native=None, native_fingerprint=None):

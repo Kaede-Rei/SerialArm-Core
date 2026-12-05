@@ -546,10 +546,16 @@ def main():
                     target = config_values(params.get('config', {}))
                     stage = params.get('stage', '')
                     verify_feedback = params.get('verify_feedback') is True
-                    if params.get('force_complete') is True:
-                        if params.get('confirmed') is not True or verify_feedback:
-                            raise ValueError('请明确确认强制完成此接入任务 / Confirm that you want to force-complete this commissioning task')
-                        result = profile_library.force_complete_commissioning(target, stage, params.get('path'))
+                    force_complete = params.get('force_complete') is True
+                    if force_complete or 'gravity_permission' in params:
+                        if 'gravity_permission' in params:
+                            if stage != 'gravity_verification' or force_complete or verify_feedback:
+                                raise ValueError('请在重力补偿任务中更改运行许可 / Change this permission in the gravity compensation task')
+                            result = profile_library.set_gravity_operator_permission(target, params['gravity_permission'], params.get('scope'))
+                        else:
+                            if params.get('confirmed') is not True or verify_feedback:
+                                raise ValueError('请明确确认强制完成此接入任务 / Confirm that you want to force-complete this commissioning task')
+                            result = profile_library.force_complete_commissioning(target, stage, params.get('path'))
                         result['requires_reconnect'] = (result.get('requires_reconnect') is True and
                             active_workbench_config == target and native.status().get('state') == 'running')
                         emit({'id':request.get('id'), 'result':result})

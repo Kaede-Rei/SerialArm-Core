@@ -185,6 +185,28 @@ for line in sys.stdin:
         bridge.verify_machine_admission(library, {}, 'deactivate', {}, native, **options)
         native.request.assert_not_called()
 
+    def test_gravity_permission_request_never_uses_native_validation(self):
+        library, native = Mock(), Mock()
+        library.set_gravity_operator_permission.return_value = {'requires_reconnect': True}
+        params = {'config': {'profile': 'fixture'}, 'stage': 'gravity_verification',
+                  'gravity_permission': True, 'scope': 'current'}
+        requests = [params, {**params, 'stage': 'model_connection'}, {**params, 'force_complete': True}]
+        rpc = '\n'.join(json.dumps({'id': index, 'method': 'readiness_record', 'params': item})
+                        for index, item in enumerate(requests, 1)) + '\n'
+        stdout = io.StringIO()
+        with patch.object(bridge, 'NativeSession', return_value=native), \
+                patch.object(bridge, 'ProfileLibrary', return_value=library), \
+                patch.object(bridge.signal, 'signal'), patch('sys.stdin', io.StringIO(rpc)), \
+                redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+            bridge.main()
+        replies = {item['id']: item for item in map(json.loads, stdout.getvalue().splitlines()) if 'id' in item}
+        self.assertFalse(replies[1]['result']['requires_reconnect'])
+        self.assertIn('error', replies[2])
+        self.assertIn('error', replies[3])
+        library.set_gravity_operator_permission.assert_called_once_with(bridge.config_values(params['config']), True, 'current')
+        library.record_stage.assert_not_called()
+        native.request.assert_not_called()
+
     def test_hardware_start_does_not_report_running_on_definite_failure(self):
         for mode, expected in (('failed', '无法连接执行器通信设备'), ('unconfirmed', '原生工作台未确认真机连接')):
             with self.subTest(mode=mode):

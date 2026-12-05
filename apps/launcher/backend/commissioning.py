@@ -112,6 +112,13 @@ def accepted_override(meta, scopes, task, path):
     return None
 
 
+def gravity_operator_permission(meta, scopes):
+    record = accepted_override(meta, scopes, 'gravity_verification', 'MIT')
+    if record is None:
+        return None
+    return {'enabled': record.get('gravity_enabled', True) is True, 'scope': record['scope']}
+
+
 def _check(stage, key, label=None, *, also=(), label_en=None):
     text = dict(REVIEWS[stage][2])[key]
     return {'id': stage + '__' + key, 'label': label or text, 'label_en': label_en or CHECK_EN[key],
@@ -279,7 +286,7 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
     path = configuration['control_path']
     stages, measurements = meta.get('stages') or {}, meta.get('measurements') or {}
     overrides = meta.get('commissioning_overrides') or {}
-    gravity_accepted = accepted_override(meta, scopes, 'gravity_verification', 'MIT') is not None
+    gravity_accepted = (gravity_operator_permission(meta, scopes) or {}).get('enabled') is True
     quality_accepted = {
         'observation_validated': accepted_override(meta, scopes, 'observation_validation', 'CSP') is not None,
         'response_validated': accepted_override(meta, scopes, 'admittance_response', 'CSP') is not None,
@@ -425,8 +432,9 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
             else:
                 actions.append({'page': 'profile_setup', 'group': 'safety', 'field': 'core.safety_policy.max_tracking_error',
                                 'label': '检查位置跟踪上限', 'label_en': 'Review position tracking limits'})
-        if task == 'gravity_verification' and gravity_validated:
-            actions[0].update(label='重新验证重力补偿', label_en='Verify gravity compensation again')
+        if task == 'gravity_verification' and (gravity_validated or override is not None):
+            if gravity_validated:
+                actions[0].update(label='重新验证重力补偿', label_en='Verify gravity compensation again')
             actions.append({'page': 'profile_setup', 'group': 'model', 'field': 'core.model.gravity_scale',
                             'label': '调整重力补偿比例', 'label_en': 'Adjust gravity compensation scales'})
         live = 'feedback' if task == 'startup_hold' else 'observer' if task == 'observation_validation' else 'none'

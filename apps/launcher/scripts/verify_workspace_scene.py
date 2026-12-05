@@ -273,6 +273,30 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertEqual(accepted['commissioning_operator_permissions'], {'gravity_model_validated': True})
         self.assertTrue(accepted['requires_reconnect'])
         self.assertTrue(accepted['inspection_result']['completed'])
+        permission = accepted['gravity_operator_permission']
+        scope = permission['scope']
+        self.assertTrue(permission['enabled'])
+        disabled = library.set_gravity_operator_permission(changed_port, False, scope)
+        self.assertTrue(disabled['requires_reconnect'])
+        self.assertEqual(library._readiness(first)['gravity_operator_permission'], {'enabled': False, 'scope': scope})
+        self.assertNotIn('gravity_model_validated', disabled['commissioning_operator_permissions'])
+        gravity_step = next(step for step in disabled['commissioning']['paths']['MIT']['steps']
+                            if step['id'] == 'gravity_verification')
+        self.assertTrue(gravity_step['forced'])
+        self.assertTrue(gravity_step['completed'])
+        self.assertNotEqual(gravity_step['source']['measurement']['status'], 'verified')
+        self.assertFalse(library.set_gravity_operator_permission(first, False, scope)['requires_reconnect'])
+        self.assertIsNone(library._readiness(second)['gravity_operator_permission'])
+        with self.assertRaisesRegex(ValueError, 'permission changed'):
+            library.set_gravity_operator_permission(second, True, scope)
+        with self.assertRaisesRegex(ValueError, 'permission changed'):
+            library.set_gravity_operator_permission(first, True, 'outdated scope')
+        with self.assertRaisesRegex(ValueError, 'Choose whether'):
+            library.set_gravity_operator_permission(first, 'true', scope)
+        enabled = library.set_gravity_operator_permission(first, True, scope)
+        self.assertTrue(enabled['requires_reconnect'])
+        self.assertEqual(library._readiness(first)['gravity_operator_permission'], permission)
+        self.assertTrue(enabled['commissioning_operator_permissions']['gravity_model_validated'])
         accepted = library.force_complete_commissioning(changed_port, 'mit_tracking_validation', 'MIT')
         self.assertFalse(accepted['requires_reconnect'])
         self.assertTrue(accepted['inspection_result']['completed'])
@@ -292,6 +316,9 @@ class WorkspaceSceneTests(unittest.TestCase):
         core['safety_policy']['state_timeout_s'] *= 2
         path.write_text(yaml.safe_dump(core))
         self.assertFalse(library._readiness(first)['commissioning_operator_permissions'])
+        self.assertIsNone(library._readiness(first)['gravity_operator_permission'])
+        with self.assertRaisesRegex(ValueError, 'permission changed'):
+            library.set_gravity_operator_permission(first, True, scope)
         self.assertFalse(library._readiness(first)['connection_readiness']['feedback_verified'])
         metadata['measurements']['bringup'] = old_receipt
         readiness_file.write_text(yaml.safe_dump(metadata))
