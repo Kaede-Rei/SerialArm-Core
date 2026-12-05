@@ -93,6 +93,9 @@ struct CliOptions {
     std::string chain;
     std::string profiles_file;
     HardwareConfigOverrides hardware_overrides;
+    bool accepted_gravity{ false };
+    bool accepted_observation{ false };
+    bool accepted_response{ false };
     bool show_help{ false };
     bool compare_config{ false };
     bool machine_mode{ false };
@@ -557,6 +560,14 @@ bool parse_cli(int argc, char** argv, CliOptions& options) {
         }
         else if(arg == "--machine") {
             options.machine_mode = true;
+        }
+        else if(arg == "--commissioning-acceptance") {
+            if(i + 1 >= argc) return false;
+            const std::string criterion = argv[++i];
+            if(criterion == "gravity_model_validated") options.accepted_gravity = true;
+            else if(criterion == "observation_validated") options.accepted_observation = true;
+            else if(criterion == "response_validated") options.accepted_response = true;
+            else return false;
         }
         else if(arg == "--compare-config") {
             if(i + 2 >= argc) return false;
@@ -11996,6 +12007,11 @@ int main(int argc, char** argv) {
         print_usage(argv[0]);
         return EXIT_SUCCESS;
     }
+    if((options.accepted_gravity || options.accepted_observation || options.accepted_response) &&
+       (!options.machine_mode || options.compare_config)) {
+        std::cerr << "--commissioning-acceptance requires --machine\n";
+        return EXIT_FAILURE;
+    }
     if(!options.chain.empty() && options.robot_profile.empty()) {
         std::cerr << "--chain 需要与 --robot-profile 一起使用\n";
         return EXIT_FAILURE;
@@ -12070,11 +12086,18 @@ int main(int argc, char** argv) {
         capabilities=simulation_capabilities(model->joint_names);
         connection_summary.bus="mock";connection_summary.serial_port="simulation";
     }
-    const auto cfg_result=load_robot_cfg(options.config_path,capabilities);
+    auto cfg_result=load_robot_cfg(options.config_path,capabilities);
     if(!cfg_result){std::cerr<<"配置加载失败: "<<cfg_result.error().message<<'\n';return EXIT_FAILURE;}
 
+    // Studio sends operator acceptance for the exact saved Profile when
+    // launching the session. Keep the original file and its evidence intact.
+    auto& cfg = cfg_result.value();
+    cfg.dynamics.gravity_model_validated |= options.accepted_gravity;
+    auto& validation = cfg.capability.admittance.validation;
+    validation.observation_validated |= options.accepted_observation;
+    if(validation.observation_validated) validation.response_validated |= options.accepted_response;
     TerminalApp app(
-        cfg_result.value(),
+        cfg,
         options.config_path,
         options.hardware_plugin,
         options.hardware_config,

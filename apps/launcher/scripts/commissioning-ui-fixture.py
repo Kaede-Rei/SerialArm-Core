@@ -54,7 +54,12 @@ class Inspector:
 inspector = Inspector()
 library = ProfileLibrary(home, inspector)
 if operation == 'readiness_record':
-    result = library.record_stage(config, params['stage'], params['answers'])
+    if params.get('force_complete') is True:
+        if params.get('confirmed') is not True:
+            raise ValueError('Explicit confirmation is required')
+        result = library.force_complete_commissioning(config, params['stage'], params['path'])
+    else:
+        result = library.record_stage(config, params['stage'], params['answers'])
 elif operation == 'select_path':
     core['control']['runtime']['control_path'] = params['path']
     core_path.write_text(yaml.safe_dump(core, sort_keys=False))

@@ -163,16 +163,19 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
     if (state.runtimeStarting || state.motionSubmitting || state.parkingBusy) return;
     if (!reload && stationSelection?.groupId === groupId && !stationScopes.get(groupId)?.backendLost) {
         const changedScene = stationSelection.stationId !== stationId;
+        let modelError;
         if (changedScene) {
             stationSelection = { stationId, groupId };
             invalidateStationScene();
             renderedPage = '';
+            modelError = await preloadAvailableProfileModel();
         }
         if (page !== state.page) {
             const fromStart = state.page === 'start';
             await navigate(page);
             if (fromStart && state.page === page) shell();
         } else if (changedScene) shell();
+        if (modelError) toast(modelError,true);
         return;
     }
 
@@ -200,7 +203,7 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
     }
     scope.state ||= structuredClone(profileWorkspaceDefaults);
     state = scope.state;
-    updateWorkspaceState(state, previous, page);
+    updateWorkspaceState(state, previous, previous.page);
     state.config = config;
     if (created) {
         state.createdProfileWizard = true;
@@ -226,7 +229,6 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
         adoptInspectionInfo(info);
         state.readiness = readiness;
         outputBuffer = logs || '';
-        if (!state.modelData && info.available?.model) await loadModelData().catch(error => toast(error, true));
         if (page === 'workbench' || page === 'profile_setup') {
             try {
                 const editor = await api.request('profile_editor_load', { config });
@@ -245,8 +247,11 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
             }
             if (!state.admittance && !workbenchRecoveryRequired()) await loadAdmittance().catch(error => toast(error, true));
         }
+        const modelError = await preloadAvailableProfileModel();
+        state.page = page;
         renderedPage = '';
         shell();
+        if (modelError) toast(modelError,true);
     } catch (error) {
         state = previous;
         stationSelection = previousSelection;
@@ -349,10 +354,16 @@ function stationCombinedModel(scene, startingFrames, {source, modelId, mount} = 
 }
 
 function stationReferenceNative(native, frames, modelId) {
-    const prefix = modelId ? modelId + ':' : '';
-    const named = prefix ? frames.map(frame => frame.name.startsWith(prefix)
-        ? {...frame, name: frame.name.slice(prefix.length)} : frame) : frames;
+    const named = frames.map(frame => {
+        const name = stationLinkName(frame.name, modelId);
+        return name === frame.name ? frame : {...frame, name};
+    });
     return {...native, state: {...native?.state, frames: named}};
+}
+
+function stationLinkName(name, modelId) {
+    const prefix = modelId ? modelId + ':' : '';
+    return prefix && name.startsWith(prefix) ? name.slice(prefix.length) : name;
 }
 
 function stationReferenceInput(reference, positions = null) {
@@ -368,14 +379,24 @@ async function stationDetailedPreview(station, selection, source, slot) {
     const group = station.groups.find(item => item.id === selection.groupId);
     const existing = record[slot];
     if (existing && existing.source === source && existing.groupId === group.id) return existing.ready;
+    // The renderer and meshes belong to the selected model. Each surface only
+    // needs its own pose, such as an edited pose in the model inspector.
+    const other = record[slot === 'viewer' ? 'comparison' : 'viewer'];
+    const shared = other && other.source === source && other.groupId === group.id
+        ? other.shared : {payload:null};
     const index = station.models.findIndex(item => item.id === group.model);
-    const reference = {record, source, groupId: group.id, modelId: group.model,
+    const reference = {record, shared, source, groupId: group.id, modelId: group.model,
         mount: station.models[index].mount || {xyz: [0.6 * index, 0, 0], rpy: [0, 0, 0]}};
     const input = stationReferenceInput(reference, slot === 'viewer' ? source?.native?.state?.positions : null);
     reference.inputKey = JSON.stringify(input);
+    const sample = other?.shared === shared && other.inputKey === reference.inputKey && !other.sampleFailed
+        ? other.ready.then(() => other.frames)
+        : api.request('scene_sample', input).then(result => result.current.frames);
     record[slot] = reference;
-    reference.ready = api.request('scene_sample', input).then(result => {
-        reference.payload = stationCombinedModel(record.scene, result.current.frames, reference);
+    reference.ready = sample.then(frames => {
+        reference.frames = frames;
+        reference.native = stationReferenceNative(source?.native, frames, reference.modelId);
+        reference.payload = shared.payload ||= stationCombinedModel(record.scene, frames, reference);
         return reference;
     }).catch(error => {
         if (record[slot] === reference) delete record[slot];
@@ -472,7 +493,8 @@ function refreshStationComparisonPose(view) {
     const input = stationReferenceInput(reference), key = JSON.stringify(input);
     if (reference.inputKey === key && !reference.sampleFailed) return;
     reference.sampling = true;
-    const current = () => view === modelView && !view.paused && reference.record === stationPreview.record;
+    const current = () => view === modelView && !view.paused && !usesStationPreview()
+        && view.container === $('workbench-viewport') && reference === stationPreview.record?.comparison;
     const setFailed = failed => {
         if (failed === reference.sampleFailed) return;
         reference.sampleFailed = failed;
@@ -483,27 +505,14 @@ function refreshStationComparisonPose(view) {
     return api.request('scene_sample', input).then(result => {
         if (!current()) return;
         reference.inputKey = key;
-        reference.payload.native = stationReferenceNative(reference.source?.native, result.current.frames, reference.modelId);
-        view.updatePose(reference.payload.native);
+        reference.frames = result.current.frames;
+        reference.native = stationReferenceNative(reference.source?.native, reference.frames, reference.modelId);
+        view.updatePose(reference.native);
         setFailed(false);
         updateModelCalibrationComparison();
     }).catch(() => {
         if (current()) setFailed(true);
     }).finally(() => { reference.sampling = false; });
-}
-
-async function stationPreviewPayload() {
-    const station = activeStation();
-    if (!station) return null;
-    const record = await ensureStationScene(station);
-    record.payloadPromise ||= api.request('scene_sample', stationSceneState(record)).then(result => {
-        record.payload = stationCombinedModel(record.scene, result.current.frames);
-        return record.payload;
-    }).catch(error => {
-        record.payloadPromise = null;
-        throw error;
-    });
-    return record.payloadPromise;
 }
 
 function stationModelNoteHtml() {
@@ -556,9 +565,9 @@ function showStationResults(result, input) {
 }
 
 function queueStationPose() {
-    const record = stationPreview.record;
-    if (!usesStationPreview() || !workspacePreviewVisible() || !record?.payload ||
-        modelView?.payload !== record.payload || modelView.paused) return;
+    const reference = stationPreview.record?.comparison;
+    if (!usesStationPreview() || !workspacePreviewVisible() || !reference?.payload ||
+        modelView?.payload !== reference.payload || modelView.paused) return;
     const q = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
         ? state.workbenchTargets.slice() : null;
     const key = q ? `station:${stationSelection.groupId}:${state.workbenchEpoch}:${JSON.stringify(q)}` : '';
@@ -571,9 +580,9 @@ function queueStationPose() {
     stationPreview.pump = (async () => {
         while (stationPreview.wanted) {
             stationPreview.wanted = false;
-            const current = stationPreview.record, view = modelView, focus = stationSelection;
-            if (!usesStationPreview() || !workspacePreviewVisible() || !current?.payload ||
-                view?.payload !== current.payload || view.paused) continue;
+            const current = stationPreview.record, comparison = current?.comparison, view = modelView, focus = stationSelection;
+            if (!usesStationPreview() || !workspacePreviewVisible() || !comparison?.payload ||
+                view?.payload !== comparison.payload || view.paused) continue;
             const target = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
                 ? state.workbenchTargets.slice() : null;
             const draftKey = target ? `station:${focus.groupId}:${state.workbenchEpoch}:${JSON.stringify(target)}` : '';
@@ -584,20 +593,26 @@ function queueStationPose() {
                 current.lastPaint.view === view && graphicsState.ghostKey === draftKey) continue;
             try {
                 const result = await api.request('scene_sample', input);
-                if (view !== modelView || stationSelection !== focus || stationPreview.record !== current ||
+                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current || current.comparison !== comparison ||
                     view.paused || !workspacePreviewVisible() || state.ghostRequestKey !== draftKey) continue;
-                view.updatePose({state:{frames:result.current.frames}});
+                const sceneInputKey = JSON.stringify({...input, target:null});
+                comparison.inputKey = sceneInputKey;
+                comparison.frames = result.current.frames;
+                comparison.native = stationReferenceNative(comparison.source?.native, comparison.frames, comparison.modelId);
+                comparison.sampleFailed = false;
+                view.updatePose(comparison.native);
                 const group = current.scene.groups.find(item => item.id === focus.groupId);
                 const affected = new Set((group?.affected_links || []).map(name => group.model + ':' + name));
                 const ghost = result.target?.frames.filter(frame => affected.has(frame.name)) || [];
-                view.setGhostPose({state:{frames:ghost}});
-                view.setInterferenceLinks(result.current.contacts.flat(), result.target?.contacts.flat() || []);
+                view.setGhostPose(stationReferenceNative(null, ghost, comparison.modelId));
+                const localNames = pairs => (pairs || []).flat().map(name => stationLinkName(name, comparison.modelId));
+                view.setInterferenceLinks(localNames(result.current.contacts), localNames(result.target?.contacts));
                 graphicsState.ghostKey = draftKey && ghost.length && view.renderOnce() ? draftKey : '';
                 showStationResults(result, input);
                 current.lastPaint = {input: inputKey, node: resultsNode, view};
                 refreshGraphicsDependentActions();
             } catch (error) {
-                if (view !== modelView || stationSelection !== focus || stationPreview.record !== current) continue;
+                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current) continue;
                 const result = $('station-interference-results');
                 if (result) { result.textContent = localizedError(error); delete result.dataset.content; }
                 graphicsState.ghostKey = '';

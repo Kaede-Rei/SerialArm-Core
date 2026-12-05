@@ -14,6 +14,28 @@ function commissioningFeedbackState(step) {
         tone, label, description, action, actionLabel, blockers, error, ...details
     });
 
+    if (step.forced === true) {
+        return status('warning', busyText('已强制完成连接检查', 'Connection check force-completed'),
+            busyText('本步骤已解锁，可继续接入', 'This step is unlocked. You can continue commissioning'),
+            'next', busyText('前往下一任务', 'Go to next task'), { blockers:[], error:'' });
+    }
+    if (connection.feedback_verified === true) {
+        const receipt = connection.feedback_receipt;
+        const savedJoints = receipt?.joint_names || expected;
+        const description = step.completed
+            ? busyText(`已记录 ${savedJoints.length} 个关节在失能时的真机反馈`,
+                `Recorded hardware feedback for ${savedJoints.length} joints while disabled`)
+            : busyText(`已记录 ${savedJoints.length} 个关节在失能时的真机反馈，还需完成下方模型核对`,
+                `Recorded hardware feedback for ${savedJoints.length} joints while disabled. Review the remaining model checks below`);
+        return status('ready', busyText('真机反馈已保存', 'Hardware feedback saved'), description,
+            step.completed ? 'next' : 'save-model',
+            step.completed ? busyText('前往下一任务', 'Go to next task') : busyText('保存模型核对', 'Save model checks'),
+            { blockers:[], error:'' });
+    }
+    if (step.completed === true) {
+        return status('ready', busyText('连接检查已完成', 'Connection check complete'), '',
+            'next', busyText('前往下一任务', 'Go to next task'), { blockers:[], error:'' });
+    }
     if (state.connectingWorkbench || state.runtimeStarting || state.session?.state === 'stopping') {
         return status('pending', busyText('正在更新连接状态', 'Updating connection'),
             busyText('连接状态确认后会显示下一步', 'The next step appears once the connection state is confirmed'));
@@ -32,19 +54,6 @@ function commissioningFeedbackState(step) {
         return status('warning', busyText('请先确认机械臂失能', 'Confirm the robot is disabled'),
             busyText('反馈检查需要机械臂处于 INACTIVE 状态', 'Feedback inspection requires the robot to be INACTIVE'),
             'diagnostics', busyText('查看机械臂状态', 'Inspect robot state'));
-    }
-    if (connection.feedback_verified === true) {
-        const receipt = connection.feedback_receipt;
-        const savedJoints = receipt?.joint_names || expected;
-        const description = step.completed
-            ? busyText(`已记录 ${savedJoints.length} 个关节在失能时的真机反馈`,
-                `Recorded hardware feedback for ${savedJoints.length} joints while disabled`)
-            : busyText(`已记录 ${savedJoints.length} 个关节在失能时的真机反馈，还需完成下方模型核对`,
-                `Recorded hardware feedback for ${savedJoints.length} joints while disabled. Review the remaining model checks below`);
-        return status('ready', busyText('真机反馈已保存', 'Hardware feedback saved'), description,
-            step.completed ? 'next' : 'save-model',
-            step.completed ? busyText('前往下一任务', 'Go to next task') : busyText('保存模型核对', 'Save model checks'),
-            { blockers:[], error:'' });
     }
     if (workbenchConnected()) {
         if (state.modelReloadPending) {

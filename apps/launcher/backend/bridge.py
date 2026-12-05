@@ -175,12 +175,15 @@ def prepare_normal_disconnect(native, readiness):
         raise ValueError('停放未确认完成并失能，已保留工作台连接')
 
 
-def verify_machine_admission(library, config, method, params, native):
+def verify_machine_admission(library, config, method, params, native, *, operator_permissions=()):
     # Keep exit and read-only operations available even when the Profile is invalid
     if (method in _READ_ONLY_MACHINE or method in _SAFE_EXIT_MACHINE or
             method == 'admittance_validation' and params.get('active') is False):
         return
     readiness = library._readiness(config)
+    if any((readiness.get('commissioning_operator_permissions') or {}).get(key) is not True
+           for key in operator_permissions):
+        raise ValueError('Profile 已变化，接入人工确认需复查，请先安全断开工作台再重新连接')
     info = readiness.get('info') or {}
     if info.get('write_enabled') is not True:
         raise ValueError('当前 Profile 的硬件写入已关闭，请在参数配置中检查 write_enabled')
@@ -439,6 +442,7 @@ def main():
     geometry = TcpCalibration(profile_library)
     active_workbench_config = None
     active_workbench_fingerprint = None
+    active_operator_permissions = ()
     repeat_source = None
     control_job = None
     export_job = None
@@ -542,6 +546,14 @@ def main():
                     target = config_values(params.get('config', {}))
                     stage = params.get('stage', '')
                     verify_feedback = params.get('verify_feedback') is True
+                    if params.get('force_complete') is True:
+                        if params.get('confirmed') is not True or verify_feedback:
+                            raise ValueError('请明确确认强制完成此接入任务 / Confirm that you want to force-complete this commissioning task')
+                        result = profile_library.force_complete_commissioning(target, stage, params.get('path'))
+                        result['requires_reconnect'] = (result.get('requires_reconnect') is True and
+                            active_workbench_config == target and native.status().get('state') == 'running')
+                        emit({'id':request.get('id'), 'result':result})
+                        continue
                     if verify_feedback and stage != 'model_connection':
                         raise ValueError('请在模型与反馈检查任务中验证真机反馈 / Verify hardware feedback in the Model and feedback check task')
                     linked_native = None
@@ -619,7 +631,8 @@ def main():
                                       'contact_ready': supported and repeat_source == ('ready', identity) and status.get('phase') == 'ready',
                                       'reason': '' if supported else '已连接的是旧版 C++ Terminal，请重新编译安装后重新连接'}
                         elif op == 'record_begin':
-                            verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_record_begin', {}, native)
+                            verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_record_begin', {}, native,
+                                                     operator_permissions=active_operator_permissions)
                             repeat_source = None
                             result = native.request('teach_replay_record_begin', {}, timeout=8)
                             if result.get('phase') == 'recording':
@@ -657,7 +670,8 @@ def main():
                                 'endpoint_dwell_s': params.get('endpoint_dwell_s', 0) if kind == 'cycle' else 0,
                                 'confirmed': params.get('confirmed') is True,
                             }
-                            verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_play', machine_params, native)
+                            verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_play', machine_params, native,
+                                                     operator_permissions=active_operator_permissions)
                             result = native.request('teach_replay_play', machine_params, timeout=8)
                         elif op == 'stop':
                             result = native.request('teach_replay_stop', {}, timeout=12)
@@ -762,17 +776,29 @@ def main():
                         if any(not c['ok'] for c in info['checks'] if c['name'] == 'device'):
                             raise ValueError('device is missing or not readable/writable')
                     argv = [inspector.machine_terminal(), '--machine', '--config', info['resources']['core']]
+                    operator_permissions = ()
                     if not offline:
                         argv += ['--hardware-plugin', info['hardware_plugin'], '--hardware-config', info['resources']['hardware']]
+                        granted = admission.get('commissioning_operator_permissions') or {}
+                        operator_permissions = tuple(key for key in ('gravity_model_validated', 'observation_validated', 'response_validated')
+                                                     if granted.get(key) is True)
+                        for capability in operator_permissions:
+                            argv += ['--commissioning-acceptance', capability]
                     for key, flag in [('serial_port', '--serial-port'), ('baudrate', '--baudrate'), ('bus', '--bus')]:
                         if config[key] and not info.get('connection_override_problem'): argv += [flag, config[key]]
                     env = dict(os.environ)
                     env['SERIAL_ARM_PROFILE_STORAGE'] = str(profile_home(info, ROOT) / '.serialarm')
                     if config['resource_paths']:
                         env['SERIAL_ARM_RESOURCE_PATH'] = config['resource_paths'] + (os.pathsep + env['SERIAL_ARM_RESOURCE_PATH'] if env.get('SERIAL_ARM_RESOURCE_PATH') else '')
-                    native.start(argv, env, info['devices'] if not offline else [])
+                    try:
+                        native.start(argv, env, info['devices'] if not offline else [])
+                    except ValueError as error:
+                        if operator_permissions and '未知参数: --commissioning-acceptance' in str(error):
+                            raise ValueError('当前原生终端版本不支持接入人工确认，请更新 Terminal 后再连接') from error
+                        raise
                     active_workbench_config = config
                     active_workbench_fingerprint = info['fingerprint']
+                    active_operator_permissions = operator_permissions
                     repeat_source = None
                     try:
                         if not offline:
@@ -789,6 +815,7 @@ def main():
                             raise ValueError(f'{connection_error}；安全断开失败 / Safe disconnect failed: {shutdown_error}') from connection_error
                         active_workbench_config = None
                         active_workbench_fingerprint = None
+                        active_operator_permissions = ()
                         raise
                     if not offline:
                         result['hardware_connected'] = True
@@ -802,7 +829,8 @@ def main():
                         info = inspector.inspect(active_workbench_config)
                         if info['fingerprint'] != active_workbench_fingerprint:
                             raise ValueError('连接期间配置发生变化，请先安全断连并重新检查')
-                        verify_machine_admission(profile_library, active_workbench_config, native_method, machine_params, native)
+                        verify_machine_admission(profile_library, active_workbench_config, native_method, machine_params, native,
+                                                 operator_permissions=active_operator_permissions)
                     if native_method == 'park':
                         start_control_job(request, lambda machine_params=machine_params: native.request('park', machine_params, timeout=120, cancel_event=control_cancel))
                         continue
@@ -816,7 +844,7 @@ def main():
                     force = params.get('force') is True
                     disconnect_config = active_workbench_config
                     def disconnect(force=force, disconnect_config=disconnect_config):
-                        nonlocal active_workbench_config, active_workbench_fingerprint, repeat_source
+                        nonlocal active_workbench_config, active_workbench_fingerprint, active_operator_permissions, repeat_source
                         if not force and native.status().get('state') == 'running':
                             admission = profile_library._readiness(disconnect_config) if disconnect_config else {}
                             state_before = native.request('status', {}, timeout=8)
@@ -830,6 +858,7 @@ def main():
                         result = native.stop(force, cancel_event=control_cancel if not force else None)
                         active_workbench_config = None
                         active_workbench_fingerprint = None
+                        active_operator_permissions = ()
                         repeat_source = None
                         return result
                     if not force:
@@ -888,7 +917,8 @@ def main():
                     if active_info['fingerprint'] != active_workbench_fingerprint:
                         raise ValueError('配置已变化，请先安全断连并重新检查')
                     verify_machine_admission(profile_library, active_workbench_config,
-                                             'candidate_' + str(params.get('kind', '')) + '_apply', {}, native)
+                                             'candidate_' + str(params.get('kind', '')) + '_apply', {}, native,
+                                             operator_permissions=active_operator_permissions)
                     from workflow_registry import prepare_gain_candidate, prepare_gravity_candidate, prepare_dynamics_candidate
                     kind = params.get('kind')
                     if kind == 'gain':

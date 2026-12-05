@@ -99,6 +99,18 @@ def stage_key(stage, path):
     return stage if stage in SHARED else path + ':' + stage
 
 
+def override_key(task, path):
+    return task if task in FOUNDATION or task in SHARED else path + ':' + task
+
+
+def accepted_override(meta, scopes, task, path):
+    records = meta.get('commissioning_overrides') or {}
+    record = records.get(override_key(task, path)) if isinstance(records, dict) else None
+    scope = scopes.get('commissioning_profile')
+    if scope and isinstance(record, dict) and record.get('kind') == 'operator_override' and record.get('scope') == scope:
+        return record
+    return None
+
 
 def _check(stage, key, label=None, *, also=(), label_en=None):
     text = dict(REVIEWS[stage][2])[key]
@@ -266,6 +278,12 @@ def observation_confirmed(stages, scopes):
 def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=False, modes_by_path=None):
     path = configuration['control_path']
     stages, measurements = meta.get('stages') or {}, meta.get('measurements') or {}
+    overrides = meta.get('commissioning_overrides') or {}
+    gravity_accepted = accepted_override(meta, scopes, 'gravity_verification', 'MIT') is not None
+    quality_accepted = {
+        'observation_validated': accepted_override(meta, scopes, 'observation_validation', 'CSP') is not None,
+        'response_validated': accepted_override(meta, scopes, 'admittance_response', 'CSP') is not None,
+    }
     path_configuration = {}
     for choice in PATH_STEPS:
         modes = (modes_by_path or {}).get(choice) or {}
@@ -368,17 +386,30 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
                 'status': 'verified' if proof and gravity_validated else 'recorded' if gravity_validated else 'pending'})
         if task == 'mit_interaction':
             requirements.append({'id': 'gravity_confirmation', 'kind': 'confirmation', 'required': True,
-                'label': '当前重力模型已确认', 'label_en': 'Current gravity model confirmed',
-                'status': 'recorded' if gravity_validated else 'pending'})
+                'label': '当前重力模型由操作员确认' if gravity_accepted and not gravity_validated else '当前重力模型已确认',
+                'label_en': 'Gravity model accepted by operator' if gravity_accepted and not gravity_validated else 'Current gravity model confirmed',
+                'status': 'recorded' if gravity_validated or gravity_accepted else 'pending'})
         if task in ('admittance_response', 'csp_interaction'):
             validation = configuration.get('validation') or {}
             for key, zh, en in [('observation_validated', '独立外力验收与加载方向已确认', 'Independent effort acceptance and load direction confirmed'),
                                 *([('response_validated', '有限刚度响应已验收', 'Finite-stiffness response accepted')] if task == 'csp_interaction' else [])]:
-                requirements.append({'id': key, 'kind': 'permission', 'required': True, 'label': zh, 'label_en': en,
-                                     'status': 'verified' if validation.get(key) is True else 'pending'})
+                authorized = quality_accepted[key] and validation.get(key) is not True
+                requirements.append({'id': key, 'kind': 'permission', 'required': True,
+                                     'label': zh + '（操作员确认）' if authorized else zh,
+                                     'label_en': en + ' (operator acceptance)' if authorized else en,
+                                     'status': 'verified' if validation.get(key) is True else 'recorded' if authorized else 'pending'})
         passed = {'configured', 'recorded', 'verified'}
         incomplete = [item for item in requirements if item['required'] and item['status'] not in passed]
-        completed = not incomplete
+        override = accepted_override(meta, scopes, task, viewed_path)
+        previous_override = overrides.get(override_key(task, viewed_path)) if isinstance(overrides, dict) else None
+        override_stale = (not override and isinstance(previous_override, dict) and
+                          previous_override.get('kind') == 'operator_override')
+        completed = not incomplete or override is not None
+        if override:
+            for item in incomplete:
+                item['prior_status'] = item['status']
+                item['status'] = 'waived'
+            incomplete = []
         blockers = [item['label'] + ('：' + item['reason'] if item.get('reason') else '') for item in incomplete if item['kind'] != 'manual']
         blockers_en = [item['label_en'] + (': ' + item['reason'] if item.get('reason') else '') for item in incomplete if item['kind'] != 'manual']
         missing_manual = [item for item in incomplete if item['kind'] == 'manual']
@@ -392,22 +423,23 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
             requirements.append({'id': 'live:' + live, 'kind': 'live', 'live_kind': live, 'required': False,
                                  'label': '本次连接反馈' if live == 'feedback' else '本次外力观测',
                                  'label_en': 'Current feedback' if live == 'feedback' else 'Current effort observation', 'status': 'session_required'})
-        evidence_status = ('verified' if completed and measurement_state == 'verified' else 'recorded' if completed else
-                           'stale' if any(item['status'] == 'stale' for item in requirements) else
+        evidence_status = ('forced' if override else 'verified' if completed and measurement_state == 'verified' else 'recorded' if completed else
+                           'stale' if override_stale or any(item['status'] == 'stale' for item in requirements) else
                            'failed' if measurement_state == 'failed' else 'partial' if historical_status in ('recorded', 'partial') or measurement_state == 'partial' else 'pending')
         notes = list(dict.fromkeys(item['note'] for item in historical_sources if item.get('note')))
         return {'id': task, 'label': spec['label'], 'label_en': spec['label_en'],
             'description': spec['instructions'][0][0], 'description_en': spec['instructions'][0][1],
             'instructions': [item[0] for item in spec['instructions']], 'instructions_en': [item[1] for item in spec['instructions']],
             'control_path': viewed_path, 'view_only': viewed_path != path, 'required': required,
-            'configuration_ready': configuration_ready, 'completed': completed, 'evidence_status': evidence_status,
+            'configuration_ready': configuration_ready, 'completed': completed, 'evidence_status': evidence_status, 'forced': override is not None,
             'completion_kind': completion, 'requirements': requirements, 'blockers': blockers, 'blockers_en': blockers_en,
             'actions': actions, 'action': actions[0] if actions else None,
             'record_stage': task if spec['checks'] and task != 'gravity_verification' else None,
             'review_stages': list(spec['stages']),
             'source': {'historical': {'status': historical_status, 'observations': observations, 'note': '\n'.join(notes), 'records': historical_sources},
                        'measurement': {'status': measurement_state, **{key: measured.get(key) for key in ('kind', 'recorded_at', 'summary', 'artifact_path')}},
-                       'live': {'kind': live, 'status': 'session_required'}}}
+                       'live': {'kind': live, 'status': 'session_required'},
+                       'override': ({'kind': override['kind'], 'recorded_at': override.get('recorded_at')} if override else None)}}
 
     paths = {choice: {'label': '阻抗 + MIT' if choice == 'MIT' else '导纳 + CSP',
                      'label_en': 'Impedance + MIT' if choice == 'MIT' else 'Admittance + CSP',

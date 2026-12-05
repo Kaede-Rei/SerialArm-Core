@@ -22,7 +22,7 @@ from gravity_recovery_validation import gravity_validation_context, gravity_vali
 from parameter_contract import field_constraints, constraint_errors, parking_complete, parking_plan
 from commissioning import (REVIEWS as COMMISSIONING_REVIEWS, FOUNDATION, PATH_STEPS,
     OPTIONAL as COMMISSIONING_OPTIONAL, stage_key as commissioning_stage_key,
-    review_requirements, task_answers, observation_confirmed, snapshot as commissioning_snapshot)
+    accepted_override, override_key, review_requirements, task_answers, observation_confirmed, snapshot as commissioning_snapshot)
 
 
 def _sha(path):
@@ -159,7 +159,7 @@ class ProfileLibrary:
         description_path = Path(info['resources'].get('description', ''))
         urdf_path = (Path(info['resources']['core']).parent / model.get('urdf_path', '')).resolve()
         def content_digest(path):
-            return _sha(path) if path.is_file() and path.is_file() else ''
+            return _sha(path) if path.is_file() else ''
         # Scope hashes follow the actual resource dependencies rather than one global fingerprint
         source = self._digest(info['profile'], str(info['profile_file']),
                               content_digest(description_path), content_digest(urdf_path),
@@ -170,9 +170,10 @@ class ProfileLibrary:
         controller = (core.get('control') or {}).get('controller') or {}
         shutdown = core.get('shutdown') or {}
         capability = core.get('capability') or {}
-        overrides = None if info.get('connection_override_problem') else info.get('connection_overrides')
-        connected_hardware = effective_hardware(hardware, overrides)
-        hardware_hash = self._digest(info.get('hardware_plugin'), connected_hardware, info.get('devices'))
+        saved_devices = list(dict.fromkeys(item['device'] for item in (hardware.get('buses') or {}).values()
+            if isinstance(item, dict) and isinstance(item.get('device'), str) and item['device'].startswith('/')))
+        saved_hardware = effective_hardware(hardware)
+        hardware_hash = self._digest(info.get('hardware_plugin'), saved_hardware, saved_devices)
         model_chain = {key: value for key, value in model.items() if key not in ('gravity_scale', 'gravity_correction_path', 'gravity_model_validated')}
         model_hash = self._digest(source, model_chain)
         startup_hash = self._digest(model_hash, hardware_hash, calibration,
@@ -221,7 +222,7 @@ class ProfileLibrary:
         for path in ('MIT', 'CSP'):
             hold_scope = self._digest(mapping, path, controller.get('rigid') if path == 'MIT' else safety.get('max_tracking_error'))
             domain = {'model_check': geometry, 'mapping_calibration': mapping,
-                'bringup': self._digest(mapping, connected_hardware),
+                'bringup': self._digest(mapping, saved_hardware),
                 'safety_setup': self._digest(hold_scope, safety), 'startup_hold': hold_scope,
                 'stop_fault_check': self._digest(hold_scope, safety.get('fault_recovery')),
                 'gravity_verification': gravity_hash,
@@ -247,6 +248,30 @@ class ProfileLibrary:
                 scopes[commissioning_stage_key(stage, path)] = scope
         scopes['native_feedback'] = self._digest(scopes['bringup'], runtime.get('write_enabled'),
                                                  safety.get('state_timeout_s'))
+        overrides = None if info.get('connection_override_problem') else info.get('connection_overrides')
+        if overrides:
+            scopes['legacy_bringup'] = self._digest(mapping, effective_hardware(hardware, overrides))
+            scopes['legacy_native_feedback'] = self._digest(scopes['legacy_bringup'], runtime.get('write_enabled'),
+                                                            safety.get('state_timeout_s'))
+        correction = model.get('gravity_correction_path')
+        files = {name: Path(path) for name, path in info['resources'].items() if path}
+        files['model'] = urdf_path
+        if correction:
+            files['gravity_correction'] = (Path(info['resources']['core']).parent / correction).resolve()
+        scopes['commissioning_profile'] = self._digest(info['profile_file'], info['profile'], info.get('device_id'),
+            info.get('chain_id'), info.get('configuration_entry_path'), info.get('profile_entry'),
+            {name: (str(path), content_digest(path)) for name, path in files.items()})
+        # Legacy feedback only stored the effective connection scope. File
+        # times can establish an unchanged saved Profile during one-time import.
+        try:
+            required = {Path(info['profile_file']), files['core'], files['hardware'], description_path, urdf_path}
+            if info.get('configuration_entry_path'):
+                required.add(Path(info['configuration_entry_path']))
+            if all(path.is_file() for path in required):
+                stats = (path.stat() for path in required | {file for file in files.values() if file.is_file()})
+                scopes['commissioning_source_updated_at'] = max(max(item.st_mtime, item.st_ctime) for item in stats)
+        except (KeyError, OSError):
+            pass
         return scopes
 
     def _readiness_meta(self, info, scopes=None):
@@ -307,6 +332,28 @@ class ProfileLibrary:
                     if key in defaults: meta.setdefault(key, defaults[key])
         if meta:
             meta['profile'] = info['profile']
+            legacy = (meta.get('stages') or {}).get('bringup') or {}
+            old_scope = (scopes or {}).get('legacy_bringup')
+            if (old_scope and old_scope != scopes['bringup'] and isinstance(legacy, dict) and
+                    legacy.get('kind') == 'operator_note' and legacy.get('scope') == old_scope):
+                legacy['scope'] = scopes['bringup']
+                imported = True
+            receipt = (meta.get('measurements') or {}).get('bringup') or {}
+            expected = (scopes or {}).get('native_feedback')
+            if (expected and isinstance(receipt, dict) and receipt.get('kind') == 'native_feedback' and
+                    receipt.get('result') == 'passed' and not receipt.get('scope_source') and receipt.get('scope') != expected):
+                old_scope = scopes.get('legacy_native_feedback')
+                receipt_scope = receipt.get('scope')
+                recorded_at = receipt.get('recorded_at')
+                modified_at = scopes.get('commissioning_source_updated_at')
+                names = (info.get('model_identity') or {}).get('joint_names')
+                unchanged = (scoped_profile(info) and isinstance(receipt_scope, str) and len(receipt_scope) == 64
+                             and bool(names) and (receipt.get('summary') or {}).get('joint_names') == names
+                             and isinstance(recorded_at, (int, float)) and not isinstance(recorded_at, bool)
+                             and math.isfinite(recorded_at) and modified_at is not None and modified_at <= recorded_at <= time.time())
+                if (old_scope and receipt_scope == old_scope) or unchanged:
+                    receipt.update(scope=expected, scope_source='saved_profile')
+                    imported = True
             if imported:
                 _atomic_yaml(path, meta)
         return path, meta
@@ -333,6 +380,15 @@ class ProfileLibrary:
         seconds = (core.get('safety_policy') or {}).get('state_timeout_s')
         return (seconds * 1000 if isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
                 and math.isfinite(seconds) and seconds > 0 else 250)
+
+    @staticmethod
+    def _commissioning_operator_permissions(core, meta, scopes):
+        validation = ((core.get('capability') or {}).get('admittance') or {}).get('validation') or {}
+        return {key: True for key, authored, task, path in (
+            ('gravity_model_validated', gravity_trusted(core), 'gravity_verification', 'MIT'),
+            ('observation_validated', validation.get('observation_validated'), 'observation_validation', 'CSP'),
+            ('response_validated', validation.get('response_validated'), 'admittance_response', 'CSP'),
+        ) if authored is not True and accepted_override(meta, scopes, task, path)}
 
     def _feedback_blockers(self, info, checks, setup_issues, profile_setup, write_enabled):
         blockers = []
@@ -423,8 +479,6 @@ class ProfileLibrary:
                 setup_issues = self._setup_issues(core, hardware, entry)
             except (OSError, ValueError, KeyError, TypeError, yaml.YAMLError):
                 pass
-        if info.get('connection_override_problem'):
-            setup_issues.insert(0, self._field_issue('hardware.buses ' + info['connection_override_problem']))
         if profile_setup and info['hardware_plugin'] == 'serial_arm_hardware_damiao':
             damiao = hardware.get('damiao') or {}
             acts = damiao.get('actuators') or {}
@@ -464,13 +518,13 @@ class ProfileLibrary:
         if core_issues:
             profile_setup = False
             reason = core_issues[0]['message']
+        connection_issues = []
+        if info.get('connection_override_problem'):
+            connection_issues.append(self._field_issue('hardware.buses ' + info['connection_override_problem']))
         if info.get('hardware_plugin') and isinstance(self.inspector, Inspector):
             driver = self.inspector.hardware_driver(info['hardware_plugin'])
             if not driver['installed']:
-                profile_setup = False
-                missing_driver = self._field_issue('profile_entry.hardware.plugin ' + driver['message'])
-                setup_issues.append(missing_driver)
-                reason = reason or missing_driver['message']
+                connection_issues.append(self._field_issue('profile_entry.hardware.plugin ' + driver['message']))
         if profile_setup:
             try:
                 entry = self._selected_profile_entry(info)
@@ -578,6 +632,10 @@ class ProfileLibrary:
             profile_setup = False
             values['profile_setup'] = 'pending'
             reason = 'Safety 必须为各关节配置正值 max_acc，才能启用真实硬件'
+        hardware_connectable = profile_setup and not connection_issues
+        if connection_issues:
+            setup_issues = [*connection_issues, *setup_issues]
+            reason = reason or connection_issues[0]['message']
         verification_state = ('stale' if stale else 'verified' if not missing else
                               'partial' if any(v in ('recorded', 'verified', 'partial') for k, v in values.items() if k in self._STAGES) else 'pending')
         state = 'ready' if profile_setup else 'configuring'
@@ -651,28 +709,31 @@ class ProfileLibrary:
             'core.model.gravity' if not isinstance(gravity, list) or len(gravity) != 3 or not gravity_ready and not any(gravity or []) else 'core.model.gravity_scale', 'model')
         prerequisite('hold_gains', '刚性保持增益', mode_states.get('RIGID') != 'unconfigured',
             'core.control.controller.rigid.kp', 'motion')
-        calibration_ready = profile_setup and all(item['ready'] for item in prerequisites)
+        calibration_ready = hardware_connectable and all(item['ready'] for item in prerequisites)
         selected_path = runtime.get('control_path', 'MIT')
         trusted = gravity_trusted(core)
         validation = ((core.get('capability') or {}).get('admittance') or {}).get('validation') or {}
+        operator_permissions = self._commissioning_operator_permissions(core, meta, scopes)
+        gravity_accepted = trusted or operator_permissions.get('gravity_model_validated') is True
+        runtime_validation = {**validation, **operator_permissions}
+        response_accepted = all(runtime_validation.get(key) is True for key in ('observation_validated', 'response_validated'))
         operation_readiness = {
-            'basic_control': {'ready': profile_setup and mode_states.get('RIGID') != 'unconfigured',
+            'basic_control': {'ready': hardware_connectable and mode_states.get('RIGID') != 'unconfigured',
                               'reason': reason or ('' if mode_states.get('RIGID') != 'unconfigured' else '请配置当前执行路径的刚性控制参数')},
             'gravity_verification': {'ready': calibration_ready,
                 'reason': '' if calibration_ready else '请补齐当前路径的基础控制、模型和采样参数'},
-            'drag': {'ready': profile_setup and mode_states.get('DRAG') != 'unconfigured' and
-                              (trusted if selected_path == 'MIT' else all(validation.get(key) is True for key in ('observation_validated', 'response_validated'))),
-                'reason': ('请先验证当前模型与负载的重力补偿' if selected_path == 'MIT' and not trusted else
-                           '请先完成独立外力和有限刚度响应验收' if selected_path == 'CSP' and not all(validation.get(key) is True for key in ('observation_validated', 'response_validated')) else
+            'drag': {'ready': hardware_connectable and mode_states.get('DRAG') != 'unconfigured' and
+                              (gravity_accepted if selected_path == 'MIT' else response_accepted),
+                'reason': ('请先验证当前模型与负载的重力补偿' if selected_path == 'MIT' and not gravity_accepted else
+                           '请先完成独立外力和有限刚度响应验收' if selected_path == 'CSP' and not response_accepted else
                            '' if mode_states.get('DRAG') != 'unconfigured' else '请配置当前执行路径的拖拽参数')},
-            'observation': {'ready': profile_setup and interaction['observation_configured'],
+            'observation': {'ready': hardware_connectable and interaction['observation_configured'],
                 'reason': '' if interaction['observation_configured'] else '请显式配置观察器与外力校准参数',
                 'calibration_status': 'unverified' if interaction['observation_configured'] else 'unconfigured',
                 'validated': validation.get('observation_validated') is True},
-            'admittance': {'ready': csp_ready and interaction['admittance_configured'] and
-                                   validation.get('observation_validated') is True and validation.get('response_validated') is True,
-                'configured': csp_ready and interaction['admittance_configured'],
-                'reason': '' if csp_ready and interaction['admittance_configured'] and all(validation.get(key) is True for key in ('observation_validated', 'response_validated'))
+            'admittance': {'ready': hardware_connectable and csp_ready and interaction['admittance_configured'] and response_accepted,
+                    'configured': hardware_connectable and csp_ready and interaction['admittance_configured'],
+                'reason': '' if hardware_connectable and csp_ready and interaction['admittance_configured'] and response_accepted
                           else '需要 CSP、跟踪误差限制、观察与 MDK 参数及独立外力和响应验收'},
         }
         parking_by_path = {}
@@ -683,7 +744,7 @@ class ProfileLibrary:
             complete = parking_complete(core, path)
             rigid_ready = modes_by_path[path].get('RIGID') != 'unconfigured'
             flexible_ready = modes_by_path[path].get('COMPLIANT') != 'unconfigured' and (
-                path == 'MIT' or all(validation.get(key) is True for key in ('observation_validated', 'response_validated')))
+                path == 'MIT' or response_accepted)
             configured = profile_setup and complete and rigid_ready and (not flexible or flexible_ready)
             enabled = plan.get('enabled') is True
             receipt = stages.get(commissioning_stage_key('parking_validation', path)) or {}
@@ -715,7 +776,7 @@ class ProfileLibrary:
             bool(os.environ.get('SERIAL_ARM_BUNDLE_PREFIX'))
         )
         parking = parking_by_path[selected_path]
-        operation_readiness['parking'] = {'allowed': parking['enabled'] and parking['configured'],
+        operation_readiness['parking'] = {'allowed': hardware_connectable and parking['enabled'] and parking['configured'],
             'reason': parking['reason'], 'strategy': parking['strategy'], 'control_path': selected_path}
         for stage in COMMISSIONING_REVIEWS:
             key = commissioning_stage_key(stage, selected_path)
@@ -726,9 +787,9 @@ class ProfileLibrary:
             else:
                 values[stage] = status(entry, scopes.get(key))
         required_steps = [step for group in commissioning['groups'] if group['required'] for step in group['steps']]
-        verification_state = ('verified' if commissioning['completed'] else
+        verification_state = (('forced' if any(step['forced'] for step in required_steps) else 'verified') if commissioning['completed'] else
             'stale' if any(step['evidence_status'] == 'stale' for step in required_steps) else
-            'partial' if any(step['evidence_status'] in ('recorded', 'partial', 'verified') for step in required_steps) else 'pending')
+            'partial' if any(step['evidence_status'] in ('recorded', 'partial', 'verified', 'forced') for step in required_steps) else 'pending')
         response_records = []
         for record in meta.get('response_records') or []:
             if not isinstance(record, dict): continue
@@ -745,10 +806,11 @@ class ProfileLibrary:
                 'checks': values, 'modes': mode_states, 'modes_by_path': modes_by_path, 'reason': reason,
                 'gain_initialization': meta.get('gain_initialization'),
                 'fingerprint': info['fingerprint'], 'info': info,
-                'control_available': profile_setup, 'safety_summary': safety_summary,
+                'control_available': hardware_connectable, 'safety_summary': safety_summary,
                 'operation_readiness': operation_readiness,
+                'commissioning_operator_permissions': operator_permissions,
                 'connection_readiness': {'structurally_valid': profile_setup, 'read_only_connectable': offline_ready,
-                    'offline_connectable': offline_ready, 'hardware_connectable': profile_setup,
+                    'offline_connectable': offline_ready, 'hardware_connectable': hardware_connectable,
                     'offline_issues': core_issues,
                     'write_enabled': write_enabled, 'basic_calibration_ready': calibration_ready,
                     'feedback_blockers': self._feedback_blockers(info, checks, setup_issues, profile_setup, write_enabled),
@@ -939,8 +1001,11 @@ class ProfileLibrary:
                 observation_confirmed(meta.get('stages') or {}, scopes))
 
     @staticmethod
-    def _inspection_result(readiness, task, changes=None):
-        step = next((item for group in (readiness.get('commissioning') or {}).get('groups', [])
+    def _inspection_result(readiness, task, changes=None, *, control_path=None):
+        commissioning = readiness.get('commissioning') or {}
+        viewed_steps = ((commissioning.get('paths') or {}).get(control_path) or {}).get('steps', [])
+        step = next((item for item in viewed_steps if item['id'] == task), None)
+        step = step or next((item for group in commissioning.get('groups', [])
                      for item in group['steps'] if item['id'] == task or task in item['review_stages']), None)
         readiness['inspection_result'] = {'task_id': step['id'] if step else task,
             'status': step['evidence_status'] if step else 'partial', 'completed': bool(step and step['completed']),
@@ -1063,11 +1128,34 @@ class ProfileLibrary:
         meta['profile'] = info['profile']
         meta.setdefault('measurements', {})['bringup'] = {
             'kind': 'native_feedback', 'result': 'passed', 'scope': scopes['native_feedback'],
+            'scope_source': 'saved_profile',
             'recorded_at': time.time(), 'summary': {'joint_names': names, 'feedback_age_ms': max(ages)},
         }
         _atomic_yaml(path, meta)
         readiness = self._readiness(config)
         self._inspection_result(readiness, 'model_connection')
+        return readiness
+
+    def force_complete_commissioning(self, config, task, control_path):
+        if not isinstance(task, str) or not isinstance(control_path, str) or control_path not in PATH_STEPS:
+            raise ValueError('请指定接入任务和执行路径 / Specify a commissioning task and execution path')
+        if task not in (*FOUNDATION, *PATH_STEPS[control_path], *COMMISSIONING_OPTIONAL):
+            raise ValueError('当前执行路径不包含此接入任务 / This task does not belong to the selected execution path')
+        info = self.inspector.inspect(config)
+        core = canonical_core(read_yaml(info['resources']['core']))
+        hardware_path = info['resources'].get('hardware')
+        hardware = read_yaml(hardware_path) if hardware_path and Path(hardware_path).is_file() else {}
+        scopes = self._dependencies(info, core, hardware)
+        path, meta = self._readiness_meta(info, scopes)
+        previous_permissions = self._commissioning_operator_permissions(core, meta, scopes)
+        meta['profile'] = info['profile']
+        meta.setdefault('commissioning_overrides', {})[override_key(task, control_path)] = {
+            'kind': 'operator_override', 'scope': scopes['commissioning_profile'], 'recorded_at': time.time(),
+        }
+        _atomic_yaml(path, meta)
+        readiness = self._readiness(config)
+        readiness['requires_reconnect'] = previous_permissions != readiness.get('commissioning_operator_permissions', {})
+        self._inspection_result(readiness, task, control_path=control_path)
         return readiness
 
     def record_stage(self, config, stage, answers, native=None, native_fingerprint=None):

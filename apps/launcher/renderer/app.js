@@ -1171,16 +1171,17 @@ function commissioningText(value) {
 }
 function commissioningConditionsHtml(step, { modelOnly = false } = {}) {
     const review=commissioningReview(step),manual=new Map(review?.keys || []),draft=review?commissioningDraft(step):{};
-    const conditions = (step.requirements || []).filter(item => !modelOnly || item.id.startsWith('model_check__'));
+    const conditions = (step.requirements || []).filter(item =>
+        (!modelOnly || item.id.startsWith('model_check__')) && (!step.completed || item.kind !== 'live'));
     const satisfied=status=>['verified','recorded','configured','passed','complete','completed'].includes(status);
     return `<ul class="commission-conditions">${conditions.map(item=>{
         const label=state.language==='en'?item.label_en || item.label:item.label;
         const editable=item.kind==='manual'&&manual.has(item.id)&&!step.view_only;
         if(editable)return `<li class="commission-condition is-manual"><label><input type="checkbox" data-commissioning-check="${esc(item.id)}" ${draft[item.id]===true?'checked':''}><span>${esc(label)}</span></label></li>`;
         const live=item.kind==='live'?item.live_kind || step.source?.live?.kind:null;
-        const status=item.status || 'pending',done=satisfied(status);
-        const text=done?(status==='configured'?busyText('已配置','Configured'):status==='recorded'?busyText('已确认','Confirmed'):busyText('已通过','Passed')):status==='stale'?busyText('需重新检查','Recheck required'):status==='partial'?busyText('还需补充','Incomplete'):status==='failed'?busyText('未通过','Not passed'):item.kind==='configuration'?busyText('待配置','Needs configuration'):item.kind==='manual'?busyText('待检查','Needs inspection'):busyText('待完成','Pending');
-        return `<li class="commission-condition"><span>${esc(label)}</span>${live?`<span data-readiness-live="${esc(live)}">${live==='feedback'?readinessFeedbackStatusHtml():readinessObserverStatusHtml()}</span>`:`<span class="commission-condition-state ${done?'is-complete':status==='failed'||status==='stale'?'is-warning':''}">${esc(text)}</span>`}</li>`;
+        const status=item.status || 'pending',done=satisfied(status),skipped=step.forced===true&&item.required&&!done;
+        const text=skipped?busyText('已跳过','Skipped'):done?(status==='configured'?busyText('已配置','Configured'):status==='recorded'?busyText('已确认','Confirmed'):busyText('已通过','Passed')):status==='stale'?busyText('需重新检查','Recheck required'):status==='partial'?busyText('还需补充','Incomplete'):status==='failed'?busyText('未通过','Not passed'):item.kind==='configuration'?busyText('待配置','Needs configuration'):item.kind==='manual'?busyText('待检查','Needs inspection'):busyText('待完成','Pending');
+        return `<li class="commission-condition"><span>${esc(label)}</span>${live?`<span data-readiness-live="${esc(live)}">${live==='feedback'?readinessFeedbackStatusHtml():readinessObserverStatusHtml()}</span>`:`<span class="commission-condition-state ${done?'is-complete':skipped||status==='failed'||status==='stale'?'is-warning':''}">${esc(text)}</span>`}</li>`;
     }).join('')}</ul>`;
 }
 function commissioningMeasurementHtml(step) {
@@ -1219,9 +1220,9 @@ function commissioningTaskHtml(step, path) {
     const instructions=en?step.instructions_en || step.instructions:step.instructions;
     const actions=step.actions || [],blockers=en?step.blockers_en || step.blockers:step.blockers;
     const manual=review?.keys?.length&&!step.view_only;
-    const remainingBlockers=(blockers || []).filter(item=>!manual || !/^(尚有\s*\d+\s*项人工检查|\d+\s+operator checks)/.test(commissioningText(item)));
+    const remainingBlockers=step.completed?[]:(blockers || []).filter(item=>!manual || !/^(尚有\s*\d+\s*项人工检查|\d+\s+operator checks)/.test(commissioningText(item)));
     const result=state.commissioningResults?.[commissioningTaskKey(step,path)];
-    const taskActions=step.view_only?`<p class="hint">${busyText('当前仅查看；配置此执行路径后再进行检查与试验','View only; configure this execution path before testing or recording')}</p>`:`<div class="workspace-actions">${actions.filter(action=>action.page).map(action=>setupActionHtml({...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('')}</div>`;
+    const taskActions=step.view_only?`<p class="hint">${busyText('切换到此执行路径后可运行检查与试验','Switch to this execution path to run checks and tests')}</p>`:`<div class="workspace-actions">${actions.filter(action=>action.page).map(action=>setupActionHtml({...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('')}</div>`;
     return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}"><section class="commission-task-section"><h4>${busyText('怎么做','Procedure')}</h4>${instructions?.length?`<ol class="commission-instructions">${instructions.map(item=>`<li>${esc(commissioningText(item))}</li>`).join('')}</ol>`:`<p class="hint">${esc(en?step.description_en || step.description:step.description || '')}</p>`}${taskActions}</section><section class="commission-task-section"><h4>${busyText('完成条件','Completion conditions')}</h4>${commissioningConditionsHtml(step)}</section><section class="commission-task-section"><h4>${busyText('记录与结果','Record and results')}</h4>${manual?`<label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span><textarea rows="2" maxlength="600" data-commissioning-note placeholder="${busyText('记录观察结果或日志位置','Observations or log location')}">${esc(draft.note || '')}</textarea></label><button type="button" class="button primary" data-commissioning-save="${esc(step.record_stage || step.id)}">${busyText('保存检查结果','Save inspection results')}</button><p class="hint" data-commissioning-remaining></p>`:''}${result?`<p class="commission-result" role="status">${esc(result)}</p>`:''}${commissioningMeasurementHtml(step)}${remainingBlockers.length?`<ul class="commission-blockers">${remainingBlockers.map(item=>`<li>${busyText('待完成：','Required: ')}${esc(commissioningText(item))}</li>`).join('')}</ul>`:''}</section></div>`;
 }
 function commissioningContextHtml() {
@@ -1266,6 +1267,40 @@ async function saveCommissioningInspection(task, { verifyFeedback = false } = {}
     state.commissioningResults[commissioningTaskKey(step)]=current?.completed?busyText('检查结果已保存，此任务已完成','Inspection saved; task complete'):busyText(`检查结果已保存，尚有 ${remaining.length} 项条件待完成`,`Inspection saved; ${remaining.length} conditions remain`);
     if(await syncInspectionPermissions(state.readiness))state.commissioningResults[commissioningTaskKey(step)]+=busyText('；重新连接后应用当前许可','; reconnect to apply current permissions');
     await refreshLibrary();render();
+}
+function confirmCommissioningOverride(button) {
+    if (state.blockingBusy) return;
+    const path = button.dataset.commissioningForcePath;
+    const step = commissioningTask(button.dataset.commissioningForce, path);
+    if (!step || step.completed) return;
+    const scope = state, config = {...state.config}, key = commissioningTaskKey(step, path);
+    const dialog = $('confirm-dialog');
+    const label = onboardingLabel(step);
+    dialog.innerHTML = `<h3>${esc(busyText(`强制完成「${label}」`, `Force-complete “${label}”`))}</h3>
+        <p>${busyText('跳过此步骤未完成的检查并解除对应的接入限制，实机操作仍按实时连接状态与安全条件判断', 'Skip the remaining checks and unlock the corresponding commissioning features. Hardware operations still require the current connection and safety checks')}</p>
+        <div class="actions">
+            <button id="commission-override-cancel" type="button" class="button" autofocus>${t('cancel')}</button>
+            <button id="commission-override-confirm" type="button" class="button danger">${busyText('强制完成此步骤','Force-complete this step')}</button>
+        </div>`;
+    showWorkspaceDialog(dialog);
+    $('commission-override-cancel').onclick = () => dialog.close();
+    $('commission-override-confirm').onclick = () => {
+        dialog.close();
+        if (state !== scope || commissioningTaskKey(step, path) !== key || commissioningTask(step.id, path)?.completed) return;
+        blockingOperation(busyText('正在记录强制完成','Recording forced completion'), async () => {
+            const readiness = await api.request('readiness_record', {
+                config, stage:step.id, path, force_complete:true, confirmed:true,
+            });
+            if (state !== scope || commissioningTaskKey(step, path) !== key) return;
+            state.readiness = readiness;
+            delete state.commissioningResults?.[key];
+            if (step.id === 'model_connection') state.commissioningFeedbackError = '';
+            if (await syncInspectionPermissions(readiness)) toast(busyText('强制完成已记录，重新连接后应用当前许可','Forced completion recorded. Reconnect to apply the updated permissions'));
+            render();
+            document.querySelector('.onboarding-task-heading')?.focus({preventScroll:true});
+            await refreshLibrary();
+        });
+    };
 }
 async function commissioningFeedbackOperation(message, action) {
     if (state.blockingBusy) return;
@@ -1343,7 +1378,9 @@ function bindCommissioningTasks() {
             for(const field of fields)draft[field.dataset.commissioningCheck]=field.checked;
             const note=task.querySelector('[data-commissioning-note]');if(note)draft.note=note.value;
             const remaining=fields.filter(field=>!field.checked),hint=task.querySelector('[data-commissioning-remaining]');
-            if(hint)hint.textContent=remaining.length?busyText(`还有 ${remaining.length} 项人工检查未确认，可先保存当前结果`,`${remaining.length} operator checks remain; current results can be saved`):busyText('人工检查已勾选，保存后更新任务状态','Operator checks selected; save to update task status');
+            if(hint)hint.textContent=step.completed?busyText('可补记实际检查结果','You can add inspection results'):
+                remaining.length?busyText(`还有 ${remaining.length} 项人工检查未确认，可先保存当前结果`,`${remaining.length} operator checks remain; current results can be saved`):
+                busyText('人工检查已勾选，保存后更新任务状态','Operator checks selected; save to update task status');
         };
         task.querySelectorAll('[data-commissioning-check]').forEach(field=>field.onchange=update);
         const note=task.querySelector('[data-commissioning-note]');if(note)note.oninput=update;
@@ -1353,6 +1390,7 @@ function bindCommissioningTasks() {
         update();
     });
     document.querySelectorAll('[data-commissioning-return]').forEach(button=>button.onclick=()=>operation(returnToCommissioning));
+    document.querySelectorAll('[data-commissioning-force]').forEach(button=>button.onclick=()=>confirmCommissioningOverride(button));
 }
 function commissioningPathHtml(commissioning,viewedPath) {
     const current=commissioning.selected_path;
@@ -1364,6 +1402,7 @@ function commissioningPathHtml(commissioning,viewedPath) {
     </div>`;
 }
 function commissioningTaskStatusHtml(step) {
+    if(step.forced===true)return readinessStatusHtml(busyText('已强制完成','Force-completed'),'warning');
     if(step.completed===true)return readinessStatusHtml(busyText('已完成','Complete'),'ready');
     const labels={stale:[busyText('需复查','Recheck required'),'warning'],failed:[busyText('未通过','Not passed'),'warning'],partial:[busyText('进行中','In progress'),'pending']};
     const [label,tone]=labels[step.evidence_status] || [busyText('待完成','Pending'),'pending'];
@@ -1401,7 +1440,7 @@ function onboardingPhases(steps) {
     const motion=pick(['startup_hold','stop_fault_check']),hardware=pick(['mapping_safety']);
     const complete=items=>items.length>0&&items.every(item=>item.completed);
     return [
-        ['description','建立机械臂描述','Build the robot description',model,modelChecks.length>0&&modelChecks.every(passed)],
+        ['description','建立机械臂描述','Build the robot description',model,model[0]?.forced===true||modelChecks.length>0&&modelChecks.every(passed)],
         ['hardware','接通硬件与核对映射','Connect hardware & check mapping',[...model,...hardware],complete(model)&&complete(hardware)],
         ['motion','建立基本运动能力','Establish basic motion',motion,complete(motion)],
         ['validation','按用途整定与验证','Tune & validate for use',steps.path,complete(steps.path)],
@@ -1414,7 +1453,7 @@ function onboardingOverviewHtml() {
     const phase=phases.find(item=>!item[4])||phases.at(-1);
     const complete=required.filter(step=>step.completed).length,next=phase[3].find(step=>!step.completed);
     const configurationProgress = commissioning.show_builtin_configuration_progress === true;
-    const progress = configurationProgress ? required.filter(step => step.configuration_ready).length : complete;
+    const progress = configurationProgress ? required.filter(step => step.configuration_ready || step.forced).length : complete;
     const progressUnits = configurationProgress ? busyText('项内置配置','built-in settings') : busyText('项检查','checks');
     const progressLabel = configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
     const nextAction=next?`<button type="button" class="button primary" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(commissioning.selected_path)}">${busyText('继续此任务','Continue task')}${icon('arrow')}</button>`:studioRouteButton('integration','button primary');
@@ -1457,9 +1496,16 @@ function onboardingTaskPageHtml() {
     if(!step)return '';
     const optional=steps.optional.some(item=>item.id===step.id),pathTask=steps.path.some(item=>item.id===step.id),items=optional?steps.optional:[...steps.foundation,...steps.path];
     const index=items.findIndex(item=>item.id===step.id),next=items[index+1];
-    const picker=`<label class="onboarding-step-picker"><span>${busyText('当前任务','Current task')}</span><select data-onboarding-task-select>${items.map(item=>`<option value="${esc(item.id)}" data-path="${esc(item.control_path || path)}" ${item.id===step.id?'selected':''}>${esc(onboardingLabel(item))}${item.completed?busyText('（已完成）',' (Complete)'):''}</option>`).join('')}</select></label>`;
+    const picker=`<label class="onboarding-step-picker"><span>${busyText('当前任务','Current task')}</span><select data-onboarding-task-select>${items.map(item=>`<option value="${esc(item.id)}" data-path="${esc(item.control_path || path)}" ${item.id===step.id?'selected':''}>${esc(onboardingLabel(item))}${item.forced?busyText('（已强制完成）',' (Force-completed)'):item.completed?busyText('（已完成）',' (Complete)'):''}</option>`).join('')}</select></label>`;
     const taskNavigation=optional?steps.optional.map(item=>onboardingTaskButton(item,{compact:true})).join(''):steps.foundation.map(item=>onboardingTaskButton(item,{compact:true})).join('')+`<div class="onboarding-step-group-label">${busyText('路径专项','Control-path tasks')}</div>`+steps.path.map(item=>onboardingTaskButton(item,{compact:true})).join('');
-    const content=`<div class="onboarding-step-layout"><aside class="onboarding-step-navigation">${picker}<div class="onboarding-section-heading"><h2>${optional?busyText('优化任务','Optimization tasks'):busyText('基础接入','Foundation commissioning')}</h2></div><nav aria-label="${busyText('接入任务步骤','Commissioning task steps')}">${taskNavigation}</nav><p class="hint">${busyText('步骤可以往返；查看与编辑不以运动检查完成为前提','Steps can be revisited; viewing and editing do not require completed motion checks')}</p></aside><section class="onboarding-step-editor"><header class="onboarding-task-heading" tabindex="-1"><div><span class="eyebrow">${optional?busyText('优化任务','Optimization task'):pathTask?`${esc(path)} ${busyText('路径专项','path task')}`:busyText(`基础接入 ${index+1} / ${steps.foundation.length+1}`,`Foundation ${index+1} / ${steps.foundation.length+1}`)}</span><h2>${esc(onboardingLabel(step))}</h2></div>${commissioningTaskStatusHtml(step)}</header>${pathTask?commissioningPathHtml(commissioning,path):''}${commissioningTaskHtml(step,step.control_path || path)}<footer class="onboarding-task-footer"><button type="button" class="button" data-onboarding-view="${optional?'goals':'overview'}">${busyText(optional?'返回优化目标':'返回接入总览',optional?'Back to goals':'Back to overview')}</button>${next && (step.id !== 'model_connection' || step.view_only)?`<button type="button" class="button" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(path)}">${busyText('下一任务','Next task')}${icon('arrow')}</button>`:''}</footer></section></div>`;
+    const footer=`<footer class="onboarding-task-footer">
+        <button type="button" class="button" data-onboarding-view="${optional?'goals':'overview'}">${busyText(optional?'返回优化目标':'返回接入总览',optional?'Back to goals':'Back to overview')}</button>
+        <div class="onboarding-task-footer-actions">
+            <button type="button" class="button danger" data-commissioning-force="${esc(step.id)}" data-commissioning-force-path="${esc(step.control_path || path)}" ${step.completed?'disabled':''}>${busyText('强制完成此步骤','Force-complete this step')}</button>
+            ${next && (step.id !== 'model_connection' || step.view_only)?`<button type="button" class="button" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(path)}">${busyText('下一任务','Next task')}${icon('arrow')}</button>`:''}
+        </div>
+    </footer>`;
+    const content=`<div class="onboarding-step-layout"><aside class="onboarding-step-navigation">${picker}<div class="onboarding-section-heading"><h2>${optional?busyText('优化任务','Optimization tasks'):busyText('基础接入','Foundation commissioning')}</h2></div><nav aria-label="${busyText('接入任务步骤','Commissioning task steps')}">${taskNavigation}</nav><p class="hint">${busyText('步骤可以往返；查看与编辑不以运动检查完成为前提','Steps can be revisited; viewing and editing do not require completed motion checks')}</p></aside><section class="onboarding-step-editor"><header class="onboarding-task-heading" tabindex="-1"><div><span class="eyebrow">${optional?busyText('优化任务','Optimization task'):pathTask?`${esc(path)} ${busyText('路径专项','path task')}`:busyText(`基础接入 ${index+1} / ${steps.foundation.length+1}`,`Foundation ${index+1} / ${steps.foundation.length+1}`)}</span><h2>${esc(onboardingLabel(step))}</h2></div>${commissioningTaskStatusHtml(step)}</header>${pathTask?commissioningPathHtml(commissioning,path):''}${commissioningTaskHtml(step,step.control_path || path)}${footer}</section></div>`;
     return typeof studioContextWorkspaceHtml==='function'?studioContextWorkspaceHtml(content,'lifecycle'):content;
 }
 function newArmStagesHtml() {
@@ -3157,25 +3203,34 @@ async function prepareModelPreview(payload, host) {
     })();
     return request.promise;
 }
-function attachModelPreview(view,host,record,configure) {
+function attachModelPreview(view,host,record,configure,native = record.payload.native) {
     view.attach(host,state.language);
     view.clearGhostPose(); view.clearGravityComparison();
+    if (record.payload.activeModel) {
+        view.setInterferenceLinks([],[]);
+        view.setStationVisibility([],[]);
+    }
     view.restoreViewState(record.viewState || view.defaultViewState);
     configure(view);
-    view.updatePose(record.payload.native);
+    view.updatePose(native);
     state.modelCalibrationComparisonKey = ''; state.modelCalibrationComparisonView = null;
     graphicsState.ghostKey = ''; ghostDrawnView = null; ghostDrawnKey = '';
 }
 async function preloadProfileModel() {
-    const payload = state.modelData || await loadModelData();
-    if (!payload || graphicsState.effectiveMode === 'rescue') return;
+    const owner = state, selection = stationSelection;
+    const source = state.modelData || await loadModelData();
+    if (!source || state !== owner || stationSelection !== selection || graphicsState.effectiveMode === 'rescue') return;
+    const station = activeStation();
+    const reference = station ? await stationDetailedPreview(station,selection,source,'comparison') : null;
+    if (state !== owner || stationSelection !== selection || state.modelData !== source) return;
+    const payload = reference?.payload || source;
     const host = previewRetentionHost(), record = previewRecord(host,payload);
     try {
         const view = await prepareModelPreview(payload,host);
         if (!view && record.fault) throw Object.assign(new Error(record.fault.message),{category:record.fault.category});
     }
-    catch (error) { if (state.modelData === payload) failModelPreview(record,error,null,error.category === 'model'?'model':'renderer'); throw error; }
-    if (state.modelData === payload) modelView?.pause();
+    catch (error) { if (state === owner && stationSelection === selection && state.modelData === source) failModelPreview(record,error,null,error.category === 'model'?'model':'renderer'); throw error; }
+    if (modelView?.payload === payload && modelView.container === host) modelView.pause();
 }
 async function preloadAvailableProfileModel() {
     if (!state.info?.available?.model) return null;
@@ -3190,8 +3245,9 @@ function graphicsAvailabilityProblem(requireGhost = false) {
     if (['workbench','geometry','calibration'].includes(state.page) && !workspacePreviewVisible())
         return busyText('展开模型对照，检查目标或路径后再执行', 'Open the model reference to check the target or path before execution');
     const report = modelView?.getRenderState?.();
-    const groupPreview = usesStationPreview() ? stationPreview.record?.payload : stationPreview.record?.comparison?.payload;
-    if (stationSelection && $('workbench-viewport') && (!groupPreview || modelView?.payload !== groupPreview))
+    const host = $('workbench-viewport'), reference = stationPreview.record?.comparison;
+    if (stationSelection && host && (!reference?.payload || reference.groupId !== stationSelection.groupId ||
+        reference.record.stationId !== stationSelection.stationId || modelView?.payload !== reference.payload || modelView.container !== host))
         return busyText('等待组合模型加载', 'Wait for the robot group models to load');
     if (stationSelection && !usesStationPreview() && $('workbench-viewport') && stationPreview.record?.comparison?.sampleFailed)
         return busyText('等待组合姿态恢复更新', 'Wait for the group pose to update');
@@ -3462,7 +3518,7 @@ function graphicsSettingsBodyHtml() {
         '<div class="graphics-diagnostics-row"><div><h4>' + busyText('排查显示问题', 'Troubleshoot display issues') + '</h4><p class="hint">' + busyText('查看显卡、渲染后端和错误日志，或导出 JSON 诊断文件', 'Inspect the GPU, rendering backend and error logs, or export a JSON diagnostic file') + '</p></div><div class="workspace-actions"><button type="button" class="button" data-graphics-diagnostics>' + icon('diagnostics') + busyText('查看图形诊断', 'View graphics diagnostics') + '</button><button type="button" class="button" data-graphics-export>' + busyText('导出诊断文件', 'Export diagnostic file') + '</button></div></div>';
 }
 let pageModelMount = null;
-async function mountPageModelView(page, hostId, getPayload, configure) {
+async function mountPageModelView(page, hostId, getPayload, configure, getPose) {
     const host = $(hostId), payload = getPayload();
     if (state.page !== page || !payload || !host) return;
     if (pageModelMount?.host === host && pageModelMount.payload === payload) return pageModelMount.promise;
@@ -3477,7 +3533,7 @@ async function mountPageModelView(page, hostId, getPayload, configure) {
             phase = 'model';
             view = await prepareModelPreview(payload,host);
             if (!view || !current() || modelView !== view) return;
-            attachModelPreview(view,host,record,configure);
+            attachModelPreview(view,host,record,configure,getPose?.());
             view.resume();
             view.renderOnce();
         } catch (error) {
@@ -3506,7 +3562,7 @@ async function mountModelView() {
         for (const [name, value] of Object.entries(state.modelVisibility.joints)) view.setObjectVisible('joints', name, value);
         view.select(state.modelSelection);
         if (reference) applyStationViewerVisibility(view, station, reference);
-    });
+    }, () => reference?.native);
 }
 async function previewModel() {
     const payload = state.modelData, epoch = state.workbenchEpoch;
@@ -3517,10 +3573,13 @@ async function previewModel() {
     if (stationSelection) {
         const reference = stationPreview.record?.viewer;
         if (!reference?.payload || reference.source !== payload) return;
-        const result = await api.request('scene_sample', stationReferenceInput(reference, positions));
+        const input = stationReferenceInput(reference, positions);
+        const result = await api.request('scene_sample', input);
         if ($('model-viewport') !== host || stationPreview.record?.viewer !== reference || state.modelData !== payload || state.workbenchEpoch !== epoch) return;
-        reference.payload.native = stationReferenceNative(native, result.current.frames, reference.modelId);
-        if (modelView?.container === host && modelView.payload === reference.payload) modelView.updatePose(reference.payload.native);
+        reference.inputKey = JSON.stringify(input);
+        reference.frames = result.current.frames;
+        reference.native = stationReferenceNative(native, reference.frames, reference.modelId);
+        if (modelView?.container === host && modelView.payload === reference.payload) modelView.updatePose(reference.native);
     } else if (modelView?.container === host && modelView.payload === payload) modelView.updatePose(native);
 }
 function workbenchConnected() { return state.session?.state === 'running' && state.session?.mode === 'workbench'; }
@@ -7882,7 +7941,7 @@ function geometryPage() {
 function calibrationPage() {
     return pageHead(pageLabel(), '', workspaceSessionActionHtml()) + workspaceLayoutHtml(workspaceTaskPresentationHtml(), {overlay:calibrationComOverlayHtml()});
 }
-let workspaceMount = null;
+let workspaceMount = null, mountedWorkspaceControl = false;
 function modelGroupFailure(error) {
     const message = document.createElement('div');
     message.className = 'empty-state';
@@ -7898,8 +7957,7 @@ async function mountWorkbenchView() {
     const source = state.modelData;
     let payload, reference;
     try {
-        if (control) payload = await stationPreviewPayload();
-        else if (station) {
+        if (station) {
             reference = await stationDetailedPreview(station, selection, source, 'comparison');
             payload = reference.payload;
         } else payload = source;
@@ -7912,22 +7970,27 @@ async function mountWorkbenchView() {
         return;
     }
     if (!payload || $('workbench-viewport') !== host || stationSelection !== selection || usesStationPreview() !== control) return;
-    if (workspaceMount?.host === host && workspaceMount.payload === payload) return workspaceMount.promise;
-    if (modelView?.container === host && modelView.payload === payload && !modelView.paused) return;
+    if (workspaceMount?.host === host && workspaceMount.payload === payload && workspaceMount.control === control) return workspaceMount.promise;
+    if (modelView?.container === host && modelView.payload === payload && !modelView.paused) {
+        if (mountedWorkspaceControl === control) return;
+        suspendModelPreview();
+    }
     const record = previewRecord(host, payload);
     if (graphicsState.effectiveMode === 'rescue' || record.fault) { if(!host.querySelector('[data-graphics-panel]'))showGraphicsFailure(record); return; }
-    const request = {host, payload}; workspaceMount = request;
+    const request = {host, payload, control}; workspaceMount = request;
     request.promise = (async () => {
         let view, phase = 'renderer';
         const current = () => workspaceMount === request && $('workbench-viewport') === host && state.page === page &&
-            stationSelection === selection && (control ? stationPreview.record?.payload === payload :
-                state.modelData === source && (!reference || stationPreview.record?.comparison === reference));
+            stationSelection === selection && usesStationPreview() === control &&
+            state.modelData === source && (!reference || stationPreview.record?.comparison === reference);
         try {
             phase = 'model';
             view = await prepareModelPreview(payload,host);
             if (!view || !current() || modelView !== view) return;
             if (!workspacePreviewVisible()) { view.pause(); return; }
-            attachModelPreview(view,host,record,view=>view.setLayers({visual:true, collision:false, linkFrames:false, jointAxes:false, com:false, inertia:false, labels:false}));
+            attachModelPreview(view,host,record,view=>view.setLayers({visual:true, collision:false, linkFrames:false, jointAxes:false, com:false, inertia:false, labels:false}),reference?.native);
+            mountedWorkspaceControl = control;
+            if (control) reference.record.lastPaint = null;
             updateWorkbenchModel();
             if(state.page==='hardware'&&state.studioHardwareObject?.startsWith('joint:'))view.select(state.studioHardwareObject.slice(6));else if(state.page==='profile_setup'&&state.studioContextJoint)view.select(state.studioContextJoint);
             view.resume(); view.renderOnce();

@@ -109,7 +109,7 @@ for line in sys.stdin:
 
 
 class HardwareBridgeTests(unittest.TestCase):
-    def start_hardware(self, mode):
+    def start_hardware(self, mode, permissions=None):
         script = '''
 import json, sys
 mode = sys.argv[1]
@@ -139,7 +139,10 @@ for line in sys.stdin:
             }
             inspector.machine_terminal.return_value = 'mock terminal'
             profiles = Mock()
-            profiles._readiness.return_value = {'connection_readiness': {'hardware_connectable': True}}
+            profiles._readiness.return_value = {
+                'connection_readiness': {'hardware_connectable': True},
+                'commissioning_operator_permissions': permissions or {},
+            }
             rpc = json.dumps({'id': 1, 'method': 'workbench_start', 'params': {
                 'config': {'profile': 'fixture'}, 'confirmed': True, 'fingerprint': 'fixture', 'require_hardware': True,
             }}) + '\n'
@@ -149,24 +152,43 @@ for line in sys.stdin:
                     patch.object(bridge, 'ProfileLibrary', return_value=profiles), \
                     patch.object(bridge.signal, 'signal'), patch('sys.stdin', io.StringIO(rpc)), \
                     patch.object(native, 'start', side_effect=lambda _argv, env, _devices:
-                                 spawn_native([sys.executable, '-u', '-c', script, mode], env, [])), \
+                                 spawn_native([sys.executable, '-u', '-c', script, mode], env, [])) as start, \
                     redirect_stdout(stdout), redirect_stderr(stderr):
                 bridge.main()
             messages = [json.loads(line) for line in stdout.getvalue().splitlines()]
         reply = next(message for message in messages if message.get('id') == 1)
         running = [message for message in messages if message.get('event') == 'session' and message.get('state') == 'running']
-        return reply, running
+        return reply, running, start.call_args.args[0]
 
     def test_hardware_start_reports_running_after_confirmed_connection(self):
-        reply, running = self.start_hardware('connected')
+        reply, running, argv = self.start_hardware('connected')
         self.assertTrue(reply['result']['hardware_connected'])
         self.assertEqual(len(running), 1)
         self.assertEqual(running[0]['session_id'], reply['result']['session_id'])
+        self.assertNotIn('--commissioning-acceptance', argv)
+
+    def test_hardware_start_loads_only_current_operator_acceptances(self):
+        reply, _, argv = self.start_hardware('connected', {
+            'gravity_model_validated': True, 'observation_validated': True, 'response_validated': False,
+        })
+        self.assertTrue(reply['result']['hardware_connected'])
+        self.assertEqual([argv[index + 1] for index, arg in enumerate(argv) if arg == '--commissioning-acceptance'],
+                         ['gravity_model_validated', 'observation_validated'])
+
+    def test_stale_operator_acceptance_leaves_read_and_disable_available(self):
+        library, native = Mock(), Mock()
+        library._readiness.return_value = {'commissioning_operator_permissions': {}}
+        options = {'operator_permissions': ('gravity_model_validated',)}
+        with self.assertRaisesRegex(ValueError, '人工确认需复查'):
+            bridge.verify_machine_admission(library, {}, 'activate', {}, native, **options)
+        bridge.verify_machine_admission(library, {}, 'status', {}, native, **options)
+        bridge.verify_machine_admission(library, {}, 'deactivate', {}, native, **options)
+        native.request.assert_not_called()
 
     def test_hardware_start_does_not_report_running_on_definite_failure(self):
         for mode, expected in (('failed', '无法连接执行器通信设备'), ('unconfirmed', '原生工作台未确认真机连接')):
             with self.subTest(mode=mode):
-                reply, running = self.start_hardware(mode)
+                reply, running, _ = self.start_hardware(mode)
                 self.assertIn(expected, reply['error']['message'])
                 self.assertFalse(running)
 

@@ -375,10 +375,72 @@ async function testCommissioningViews(){
  assert(state.commissioningViewedPath==='CSP'&&state.readiness.commissioning.selected_path==='MIT'&&JSON.stringify(state.profileEditor.core.control.runtime)===config&&JSON.stringify(state.capabilityProfile)===saved,'path viewing does not mutate configuration or the authoritative draft');
  const current=document.querySelector('[data-commissioning-task]');
  assert(current.dataset.commissioningTask==='observation_validation'&&!current.querySelector('[data-commissioning-save]')&&!current.querySelector('[data-setup-target]'),'an unconfigured path remains view-only and cannot record or issue experiment actions');
+ assert(document.querySelector('[data-commissioning-force]')?.dataset.commissioningForcePath==='CSP','an alternate path can be force-completed without switching the runtime path');
  assert(!!document.querySelector('[data-onboarding-task=admittance_response]')&&!document.querySelector('[data-onboarding-task=gravity_verification]'),'path navigation changes to its actual backend tasks');
  assert(document.querySelector('[data-commissioning-path=MIT] small')?.textContent==='当前配置','current configuration marker stays on MIT while viewing CSP');
  document.querySelector('[data-commissioning-path=MIT]').click();assert(!!document.querySelector('[data-commissioning-task=gravity_verification]'),'switching back restores the configured path task');
  document.querySelector('[data-onboarding-view=overview]').click();document.querySelector('[data-onboarding-view=goals]').click();assert(document.querySelectorAll('.onboarding-goal-group').length===4&&!document.querySelector('[data-commissioning-save]'),'optional tasks are organized by positioning, response, models and parking');
+ return checks;
+}
+async function testCommissioningOverride(){
+ const checks=[],assert=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);};
+ const wait=async predicate=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Commissioning override did not finish');};
+ setScene('lifecycle','light');
+ state.readiness=await api.request('readiness',{config:state.config});
+ const selectedPath=state.readiness.commissioning.selected_path;
+ const alternatePath=selectedPath==='MIT'?'CSP':'MIT';
+ const {foundation,path,optional}=onboardingSteps(selectedPath);
+ for(const step of [...foundation,...path,...optional,...onboardingSteps(alternatePath).path]){
+   const taskPath=step.control_path || selectedPath;
+   onboardingOpenTask(step.id,taskPath);
+   const force=document.querySelector('[data-commissioning-force]');
+   assert(force?.dataset.commissioningForce===step.id&&force.dataset.commissioningForcePath===taskPath&&force.classList.contains('danger'),
+    'danger action identifies commissioning task '+step.id);
+ }
+ onboardingOpenTask('model_connection',selectedPath);
+ const writes=async()=>(await api.fixtureCalls()).filter(name=>name==='readiness_record').length;
+ const before=await writes();
+ const force=()=>document.querySelector('[data-commissioning-force]').click();
+ force();
+ assert($('confirm-dialog').open&&$('commission-override-confirm')?.classList.contains('danger')&&await writes()===before,
+  'opening the danger confirmation does not write');
+ $('commission-override-cancel').click();
+ assert(!$('confirm-dialog').open&&await writes()===before&&!commissioningTask('model_connection',selectedPath).completed,
+  'cancelling leaves the step incomplete and sends no request');
+ const step=commissioningTask('model_connection',selectedPath),connection=state.readiness.connection_readiness;
+ const savedConnection=structuredClone(connection);
+ Object.assign(connection,{feedback_verified:true,feedback_receipt:{joint_names:['fixture-joint']},
+  feedback_blockers:[{id:'device',message:'Fixture serial unavailable'}]});
+ step.completed=true;
+ state.connectingWorkbench=true;
+ refreshCommissioningFeedback();
+ const feedbackAction=()=>document.querySelector('[data-feedback-action]').dataset.feedbackAction;
+ assert(document.querySelector('[data-feedback-status]').textContent.includes('真机反馈已保存')&&feedbackAction()==='next'&&
+  document.querySelector('[data-feedback-blockers]').parentElement.hidden,
+  'saved feedback remains complete when startup is pending and the serial port is unavailable');
+ state.connectingWorkbench=false;
+ step.completed=false;
+ state.readiness.connection_readiness=savedConnection;
+ refreshCommissioningFeedback();
+ force();
+ $('commission-override-confirm').click();
+ await wait(()=>!state.blockingBusy);
+ assert(await writes()===before+1&&commissioningTask('model_connection',selectedPath).forced&&feedbackAction()==='next'&&
+  state.readiness.connection_readiness.feedback_verified!==true&&document.querySelector('[data-feedback-status]').textContent.includes('已强制完成'),
+  'confirmation saves forced completion and unlocks the next step without a measured claim');
+ state.readiness=await api.request('readiness',{config:state.config});
+ onboardingOpenTask('model_connection',selectedPath);
+ assert(commissioningTask('model_connection',selectedPath).completed&&
+  document.querySelector('.onboarding-task-heading').textContent.includes('已强制完成')&&document.querySelector('[data-commissioning-force]').disabled,
+  'reloading readiness preserves the operator override');
+ const alternate=onboardingSteps(alternatePath).path[0];
+ onboardingOpenTask(alternate.id,alternatePath);
+ force();
+ $('commission-override-confirm').click();
+ await wait(()=>!state.blockingBusy);
+ assert(commissioningTask(alternate.id,alternatePath).forced&&state.readiness.commissioning.selected_path===selectedPath&&
+  document.querySelector('.onboarding-task-heading').textContent.includes('已强制完成'),
+  'confirmation force-completes an alternate step without changing the selected path');
  return checks;
 }
 function testCommissioningCopy(){
@@ -491,7 +553,10 @@ app.whenReady().then(async()=>{
  else if(args.includes('--completion-copy-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningCopy()'));
  else if(args.includes('--completion-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningCompletion()'));
  else if(args.includes('--execution-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestExecutionParameters()'));
- else if(args.includes('--commissioning-only'))checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningViews()'));
+ else if(args.includes('--commissioning-only')){
+  checks.push(...await win.webContents.executeJavaScript('window.studioFixtureTestCommissioningViews()'));
+  checks.push(...await win.webContents.executeJavaScript(`(${testCommissioningOverride})()`));
+ }
  else if(!args.includes('--render-only'))checks.push(...await win.webContents.executeJavaScript(`(${testCommissioning})()`));
  const report={runtime:'Electron',deviceScale,graphicsBackend:args.includes('--software')?'bundled SwiftShader':'normal',modelPreview:args.includes('--rescue-model')?'rescue without 3D':args.includes('--collision-geometry')?'actual URDF collision STL as visuals':args.includes('--with-model')?'read-only native model':'not loaded',findings:[],source:'complete production index.html and app.js, read-only fixture API',checks,renders:[]};
  const runAudit=()=>win.webContents.executeJavaScript(`(${audit})({root:'#app',viewport:true})`);

@@ -222,8 +222,50 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertEqual(verified['connection_readiness']['feedback_receipt']['joint_names'], names)
         self.assertFalse(verified['inspection_result']['completed'])
         self.assertFalse(library._readiness(second)['connection_readiness']['feedback_verified'])
+
+        # Swapping or removing the serial override must not erase saved progress.
+        changed_port = {**first, 'serial_port': '/dev/unconfigured-arm', 'baudrate': '115200'}
+        disconnected = library._readiness(changed_port)
+        self.assertTrue(disconnected['connection_readiness']['feedback_verified'])
+        self.assertFalse(disconnected['connection_readiness']['hardware_connectable'])
+        self.assertFalse(disconnected['control_available'])
+
+        # Simulate an older scoped receipt whose original port is no longer known.
+        readiness_file, metadata = library._readiness_meta(info)
+        old_receipt = dict(metadata['measurements']['bringup'], scope='f' * 64)
+        del old_receipt['scope_source']
+        metadata['measurements']['bringup'] = old_receipt
+        readiness_file.write_text(yaml.safe_dump(metadata))
+        self.assertTrue(library._readiness(first)['connection_readiness']['feedback_verified'])
+        migrated = yaml.safe_load(readiness_file.read_text())['measurements']['bringup']
+        self.assertEqual(migrated['scope_source'], 'saved_profile')
+
+        accepted = library.force_complete_commissioning(first, 'gravity_verification', 'MIT')
+        self.assertEqual(accepted['commissioning_operator_permissions'], {'gravity_model_validated': True})
+        self.assertTrue(accepted['requires_reconnect'])
+        self.assertTrue(accepted['inspection_result']['completed'])
+        accepted = library.force_complete_commissioning(changed_port, 'mit_tracking_validation', 'MIT')
+        self.assertFalse(accepted['requires_reconnect'])
+        self.assertTrue(accepted['inspection_result']['completed'])
+        other_path = library.force_complete_commissioning(first, 'observation_validation', 'CSP')
+        self.assertTrue(other_path['inspection_result']['completed'])
+        self.assertEqual(other_path['commissioning']['selected_path'], 'MIT')
+        with self.assertRaisesRegex(ValueError, 'does not belong'):
+            library.force_complete_commissioning(first, 'observation_validation', 'MIT')
+        metadata = yaml.safe_load(readiness_file.read_text())
+        self.assertEqual(set(metadata['commissioning_overrides']),
+                         {'gravity_verification', 'MIT:mit_tracking_validation', 'CSP:observation_validation'})
+        self.assertEqual(metadata['commissioning_overrides']['gravity_verification']['kind'], 'operator_override')
+        self.assertFalse(library._readiness(second)['commissioning_operator_permissions'])
+        self.assertTrue(library._readiness(changed_port)['commissioning_operator_permissions']['gravity_model_validated'])
+        self.assertEqual(yaml.safe_load(path.read_text()), core)
+
         core['safety_policy']['state_timeout_s'] *= 2
         path.write_text(yaml.safe_dump(core))
+        self.assertFalse(library._readiness(first)['commissioning_operator_permissions'])
+        self.assertFalse(library._readiness(first)['connection_readiness']['feedback_verified'])
+        metadata['measurements']['bringup'] = old_receipt
+        readiness_file.write_text(yaml.safe_dump(metadata))
         self.assertFalse(library._readiness(first)['connection_readiness']['feedback_verified'])
 
         single = library.create_profile({**options, **chains[0], 'profile': 'legacy'})

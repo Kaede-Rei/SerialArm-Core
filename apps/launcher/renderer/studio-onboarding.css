@@ -252,6 +252,7 @@
 .onboarding-step-editor .commissioning-path-context,.onboarding-step-editor .commissioning-path-selection > .hint { margin:0; }
 .onboarding-step-editor .commissioning-path-selection > .hint { flex:1 1 100%; }
 .onboarding-task-footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-top:16px; padding-top:14px; border-top:1px solid var(--line); }
+.onboarding-task-footer-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:12px; margin-inline-start:auto; }
 .onboarding-workspace .studio-workspace-task { background:transparent; padding:0; border:0; }
 .onboarding-checklist {
   min-width:0; padding:14px 16px; border:1px solid var(--line); border-radius:10px; background:var(--card);

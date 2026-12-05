@@ -11,7 +11,8 @@ const arg=process.argv.indexOf('--out'),output=path.resolve(arg<0?'/tmp/serialar
 if(!output.startsWith('/tmp/'))throw Error('Fixture output must be inside /tmp');
 const fixture=buildFixture(path.join(output,'fixture'),{model:true});
 const dataPath=path.join(fixture.directory,'data.json'),data=JSON.parse(fs.readFileSync(dataPath,'utf8'));
-data.library=[{id:'first',profile:data.editor.profile,source:'builtin'},{id:'copy',profile:'fixture_model_copy',source:'builtin'}];
+data.library=[{id:'first',profile:data.editor.profile,source:'builtin'},{id:'copy',profile:'fixture_model_copy',source:'builtin'},
+ {id:'scoped',profile:'fixture_scoped',source:'builtin',chains:[{id:'main',name:'Main'}]}];
 const {developmentBackend}=require('../desktop/native-runtime.cjs'),backend=developmentBackend(repo);
 const manifest=JSON.parse(fs.readFileSync(path.join(repo,'.install/manifest.json'),'utf8'));
 const positions=data.editor.joint_names.map(()=>.1);
@@ -22,7 +23,7 @@ if(process.argv.includes('--collision-geometry'))for(const link of data.model.mo
 fs.writeFileSync(dataPath,JSON.stringify(data));
 function fixtureApi(){
  const {contextBridge,ipcRenderer}=require('electron'),fs=require('node:fs'),path=require('node:path');
- const data=require('__DATA_PATH__'),calls=[],reads={};let mode='normal',flags={};
+ const data=require('__DATA_PATH__'),calls=[],reads={};let mode='normal',flags={},scene;
  const fail=name=>{throw Error('Read-only lifecycle fixture rejects '+name);};
  contextBridge.exposeInMainWorld('studioUiData',data);
  contextBridge.exposeInMainWorld('serialArm',{
@@ -39,6 +40,13 @@ function fixtureApi(){
    if(name==='geometry_repeat_status')return {supported:false,reason:'Read-only fixture'};
    if(name==='model'){if(flags.modelError)throw Error('Fixture native model load failure');return {...structuredClone(data.model),profile:arg.config.profile};}
    if(name==='model_preview')return structuredClone(data.model.native);
+   if(name==='scene_configure'){
+    scene={revision:1,models:arg.models.map(({id})=>({id,model:data.model.model})),
+     groups:arg.groups.map(({id,model})=>({id,model,write_enabled:false,joints:data.model.model.joints.filter(joint=>joint.controlled)}))};
+    return scene;
+   }
+   if(name==='scene_sample')return {current:{frames:scene.models.flatMap(({id})=>
+    data.model.native.state.frames.map(frame=>({...frame,name:id+':'+frame.name}))),contacts:[],unavailable:[],missing:[],checked:true}};
    if(name==='hardware_inspect')return {plugin:'serial_arm_hardware_damiao',drivers:[]};
    return fail(name);
   },
@@ -208,7 +216,20 @@ async function verifyLifecycle(){
  check(previousLegacy.disposed&&state.config.profile==='fixture_model_copy'&&modelView?.payload.profile===state.config.profile&&modelView.paused,'Legacy Profile selector also preloads the selected model');
  const beforeRefresh=modelView,beforeRefreshStats=await serialArm.fixtureStats();await refreshProfiles();await settle();
  check(modelView===beforeRefresh&&JSON.stringify((await serialArm.fixtureStats()).reads)===JSON.stringify(beforeRefreshStats.reads),'Legacy Profile refresh reuses unchanged preloaded geometry');
- const stats=await serialArm.fixtureStats(),allowed=['status','logs','profile_library','profiles','inspect','readiness','model','model_preview','profile_editor_load','hardware_inspect','geometry_fixed_state','trajectory_list','geometry_repeat_status'];
+ const scopedOpen=blockingOperation('Opening Profile',()=>openLibraryEntry('scoped'));
+ await new Promise(r=>setTimeout(r,45));
+ check(!document.querySelector('#operation-overlay').hidden&&/Preloading/.test(document.querySelector('#operation-message').textContent),
+  'Opening a scoped Profile shows preload while resources are read');
+ await scopedOpen; const scopedView=modelView,scopedCanvas=modelView?.canvas;
+ check(state.page==='lifecycle'&&stationSelection&&scopedView?.modelLoaded&&scopedView.paused,
+  'Scoped Profile opens with its paused scene renderer prepared');
+ const scopedStats=await serialArm.fixtureStats();
+ await goto('model');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped model viewer uses preloaded scene canvas');
+ await goto('workbench');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped workbench uses preloaded scene canvas');
+ await goto('model');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped scene returns to model viewer without rebuilding');
+ const stats=await serialArm.fixtureStats(),allowed=['status','logs','profile_library','profiles','inspect','readiness','model','model_preview','profile_editor_load','hardware_inspect','geometry_fixed_state','trajectory_list','geometry_repeat_status','scene_configure','scene_sample'];
+ check(JSON.stringify(stats.reads)===JSON.stringify(scopedStats.reads)&&stats.calls.filter(c=>c.name==='scene_configure').length===1,
+  'Scoped navigation reuses prepared scene and mesh resources');
  check(stats.calls.every(c=>allowed.includes(c.name)),'Fixture makes only isolated read-only requests, no device command',stats.calls.filter(c=>!allowed.includes(c.name)));
  clearInterval(fixtureFreshness);
  return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, explicitly selected Electron SwiftShader'};

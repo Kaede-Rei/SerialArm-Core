@@ -222,6 +222,9 @@ class NativeSession:
                     self.state['recovery_reason'] = 'shutdown'
                     self.emit({'event': 'session', **self.state})
                 raise TimeoutError('native shutdown did not exit; connection preserved, check hardware before forcing disconnect') from error
+            # The stdout reader publishes the exit and releases the device lease.
+            # Wait for it before a caller attempts another stop or connects again.
+            if self.reader: self.reader.join(timeout=2)
             return self.status()
         with self.mutex:
             if self.state.get('state') != 'exited':
