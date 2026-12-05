@@ -9452,7 +9452,8 @@ async function inspect(options = {}) {
 }
 let navigationGeneration = 0, pendingNavigation = null;
 function activeNavigation() {
-    return pendingNavigation&&profileContextCurrent(pendingNavigation.context)?pendingNavigation:null;
+    const request = pendingNavigation;
+    return request?.origin.page === state.page && profileContextCurrent(request.context) ? request : null;
 }
 function captureNavigationOrigin() {
     return {page:state.page,route:studioRouteKey(),group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
@@ -9464,8 +9465,15 @@ async function navigate(page, prepareView = null) {
         currentRequest.prepareView=prepareView;
         return currentRequest.promise;
     }
-    if (page === state.page && pendingNavigation?.page!==page) return;
     if (studioNavigationLocked(page)) return;
+    if (page === state.page && pendingNavigation?.page !== page) {
+        if (!pendingNavigation) return;
+        navigationGeneration++;
+        pendingNavigation = null;
+        prepareView?.();
+        render();
+        return;
+    }
     const request={page,prepareView,context:profileRequestContext(),origin:currentRequest?.origin || captureNavigationOrigin()};
     pendingNavigation=request;
     request.promise=completeNavigation(request);
@@ -9475,18 +9483,17 @@ async function navigate(page, prepareView = null) {
 async function completeNavigation(request) {
     const {page}=request;
     const generation = ++navigationGeneration;
+    const previousPage = request.origin.page;
+    let expectedPage = previousPage;
+    const current = () => generation === navigationGeneration &&
+        state.page === expectedPage && profileContextCurrent(request.context);
     if(document.querySelector('[data-profile-field]')) { try { collectProfileEditor(); } catch { /* Keep incomplete fields in the same Profile draft while navigating */ } }
     if (generation !== navigationGeneration) return;
     capture(); request.context=profileRequestContext(); await operation(save);
-    const requestCurrent=()=>generation===navigationGeneration&&profileContextCurrent(request.context);
-    if (!requestCurrent()) return;
+    if (!current()) return;
     await pageExit();
-    if (!requestCurrent()) return;
-    if (state.page === 'profile_setup') state.createdProfileWizard = false;
-    const previousPage = request.origin.page;
-    state.page = page;
+    if (!current()) return;
     const config = { ...state.config };
-    const current = () => requestCurrent()&&state.page===page;
     try {
         if (page === 'lifecycle' && state.config.profile) {
             const readiness = await api.request('readiness', { config }); if (!current()) return;
@@ -9517,7 +9524,11 @@ async function completeNavigation(request) {
         }
         if (['model', 'workbench', 'geometry', 'calibration','profile_setup','lifecycle','hardware'].includes(page) && !state.modelData && state.info?.available?.model) await operation(() => loadModelData());
         if (!current()) return;
-        // Give the destination its final group and focus before its first render.
+        // Session events may render during any await. Publish the destination
+        // together with its prepared view only after the reads are complete.
+        if (previousPage === 'profile_setup') state.createdProfileWizard = false;
+        state.page = page;
+        expectedPage = page;
         request.prepareView?.();
         render();
         if (page === 'profile_setup') queueWorkbenchAdmittanceLoad();

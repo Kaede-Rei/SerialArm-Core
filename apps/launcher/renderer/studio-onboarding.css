@@ -56,6 +56,13 @@
 .studio-shell-manager .has-file-reference > .studio-file-reference {
   grid-column:1/-1; margin:0 10px 6px clamp(42px,5vw,64px);
 }
+.studio-shell-manager .robot-manager-row .studio-file-row :is(.studio-file-path > summary,.icon-button:enabled):hover {
+  background-color:var(--nav-active-hover); color:var(--nav-active-fg);
+}
+.studio-shell-manager .robot-manager-row .studio-file-row :is(.studio-file-path > summary,.icon-button:enabled):active {
+  background-color:var(--nav-active-pressed); color:var(--nav-active-fg);
+}
+.studio-shell-manager .robot-manager-row .studio-file-path > summary:is(:hover,:active)::before { color:inherit; }
 .robot-manager-row > .robot-chain-disclosure { grid-column:1/-1; }
 .robot-manager-row > .robot-chain-disclosure .robot-chain-entries {
   margin-inline:clamp(42px,5vw,64px) 10px; padding-block-end:6px;

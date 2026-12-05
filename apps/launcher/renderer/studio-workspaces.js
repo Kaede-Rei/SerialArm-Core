@@ -111,7 +111,10 @@ async function studioNavigate(route, {record=null,prepareView=null}={}) {
     if(!studioPages[route]||studioNavigationLocked(route))return false;
     if(route==='geometry:record'&&!record)return false;
     if(studioRouteKey()===route&&$('page')?.dataset.studioRoute===route&&route!=='geometry:record'){
-        if(prepareView){prepareView();render();}
+        if(pendingNavigation){
+            studioRouteGeneration++;
+            await navigate(state.page,prepareView);
+        } else if(prepareView){prepareView();render();}
         return true;
     }
     const generation=++studioRouteGeneration;
@@ -142,7 +145,7 @@ async function studioNavigate(route, {record=null,prepareView=null}={}) {
     }
     if(page==='run')state.mode=subpage;
     if(generation!==studioRouteGeneration)return false;
-    if(page!==state.page||pendingNavigation?.page===page)await navigate(page,prepareView);
+    if(page!==state.page||pendingNavigation)await navigate(page,prepareView);
     else {prepareView?.();render();}
     if(generation!==studioRouteGeneration)return false;
     if(state.page!==page){Object.assign(state,previous);return false;}

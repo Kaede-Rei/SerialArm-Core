@@ -179,40 +179,81 @@ async function verifyWorkspaces(){
  await studioReviewScope(['core.control.controller']);await tick();
  await document.querySelector('#profile-return-ready').onclick();await tick();
  assert(studioRouteKey()==='workbench:tuning','Shared response review returns to the tuning subpage');
- // Both commissioning actions stay clickable while the destination loads.
- window.seedWorkspace('lifecycle');onboardingOpenTask('mapping_safety','MIT');await tick();
- const taskActions=[...document.querySelectorAll('[data-commissioning-task="mapping_safety"] [data-setup-target]')];
+ async function commissionSetupActions(){
+  window.seedWorkspace('lifecycle');
+  state.session={state:'running',mode:'workbench',session_id:'fixture-setup-session'};
+  state.workbenchIdentity=state.session.session_id;
+  onboardingOpenTask('mapping_safety','MIT');await tick();
+  return [...document.querySelectorAll('[data-commissioning-task="mapping_safety"] [data-setup-target]')];
+ }
+ function holdSetupInspection(){
+  const original=inspect;
+  let entered,release,count=0;
+  const started=new Promise(resolve=>{entered=resolve;});
+  const gate=new Promise(resolve=>{release=resolve;});
+  inspect=async(...args)=>{
+   if(pendingNavigation?.page==='profile_setup'){count++;entered();await gate;}
+   return original(...args);
+  };
+  return {started,release,get count(){return count;},restore(){release();inspect=original;}};
+ }
+ const safetySetupAction=actions=>actions.find(button=>JSON.parse(button.dataset.setupTarget).group==='safety');
+ const taskActions=await commissionSetupActions();
  const mappingAction=taskActions.find(button=>JSON.parse(button.dataset.setupTarget).section==='mapping');
- const safetyAction=taskActions.find(button=>JSON.parse(button.dataset.setupTarget).group==='safety');
+ const safetyAction=safetySetupAction(taskActions);
  assert(mappingAction&&safetyAction,'The real commissioning task exposes both parameter links');
- const originalInspect=inspect,landingGroups=[];
- let inspectedLanding,releaseLanding,landingInspects=0;
- const inspectingLanding=new Promise(resolve=>{inspectedLanding=resolve;});
- const landingGate=new Promise(resolve=>{releaseLanding=resolve;});
- inspect=async(...args)=>{
-  if(state.page==='profile_setup'){landingInspects++;inspectedLanding();await landingGate;}
-  return originalInspect(...args);
- };
+ const landing=holdSetupInspection(),landingGroups=[];
  window.serialArmStudio.prepareContentChange=(host,...args)=>{
   if(host.id==='page'&&state.page==='profile_setup')landingGroups.push(state.profileGroup);
   prepareContentChange(host,...args);
  };
  try{
   const first=mappingAction.onclick();
-  await inspectingLanding;
+  await landing.started;
   assert(safetyAction.isConnected&&document.querySelector('#page').dataset.studioRoute==='lifecycle','The second action is sent while the first request is still loading');
   const second=safetyAction.onclick();
-  releaseLanding();
+  onEvent({event:'session',state:'stopping',mode:'workbench',session_id:'fixture-setup-session'});
+  await tick();
+  assert($('page').dataset.studioRoute==='lifecycle'&&state.session.state==='stopping'&&
+   document.querySelector('[data-commissioning-task="mapping_safety"]')&&landingGroups.length===0,
+   'A same-session event updates the visible commissioning page while parameters load',
+   {route:$('page').dataset.studioRoute,session:state.session.state,landingGroups});
+  landing.release();
   await Promise.all([first,second]);
+  const content=document.querySelector('.setup-main[data-studio-content-enter],.setup-main [data-studio-content-enter]');
+  let animated=false;
+  for(let frame=0;content?.hasAttribute('data-studio-content-enter')&&frame<90;frame++){
+   await new Promise(requestAnimationFrame);
+   const progress=Number(content.style.getPropertyValue('--studio-content-progress'));
+   animated ||= progress>0&&progress<1;
+  }
+  assert(animated&&!content.hasAttribute('data-studio-content-enter'),'The correct parameter group enters with the shared content spring and settles');
  }finally{
-  releaseLanding();inspect=originalInspect;window.serialArmStudio.prepareContentChange=prepareContentChange;
+  landing.restore();window.serialArmStudio.prepareContentChange=prepareContentChange;
  }
- assert(landingInspects===1&&JSON.stringify(landingGroups)===JSON.stringify(['safety'])&&state.profileGroup==='safety',
-  'Rapid setup links share the pending load and paint the latest requested group exactly once',{landingInspects,landingGroups});
+ assert(landing.count===1&&JSON.stringify(landingGroups)===JSON.stringify(['safety'])&&state.profileGroup==='safety',
+  'Rapid setup links share the pending load and paint the latest requested group exactly once',{inspects:landing.count,landingGroups});
  assert(state.setupReturn?.page==='lifecycle','The later action retains the original visible route as its way back');
  await document.querySelector('[data-commissioning-return]').onclick();await tick();
  assert(studioRouteKey()==='lifecycle'&&state.onboarding.task==='mapping_safety'&&document.activeElement===document.querySelector('.onboarding-task-heading'),
   'Returning from the latest setup link focuses the original commissioning task');
+ for(const cancel of ['session replaced','visible route reselected']){
+  const action=safetySetupAction(await commissionSetupActions()),pending=holdSetupInspection();
+  try{
+   const navigating=action.onclick();
+   await pending.started;
+   if(cancel==='session replaced'){
+    onEvent({event:'session',state:'stopping',mode:'workbench',session_id:'fixture-replacement'});
+   } else await document.querySelector('[data-studio-section="lifecycle"]').onclick();
+   await tick();
+   assert($('page').dataset.studioRoute==='lifecycle'&&state.page==='lifecycle',
+    'The source stays visible while the destination is superseded',{cancel,route:$('page').dataset.studioRoute});
+   pending.release();await navigating;await tick();
+   assert($('page').dataset.studioRoute==='lifecycle'&&state.page==='lifecycle'&&state.profileGroup==='hardware'&&
+    state.onboarding.task==='mapping_safety',
+    'Late inspection does not paint a canceled parameter destination',{cancel,route:$('page').dataset.studioRoute,group:state.profileGroup});
+  }finally{pending.restore();}
+ }
  // Event explanation consumes the same typed/string fault descriptions as alerts.
  window.seedWorkspace('workbench','monitor');await tick();
  state.session={state:'running',mode:'workbench',session_id:'fixture-events'};state.telemetry={robot_state:'INACTIVE'};
