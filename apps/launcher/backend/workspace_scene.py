@@ -1,6 +1,7 @@
 """Model instances and matched pose queries for the workbench model reference."""
 import json
 import math
+from pathlib import Path
 import re
 import select
 import subprocess
@@ -114,7 +115,25 @@ class SceneRuntime:
             raise
         return process
 
+    @staticmethod
+    def _read_collision_pairs(path, model):
+        root = ET.parse(path).getroot()
+        if root.tag != 'robot' or root.get('name') != model['robot_name']:
+            raise ValueError('robot name does not match the URDF')
+        links = {link['name'] for link in model['links']}
+        pairs = [[node.get('link1'), node.get('link2')] for node in root.findall('disable_collisions')]
+        if any(first not in links or second not in links or first == second for first, second in pairs):
+            raise ValueError('collision exclusion names an invalid URDF link pair')
+        return pairs
+
     def _approved_pairs(self, info, roots, model):
+        # URDF-only Profiles can describe intentional contacts without a MoveIt package.
+        sidecar = Path(info['model_identity']['urdf_path']).with_suffix('.srdf')
+        if sidecar.exists():
+            try:
+                return self._read_collision_pairs(sidecar, model)
+            except (OSError, ET.ParseError, ValueError) as error:
+                raise ValueError(f'模型碰撞配置无效 / Invalid collision SRDF {sidecar.name}: {error}') from error
         package = info.get('moveit_package')
         if not package:
             return []
@@ -122,18 +141,12 @@ class SceneRuntime:
             config = self.inspector.share(package, roots) / 'config'
         except ValueError:
             return []
-        links = {link['name'] for link in model['links']}
         matches = []
         for path in config.glob('*.srdf'):
             try:
-                root = ET.parse(path).getroot()
-            except (OSError, ET.ParseError):
+                matches.append(self._read_collision_pairs(path, model))
+            except (OSError, ET.ParseError, ValueError):
                 continue
-            if root.get('name') != model['robot_name']:
-                continue
-            pairs = [[node.get('link1'), node.get('link2')] for node in root.findall('disable_collisions')]
-            if all(first in links and second in links for first, second in pairs):
-                matches.append(pairs)
         return matches[0] if len(matches) == 1 else []
 
     def configure(self, params):

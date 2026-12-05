@@ -1080,34 +1080,38 @@ function profileGroupForField(field = '') {
     if (field.startsWith('core.capability.') || field.startsWith('core.control.')) return 'motion';
     return profileGroups.find(([, , key]) => field.startsWith('core.' + key))?.[0] || 'model';
 }
-async function openSetupTarget(action) {
+async function openSetupTarget(action, {reviewScope=null}={}) {
     if (!action?.page) return;
-    if(action.commissioning_task)state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:action.commissioning_task,path:action.commissioning_path || state.readiness?.commissioning?.selected_path};
-    const before = {page:state.page,route:studioRouteKey(),group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
-        scroll:document.querySelector('.content')?.scrollTop || 0,view:capturePageView()};
+    const commissioningContext=action.commissioning_task?{profile:JSON.stringify(profileWorkspaceIdentity()),task:action.commissioning_task,path:action.commissioning_path || state.readiness?.commissioning?.selected_path}:null;
+    const before = activeNavigation()?.origin || captureNavigationOrigin();
     const route=action.page==='geometry'?'geometry:'+(action.tool||'fixed'):
         action.page==='calibration'?'calibration:'+(action.tool||action.entry||state.calibrationEntry):
         action.page==='workbench'?'workbench:'+(action.tab||state.workbenchTab):action.page;
-    if(!await studioNavigate(route))return;
-    if (action.page === 'profile_setup') {
-        state.profileCenterView='edit';state.profileSearchQuery='';
-        if (before.page !== 'profile_setup') state.setupReturn = before;
-        state.profileGroup = canonicalProfileGroup(action.group || profileGroupForField(action.field));
-        if (state.profileGroup === 'hardware') {
-            const field = action.field || '';
-            state.profileHardwareSection = action.group === 'mapping' || action.section === 'mapping'
-                || field.startsWith('core.calibration.')
-                || (profileUsesDamiao(state.profileEditor) && field.startsWith('hardware.damiao.actuators.'))
-                ? 'mapping' : 'connection';
+    const prepareView=()=>{
+        if(commissioningContext)state.commissioningContext=commissioningContext;
+        if (action.page === 'profile_setup') {
+            state.profileCenterView='edit';state.profileSearchQuery='';
+            state.profileReviewOrigin=null;
+            if (before.page !== 'profile_setup') state.setupReturn = before;
+            state.profileGroup = canonicalProfileGroup(action.group || profileGroupForField(action.field));
+            if (state.profileGroup === 'hardware') {
+                const field = action.field || '';
+                state.profileHardwareSection = action.group === 'mapping' || action.section === 'mapping'
+                    || field.startsWith('core.calibration.')
+                    || (profileUsesDamiao(state.profileEditor) && field.startsWith('hardware.damiao.actuators.'))
+                    ? 'mapping' : 'connection';
+            }
+            if(action.field?.startsWith('core.control.controller.')||action.field?.startsWith('core.control.hold_compensation.')||action.field==='core.control.runtime.model_feedforward_mode')state.profileResponsePath='MIT';
+            else if(/^core\.capability\.admittance\.(controller|joint_enabled|validation\.velocity_tolerance)\./.test(action.field || ''))state.profileResponsePath='CSP';
+            const parkingPath=action.field?.match(/^core\.shutdown\.paths\.(MIT|CSP)\./)?.[1];
+            if(parkingPath){profileParkingPath();state.profileParkingPath=parkingPath;}
+            if(reviewScope)prepareProfileReview(reviewScope);
         }
-        if(action.field?.startsWith('core.control.controller.')||action.field?.startsWith('core.control.hold_compensation.')||action.field==='core.control.runtime.model_feedforward_mode')state.profileResponsePath='MIT';
-        else if(/^core\.capability\.admittance\.(controller|joint_enabled|validation\.velocity_tolerance)\./.test(action.field || ''))state.profileResponsePath='CSP';
-        const parkingPath=action.field?.match(/^core\.shutdown\.paths\.(MIT|CSP)\./)?.[1];
-        if(parkingPath){profileParkingPath();state.profileParkingPath=parkingPath;}
-    }
-    if (action.page === 'model' && action.joint) state.modelSelection = action.joint;
-    state.setupFocus = action;
-    render();
+        if (action.page === 'model' && action.joint) state.modelSelection = action.joint;
+        state.setupFocus = reviewScope ? null : action;
+    };
+    if(await studioNavigate(route,{prepareView})&&reviewScope)
+        document.querySelector('.profile-review .section-title')?.focus({preventScroll:true});
 }
 function focusSetupTarget() {
     const action = state.setupFocus;
@@ -1138,10 +1142,15 @@ function focusSetupTarget() {
 }
 async function returnToPreparation() {
     const previous = state.setupReturn;
-    if(previous?.route)await studioNavigate(previous.route);else await navigate(previous?.page || 'lifecycle');
-    if (state.page === 'profile_setup') return;
-    state.setupReturn = null;
-    if (previous && state.page === previous.page) {state.profileGroup=previous.group;state.calibrationEntry=previous.tool;state.workbenchTab=previous.tab;render();}
+    const prepareView=()=>{
+        state.setupReturn=null;
+        state.profileReviewOrigin=null;
+        if(previous&&state.page===previous.page){
+            state.profileGroup=previous.group;state.calibrationEntry=previous.tool;state.workbenchTab=previous.tab;
+        }
+    };
+    if(previous?.route)await studioNavigate(previous.route,{prepareView});
+    else await navigate(previous?.page || 'lifecycle',prepareView);
     if (previous && state.page === previous.page) {
         if(previous.view)restorePageView(previous.view);
         else document.querySelector('.content')?.scrollTo({top:previous.scroll,behavior:'instant'});
@@ -1222,8 +1231,38 @@ function commissioningTaskHtml(step, path) {
     const manual=review?.keys?.length&&!step.view_only;
     const remainingBlockers=step.completed?[]:(blockers || []).filter(item=>!manual || !/^(尚有\s*\d+\s*项人工检查|\d+\s+operator checks)/.test(commissioningText(item)));
     const result=state.commissioningResults?.[commissioningTaskKey(step,path)];
-    const taskActions=step.view_only?`<p class="hint">${busyText('切换到此执行路径后可运行检查与试验','Switch to this execution path to run checks and tests')}</p>`:`<div class="workspace-actions">${actions.filter(action=>action.page).map(action=>setupActionHtml({...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('')}</div>`;
-    return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}"><section class="commission-task-section"><h4>${busyText('怎么做','Procedure')}</h4>${instructions?.length?`<ol class="commission-instructions">${instructions.map(item=>`<li>${esc(commissioningText(item))}</li>`).join('')}</ol>`:`<p class="hint">${esc(en?step.description_en || step.description:step.description || '')}</p>`}${taskActions}</section><section class="commission-task-section"><h4>${busyText('完成条件','Completion conditions')}</h4>${commissioningConditionsHtml(step)}</section><section class="commission-task-section"><h4>${busyText('记录与结果','Record and results')}</h4>${manual?`<label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span><textarea rows="2" maxlength="600" data-commissioning-note placeholder="${busyText('记录观察结果或日志位置','Observations or log location')}">${esc(draft.note || '')}</textarea></label><button type="button" class="button primary" data-commissioning-save="${esc(step.record_stage || step.id)}">${busyText('保存检查结果','Save inspection results')}</button><p class="hint" data-commissioning-remaining></p>`:''}${result?`<p class="commission-result" role="status">${esc(result)}</p>`:''}${commissioningMeasurementHtml(step)}${remainingBlockers.length?`<ul class="commission-blockers">${remainingBlockers.map(item=>`<li>${busyText('待完成：','Required: ')}${esc(commissioningText(item))}</li>`).join('')}</ul>`:''}</section></div>`;
+    const taskActions=step.view_only
+        ? `<p class="hint">${busyText('切换到此执行路径后可运行检查与试验','Switch to this execution path to run checks and tests')}</p>`
+        : actions.filter(action=>action.page).map(action=>setupActionHtml(
+            {...action,commissioning_task:step.id,commissioning_path:path},en?action.label_en || action.label:action.label)).join('');
+    const procedure=instructions?.length
+        ? `<ol class="commission-instructions">${instructions.map(item=>`<li>${esc(commissioningText(item))}</li>`).join('')}</ol>`
+        : `<p class="hint">${esc(en?step.description_en || step.description:step.description || '')}</p>`;
+    const measurement=commissioningMeasurementHtml(step);
+    return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}">
+        <section class="commission-task-section commission-procedure">
+            <h4>${busyText('操作指引','Procedure')}</h4>
+            ${procedure}
+            ${taskActions?`<div class="workspace-actions commission-procedure-actions">${taskActions}</div>`:''}
+        </section>
+        <section class="commission-task-section">
+            <h4>${busyText('完成条件','Completion conditions')}</h4>
+            ${commissioningConditionsHtml(step)}
+        </section>
+        ${manual||result||measurement||remainingBlockers.length?`<section class="commission-task-section">
+            <h4>${busyText('记录与结果','Record and results')}</h4>
+            ${manual?`<div class="commission-record">
+                <label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span>
+                    <textarea rows="2" maxlength="600" data-commissioning-note placeholder="${busyText('记录观察结果或日志位置','Observations or log location')}">${esc(draft.note || '')}</textarea>
+                </label>
+                <button type="button" class="button primary" data-commissioning-save="${esc(step.record_stage || step.id)}">${busyText('保存检查结果','Save inspection results')}</button>
+            </div>
+            <p class="hint" data-commissioning-remaining></p>`:''}
+            ${result?`<p class="commission-result" role="status">${esc(result)}</p>`:''}
+            ${measurement}
+            ${remainingBlockers.length?`<ul class="commission-blockers">${remainingBlockers.map(item=>`<li>${busyText('待完成：','Required: ')}${esc(commissioningText(item))}</li>`).join('')}</ul>`:''}
+        </section>`:''}
+    </div>`;
 }
 function commissioningContextHtml() {
     const context=state.commissioningContext;
@@ -1234,13 +1273,17 @@ function commissioningContextHtml() {
 }
 async function returnToCommissioning() {
     const context=state.commissioningContext;if(!context)return;
-    const alreadyThere=state.page==='lifecycle';
-    await navigate('lifecycle');if(state.page!=='lifecycle')return;
-    if(alreadyThere)state.readiness=await api.request('readiness',{config:state.config});
-    state.commissioningViewedPath=context.path;
-    const view=onboardingState();view.view='task';view.task=context.task;
-    render({resetScroll:true});
-    document.querySelector('.onboarding-task-heading')?.focus({preventScroll:true});
+    const prepareView=()=>{
+        state.commissioningViewedPath=context.path;
+        const view=onboardingState();view.view='task';view.task=context.task;
+    };
+    if(state.page==='lifecycle'&&activeNavigation()?.page!=='lifecycle'){
+        const readiness=await api.request('readiness',{config:state.config});
+        if(state.page!=='lifecycle'||state.commissioningContext!==context)return;
+        state.readiness=readiness;prepareView();render({resetScroll:true});
+    } else await navigate('lifecycle',prepareView);
+    if(state.page==='lifecycle'&&state.onboarding?.task===context.task)
+        document.querySelector('.onboarding-task-heading')?.focus({preventScroll:true});
 }
 async function syncInspectionPermissions(readiness) {
     if(readiness.requires_reconnect!==true)return false;
@@ -1654,7 +1697,7 @@ const profileLabels = {
     write_enabled: '允许硬件命令写入', model_feedforward_mode: '模型前馈',
     allow_full_cmd: '允许完整关节命令', rigid: '刚性', compliant: '柔性', drag: '拖拽',
     servo_tracking: '伺服跟踪', control_path: '执行路径', kp: '位置刚度 Kp', kd: '速度阻尼 Kd',
-    position_margin: '关节位置余量', cmd_vel_scale: '命令速度比例', state_vel_scale: '反馈超速阈值比例',
+    position_margin: '限位预留量', cmd_vel_scale: '命令速度比例', state_vel_scale: '反馈超速阈值比例',
     max_tracking_error: '最大跟踪误差', max_acc: '关节最大加速度', max_effort_override: 'PD 与前馈总广义力预算',
     max_dt_s: '最大控制周期', state_timeout_s: '反馈超时', cmd_timeout_s: '命令超时',
     require_all_actuators_online: '要求全部电机在线', require_all_actuators_enabled: '要求全部电机使能',
@@ -1684,7 +1727,7 @@ const profileLabelsEn = {
  urdf_path:'URDF file',joint_names:'Controlled joint order',base_frame:'Base frame',tool_frame:'Tool frame',gravity:'Gravity vector',gravity_scale:'Gravity scale',gravity_correction_path:'Gravity correction file',
  joints:'Joint mapping',direction:'Direction',pos_ratio:'Position ratio',tor_ratio:'Effort mapping ratio',joint_zero_offset:'Joint zero offset',actuator_zero_offset:'Actuator zero offset',ctrl_frequency_hz:'Control frequency',joint_acc_filter_alpha:'Acceleration filter',write_enabled:'Enable actuator writes',model_feedforward_mode:'Model feedforward',allow_full_cmd:'Allow complete joint commands',
  rigid:'Rigid',compliant:'Compliant',drag:'Drag',servo_tracking:'Servo tracking',control_path:'Execution path',kp:'Position stiffness Kp',kd:'Velocity damping Kd',
- position_margin:'Position margin',cmd_vel_scale:'Command velocity scale',state_vel_scale:'Feedback overspeed threshold scale',max_tracking_error:'Maximum tracking error',max_acc:'Maximum acceleration',max_effort_override:'Total command effort limit',max_dt_s:'Maximum cycle interval',state_timeout_s:'Feedback timeout',cmd_timeout_s:'Command timeout',require_all_actuators_online:'Require all actuators online',require_all_actuators_enabled:'Require all actuators enabled',reject_motor_error:'Reject motor faults',require_continuous_cmd:'Require continuous commands',fault_recovery:'Fault recovery',default_mode:'Recovery hold mode',allow_drag_recovery:'Allow drag recovery',require_operator_request:'Require operator request',gravity_model_validated:'Gravity model verified',recovery_timeout_s:'Recovery timeout',max_vel:'Maximum recovery velocity',effort_scale:'Effort scale',
+ position_margin:'Position limit margin',cmd_vel_scale:'Command velocity scale',state_vel_scale:'Feedback overspeed threshold scale',max_tracking_error:'Maximum tracking error',max_acc:'Maximum acceleration',max_effort_override:'Total command effort limit',max_dt_s:'Maximum cycle interval',state_timeout_s:'Feedback timeout',cmd_timeout_s:'Command timeout',require_all_actuators_online:'Require all actuators online',require_all_actuators_enabled:'Require all actuators enabled',reject_motor_error:'Reject motor faults',require_continuous_cmd:'Require continuous commands',fault_recovery:'Fault recovery',default_mode:'Recovery hold mode',allow_drag_recovery:'Allow drag recovery',require_operator_request:'Require operator request',gravity_model_validated:'Gravity model verified',recovery_timeout_s:'Recovery timeout',max_vel:'Maximum recovery velocity',effort_scale:'Effort scale',
  strategy:'Parking strategy',park_pos:'Park target',speed_scale:'Parking speed scale',position_tolerance:'Position tolerance',velocity_tolerance:'Velocity tolerance',settle_time_s:'Settling time',timeout_s:'Parking timeout',enabled:'Enabled',joint_enabled:'Participating joints',observer:'External torque observer',mode:'Mode',momentum_gain:'Momentum observer gain',calibration:'Calibration',torque_bias:'Effort bias',torque_threshold:'Effort deadband',friction:'Friction compensation',velocity_transition:'Friction transition',positive_coulomb:'Positive Coulomb term',positive_viscous:'Positive viscous term',negative_coulomb:'Negative Coulomb term',negative_viscous:'Negative viscous term',hold_compensation:'Rigid hold compensation',integral_gain:'Integral gain',max_torque:'Compensation limit',max_rate:'Compensation slew',contact_threshold:'Contact threshold',velocity_threshold:'Velocity gate',error_threshold:'Error gate',controller:'Control parameters',mass:'Virtual inertia M',damping:'Virtual damping D',stiffness:'Virtual stiffness K',max_delta_q:'Maximum displacement',max_delta_q_dot:'Maximum offset velocity',
  buses:'Buses',damiao:'Actuator settings',bus:'Assigned bus',type:'Bus type',backend:'Transport backend',device:'Device path',baudrate:'Baudrate',refresh_state_in_read:'Refresh during read',feedback_timeout_s:'Motor feedback timeout',activation_retries:'Activation retries',startup_read_cycles:'Startup read cycles',actuators:'Actuator assignments',name:'Name',motor_id:'Motor ID',master_id:'Master ID',motor_type:'Motor type',plugin:'Hardware driver',
 };
@@ -2044,7 +2087,12 @@ function profileAxisTableHtml(editor, columns, className = '') {
         const path=column.paths[row],value=profileGet(editor,path);
         return `<td>${value===undefined?'—':profileField(path,value,`${column.label} ${joint}`,column)}</td>`;
     }).join('')}</tr>`).join('');
-    return `<div class="table-scroll"><table class="workspace-table profile-control-table ${className}"><thead><tr><th scope="col">${t('joint')}</th>${specs.map(column=>`<th scope="col">${esc(column.label)}${column.unit?`<small id="${column.unitId}" data-parameter-unit>${esc(column.unit)}</small>`:''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${specs.some(column=>column.hint)?`<div class="profile-table-notes">${specs.filter(column=>column.hint).map(column=>`<p id="${column.hintId}"><b>${esc(column.label)}</b> ${column.hint}</p>`).join('')}</div>`:''}`;
+    const notes=(before=false)=>{
+        const columns=specs.filter(column=>column.hint&&!!column.hintBefore===before);
+        return columns.length?`<div class="profile-table-notes">${columns.map(column=>
+            `<p id="${column.hintId}"><b>${esc(column.label)}</b> ${esc(column.hint)}</p>`).join('')}</div>`:'';
+    };
+    return `${notes(true)}<div class="table-scroll"><table class="workspace-table profile-control-table ${className}"><thead><tr><th scope="col">${t('joint')}</th>${specs.map(column=>`<th scope="col">${esc(column.label)}${column.unit?`<small id="${column.unitId}" data-parameter-unit>${esc(column.unit)}</small>`:''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>${notes()}`;
 }
 function profileJointParametersHtml(editor, columns, className = '') {
     return profileAxisTableHtml(editor,columns.map(column=>({...column,pathFor:(joint,index)=>[...column.path,Array.isArray(profileGet(editor,column.path))?index:joint]})),className);
@@ -2270,7 +2318,7 @@ function profileSafetyHtml(editor) {
         <section class="calibration-step profile-safety-limits">
             <h3>${busyText('运动限制','Motion limits')}</h3>
             <div class="parameter-fields">${scalars.map(key=>profileField([...base,key],policy[key])).join('')}</div>
-            ${profileJointParametersHtml(editor,limits.map(key=>({path:[...base,key],label:paramLabel(key)})))}
+            ${profileJointParametersHtml(editor,limits.map(key=>({path:[...base,key],label:paramLabel(key),hintBefore:key==='position_margin'})))}
         </section>
         ${profileTrackingLimitsHtml(editor)}
         <div class="profile-safety-checks">
@@ -2583,11 +2631,36 @@ function profileValueText(value, path = []) {
 function profileFieldTitle(path) {
     const names=state.profileEditor?.joint_names || [],joint=path.find(key=>names.includes(key));
     const key=joint===path.at(-1)?path.at(-2):path.at(-1);
-    return paramLabel(key)+(joint?' · '+joint:'');
+    return paramLabel(key)+(joint?' ('+joint+')':'');
 }
 function profileReviewHtml(changes) {
     const selection=state.profileReviewSelection || (state.profileReviewSelection=changes.filter(item=>!item.error).map(item=>item.id));
-    return `<section class="profile-review"><div class="setup-editor-head"><div><h2 class="section-title">${busyText('改动审阅','Review changes')}</h2><p class="hint">${busyText('勾选要保存的字段；其余修改继续保留在共享草稿中','Select fields to save; all other changes remain in the shared draft')}</p></div><button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button></div><div class="profile-review-toolbar"><label class="profile-review-select-all"><input type="checkbox" data-profile-review-all ${changes.length&&changes.every(item=>selection.includes(item.id))?'checked':''}>${busyText('全选改动','Select all changes')}</label><span data-profile-selection-count>${selection.filter(id=>changes.some(item=>item.id===id)).length} / ${changes.length} ${busyText('项已选择','selected')}</span></div>${changes.length?`<div class="table-scroll profile-review-scroll"><table class="workspace-table profile-review-table"><thead><tr><th>${busyText('保存','Save')}</th><th>${busyText('字段与归属','Field and group')}</th><th>${busyText('已保存值','Saved value')}</th><th>${busyText('草稿值','Draft value')}</th><th>${busyText('操作','Actions')}</th></tr></thead><tbody>${changes.map(item=>`<tr><td><input type="checkbox" data-profile-review-field="${esc(item.id)}" aria-label="${esc(busyText('保存 ','Save ')+item.id)}" ${selection.includes(item.id)?'checked':''}></td><th><span>${esc(profileGroupTitle(item.group))} / ${esc(profileFieldTitle(item.path))}</span><code>${esc(item.id)}</code></th><td><code>${esc(profileValueText(item.before,item.path))}</code></td><td><code>${esc(profileValueText(item.after,item.path))}</code>${item.error||state.profileFieldErrors?.[item.id]?`<p class="parameter-error">${esc(item.error || state.profileFieldErrors[item.id])}</p>`:''}</td><td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td></tr>`).join('')}</tbody></table></div>`:`<div class="empty-state">${busyText('没有未保存的改动','No unsaved changes')}</div>`}<footer class="profile-review-footer"><span>${busyText('保存到 Profile；当前运行会话保持原值','Save to the Profile; the current session keeps its running values')}</span><button type="button" class="button primary" data-profile-save-selected ${selection.length?'':'disabled'}>${busyText('保存所选字段','Save selected fields')}</button></footer></section>`;
+    const chosen=changes.filter(item=>selection.includes(item.id)).length;
+    return `<section class="profile-review">
+        <header class="setup-editor-head">
+            <h2 class="section-title" tabindex="-1">${busyText('改动审阅','Review changes')}</h2>
+            ${changes.length?`<p class="hint">${busyText('勾选要保存的字段，其余改动会保留在草稿中','Select fields to save. The other changes stay in the draft')}</p>`:''}
+        </header>
+        ${changes.length?`
+            <div class="profile-review-toolbar">
+                <label class="profile-review-select-all"><input type="checkbox" data-profile-review-all ${chosen===changes.length?'checked':''}>${busyText('全选改动','Select all changes')}</label>
+                <span data-profile-selection-count role="status">${chosen} / ${changes.length} ${busyText('项已选择','selected')}</span>
+            </div>
+            <div class="table-scroll profile-review-scroll"><table class="workspace-table profile-review-table">
+                <thead><tr><th scope="col">${busyText('保存','Save')}</th><th scope="col">${busyText('字段与归属','Field and group')}</th><th scope="col">${busyText('已保存值','Saved value')}</th><th scope="col">${busyText('草稿值','Draft value')}</th><th scope="col">${busyText('操作','Actions')}</th></tr></thead>
+                <tbody>${changes.map(item=>`<tr>
+                    <td><label class="profile-review-choice"><input type="checkbox" data-profile-review-field="${esc(item.id)}" aria-label="${esc(busyText('保存 ','Save ')+item.id)}" ${selection.includes(item.id)?'checked':''}></label></td>
+                    <th scope="row"><span>${esc(profileGroupTitle(item.group))} / ${esc(profileFieldTitle(item.path))}</span><code>${esc(item.id)}</code></th>
+                    <td><code>${esc(profileValueText(item.before,item.path))}</code></td>
+                    <td><code>${esc(profileValueText(item.after,item.path))}</code>${item.error||state.profileFieldErrors?.[item.id]?`<p class="parameter-error">${esc(item.error || state.profileFieldErrors[item.id])}</p>`:''}</td>
+                    <td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td>
+                </tr>`).join('')}</tbody>
+            </table></div>
+            <footer class="profile-review-footer">
+                <span>${busyText('写入 Profile，已连接的会话沿用原参数','Save to the Profile. Connected sessions keep their loaded parameters')}</span>
+                <button type="button" class="button primary" data-profile-save-selected ${chosen?'':'disabled'}>${busyText('保存所选字段','Save selected fields')}</button>
+            </footer>`:`<p class="profile-review-empty">${busyText('没有未保存的改动','No unsaved changes')}</p>`}
+    </section>`;
 }
 function profileModelHtml(editor) {
     const model=editor.core.model, root=['core','model'];
@@ -2712,11 +2785,14 @@ function profileSetupPage() {
     if(state.profileGroup==='mapping')state.profileHardwareSection='mapping';
     const key=canonicalProfileGroup(state.profileGroup),changes=profileChanges(),review=state.profileCenterView==='review';
     const query=state.profileSearchQuery || '';
+    const context=state.commissioningContext;
+    const hasCommissioningReturn=(!state.setupReturn || state.setupReturn.page==='lifecycle')&&
+        context?.profile===JSON.stringify(profileWorkspaceIdentity())&&commissioningTask(context.task,context.path);
     const heading=(state.createdProfileWizard?descriptionStepper(4):'')+`<header class="page-head profile-page-head">
         <div class="page-heading"><h1 class="page-title">${t('profileSetup')} <span class="profile-heading-name">/ ${esc(state.config.profile || e.profile || 'Profile')}</span></h1></div>
         <div class="page-head-actions profile-header-actions">
             ${profileChainRenameButton()}
-            <button type="button" data-profile-review class="button primary">${busyText('审阅与保存','Review and save')} <span data-profile-change-count>${changes.length}</span></button>
+            ${review?`<button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button>`:`<button type="button" data-profile-review class="button primary">${busyText('审阅与保存','Review and save')} <span data-profile-change-count>${changes.length}</span></button>`}
             <button type="button" data-profile-toggle-model data-layout-action="preview-toggle" class="button">${busyText('显示模型','Show model')}</button>
         </div>
     </header>`;
@@ -2726,20 +2802,20 @@ function profileSetupPage() {
             <span>${busyText('磁盘','Disk')} <strong>${state.profileSaveNotice?busyText('已保存','Saved'):busyText('已读取','Loaded')}</strong></span>
             <span>${busyText('当前会话','Session')} <strong>${workbenchConnected()?state.profileSavedForSession?busyText('沿用已加载参数','Uses loaded parameters'):busyText('已连接','Connected'):busyText('未连接','Disconnected')}</strong></span>
         </div>
-        <div class="parameter-top-actions">
-            <button type="button" id="profile-return-ready" class="button">${busyText('返回任务','Return to task')}</button>
-            <button type="button" id="profile-reload" class="button">${busyText('重新加载','Reload')}</button>
-            ${review?'':`<button type="button" data-profile-save-group class="button">${busyText('审阅本组改动','Review group changes')}</button>`}
-        </div>
+        ${!hasCommissioningReturn || !review ? `<div class="parameter-top-actions">
+            ${hasCommissioningReturn?'':`<button type="button" id="profile-return-ready" class="button">${busyText('返回任务','Return to task')}</button>`}
+            ${review?'':`<button type="button" id="profile-reload" class="button">${busyText('重新加载','Reload')}</button>
+            <button type="button" data-profile-save-group class="button">${busyText('审阅本组改动','Review group changes')}</button>`}
+        </div>`:''}
     </section>
     ${gravityValidationNoticeHtml(e)}
-    <section class="setup-inspector">
+    ${review?'':`<section class="setup-inspector">
         <div id="profile-guide-container">${profileGuidanceHtml(e)}</div>
         <div class="setup-reference-notes">
             ${profileUnitsNoticeHtml(e)}
             <details class="parameter-source" id="profile-configuration-source"><summary class="profile-native-summary">${busyText('配置来源','Configuration source')}</summary><div class="profile-source-files" data-profile-source-path="${key==='hardware'}">${profileConfigurationSourcesHtml(e,key==='hardware')}</div></details>
         </div>
-    </section>`;
+    </section>`}`;
     const isConstraintGroup=([id])=>id==='safety'||id==='shutdown';
     const mainGroups=profileGroups.filter(group=>!isConstraintGroup(group));
     const constraintGroups=profileGroups.filter(isConstraintGroup);
@@ -2820,26 +2896,53 @@ async function saveProfileSelected(paths) {
         }
     });
 }
-function openProfileReview(scope=null) {
-    for(const field of document.querySelectorAll('[data-profile-field]'))if(!field.disabled)try{readProfileInput(field);}catch{}
+function prepareProfileReview(scope) {
     const changes=profileChanges();
     state.profileReviewSelection=changes.filter(item=>!scope||typeof scope==='string'&&item.group===scope||Array.isArray(scope)&&scope.some(path=>item.id===path||item.id.startsWith(path+'.'))).map(item=>item.id);
-    state.profileCenterView='review';state.profileSearchQuery='';render();
+    state.profileCenterView='review';state.profileSearchQuery='';
+}
+function openProfileReview(scope=null) {
+    for(const field of document.querySelectorAll('[data-profile-field]'))if(!field.disabled)try{readProfileInput(field);}catch{}
+    if(state.profileCenterView!=='review')
+        state.profileReviewOrigin={key:pageViewKey(),query:state.profileSearchQuery,view:capturePageView()};
+    prepareProfileReview(scope);render();
+    document.querySelector('.profile-review .section-title')?.focus({preventScroll:true});
 }
 function bindProfileCenter() {
     if(!state.profileEditor)return;
     profileSavedValues();
     document.querySelectorAll('[data-profile-review]').forEach(button=>button.onclick=()=>openProfileReview());
     document.querySelectorAll('[data-profile-save-group]').forEach(button=>button.onclick=()=>openProfileReview(canonicalProfileGroup(state.profileGroup)));
-    document.querySelectorAll('[data-profile-review-close]').forEach(button=>button.onclick=()=>{state.profileCenterView='edit';render();});
-    document.querySelectorAll('[data-profile-review-field]').forEach(input=>input.onchange=()=>{
-        const selected=new Set(state.profileReviewSelection || []);if(input.checked)selected.add(input.dataset.profileReviewField);else selected.delete(input.dataset.profileReviewField);
-        state.profileReviewSelection=[...selected];
-        const all=document.querySelector('[data-profile-review-all]');if(all)all.checked=profileChanges().every(item=>selected.has(item.id));
-        const count=document.querySelector('[data-profile-selection-count]');if(count)count.textContent=`${selected.size} / ${profileChanges().length} ${busyText('项已选择','selected')}`;
-        const save=document.querySelector('[data-profile-save-selected]');if(save)save.disabled=!selected.size;
+    document.querySelectorAll('[data-profile-review-close]').forEach(button=>button.onclick=()=>{
+        const origin=state.profileReviewOrigin;
+        state.profileReviewOrigin=null;state.profileCenterView='edit';
+        const returning=origin?.key===pageViewKey();
+        state.profileSearchQuery=returning?origin.query:'';
+        render();
+        if(returning)restorePageView(origin.view);
+        if(document.activeElement===document.body)document.querySelector('[data-profile-review]')?.focus({preventScroll:true});
     });
-    document.querySelectorAll('[data-profile-review-all]').forEach(input=>input.onchange=()=>{state.profileReviewSelection=input.checked?profileChanges().map(item=>item.id):[];render();});
+    const selectAll=document.querySelector('[data-profile-review-all]');
+    if(selectAll) {
+        const fields=[...document.querySelectorAll('[data-profile-review-field]')];
+        const count=document.querySelector('[data-profile-selection-count]');
+        const save=document.querySelector('[data-profile-save-selected]');
+        const updateSelection=()=>{
+            const selected=fields.filter(input=>input.checked).map(input=>input.dataset.profileReviewField);
+            state.profileReviewSelection=selected;
+            selectAll.checked=selected.length===fields.length;
+            selectAll.indeterminate=selected.length>0&&!selectAll.checked;
+            const summary=`${selected.length} / ${fields.length} ${busyText('项已选择','selected')}`;
+            if(count.textContent!==summary)count.textContent=summary;
+            save.disabled=selected.length===0;
+        };
+        fields.forEach(input=>input.onchange=updateSelection);
+        selectAll.onchange=()=>{
+            fields.forEach(input=>{input.checked=selectAll.checked;});
+            updateSelection();
+        };
+        updateSelection();
+    }
     document.querySelectorAll('[data-profile-save-selected]').forEach(button=>button.onclick=()=>saveProfileSelected(profileChanges().filter(item=>(state.profileReviewSelection || []).includes(item.id)).map(item=>item.path)));
     document.querySelectorAll('[data-profile-revert]').forEach(button=>button.onclick=()=>{
         const item=profileChanges().find(change=>change.id===button.dataset.profileRevert);if(!item)return;
@@ -8866,6 +8969,7 @@ function profileHasUnsavedChanges() {
 }
 function clearProfileFormState() {
     state.profileFieldErrors = {}; state.profileRawInputs = {}; state.profileError = ''; state.profileSaveNotice = false;
+    state.profileReviewOrigin=null;
 }
 function restoreProfileFields() {
     for (const field of document.querySelectorAll('[data-profile-field]')) {
@@ -9283,21 +9387,43 @@ async function inspect(options = {}) {
     state.status = status; await save(); statusUI(); refreshConnectionPortControls();
     return true;
 }
-let navigationGeneration = 0;
-async function navigate(page) {
-    if (page === state.page) return;
+let navigationGeneration = 0, pendingNavigation = null;
+function activeNavigation() {
+    return pendingNavigation&&profileContextCurrent(pendingNavigation.context)?pendingNavigation:null;
+}
+function captureNavigationOrigin() {
+    return {page:state.page,route:studioRouteKey(),group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
+        scroll:document.querySelector('.content')?.scrollTop || 0,view:capturePageView()};
+}
+async function navigate(page, prepareView = null) {
+    const currentRequest=activeNavigation();
+    if(currentRequest?.page===page){
+        currentRequest.prepareView=prepareView;
+        return currentRequest.promise;
+    }
+    if (page === state.page && pendingNavigation?.page!==page) return;
     if (studioNavigationLocked(page)) return;
+    const request={page,prepareView,context:profileRequestContext(),origin:currentRequest?.origin || captureNavigationOrigin()};
+    pendingNavigation=request;
+    request.promise=completeNavigation(request);
+    try {return await request.promise;}
+    finally {if(pendingNavigation===request)pendingNavigation=null;}
+}
+async function completeNavigation(request) {
+    const {page}=request;
     const generation = ++navigationGeneration;
     if(document.querySelector('[data-profile-field]')) { try { collectProfileEditor(); } catch { /* Keep incomplete fields in the same Profile draft while navigating */ } }
     if (generation !== navigationGeneration) return;
-    capture(); await operation(save);
-    if (generation !== navigationGeneration) return;
+    capture(); request.context=profileRequestContext(); await operation(save);
+    const requestCurrent=()=>generation===navigationGeneration&&profileContextCurrent(request.context);
+    if (!requestCurrent()) return;
     await pageExit();
+    if (!requestCurrent()) return;
     if (state.page === 'profile_setup') state.createdProfileWizard = false;
-    const previousPage = state.page;
+    const previousPage = request.origin.page;
     state.page = page;
-    const context = profileRequestContext(), config = { ...state.config };
-    const current = () => generation === navigationGeneration && state.page === page && profileContextCurrent(context);
+    const config = { ...state.config };
+    const current = () => requestCurrent()&&state.page===page;
     try {
         if (page === 'lifecycle' && state.config.profile) {
             const readiness = await api.request('readiness', { config }); if (!current()) return;
@@ -9328,7 +9454,8 @@ async function navigate(page) {
         }
         if (['model', 'workbench', 'geometry', 'calibration','profile_setup','lifecycle','hardware'].includes(page) && !state.modelData && state.info?.available?.model) await operation(() => loadModelData());
         if (!current()) return;
-        // The same Profile draft survives navigation to response recording and back
+        // Give the destination its final group and focus before its first render.
+        request.prepareView?.();
         render();
         if (page === 'profile_setup') queueWorkbenchAdmittanceLoad();
     } catch (error) {

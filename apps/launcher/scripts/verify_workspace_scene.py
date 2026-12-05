@@ -131,6 +131,35 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertIn(['Body:l_link7', 'C:link7'], result['unavailable'])
         self.assertNotIn(['Body:l_link7', 'Body:r_link7'], result['unavailable'])
 
+    def test_explicit_collision_pairs_only_apply_within_one_model(self):
+        urdf = Path(self.folder.name) / 'fixture' / 'split.urdf'
+        tree = ET.parse(urdf)
+        for name in ('link5', 'link6'):
+            tree.find(f"link[@name='{name}']").append(tree.find("link[@name='link7']/collision"))
+        tree.write(urdf)
+        instances = [('A', 'split'), ('B', 'split')]
+        groups = [('a', 'A', 'split'), ('b', 'B', 'split')]
+        request = {'revision': self.configure(instances, groups), 'models': {'A': placement(0), 'B': placement(0)},
+                   'groups': {'a': sample(), 'b': sample()}, 'target': {'group': 'a', **sample()}}
+        baseline = self.probe.sample(request)
+        allowed_pair = ['A:link6', 'A:link7']
+        self.assertIn(allowed_pair, baseline['current']['contacts'])
+
+        sidecar = urdf.with_suffix('.srdf')
+        sidecar.write_text('<robot name="independent">'
+                           '<disable_collisions link1="link6" link2="link7" reason="Adjacent"/>'
+                           '</robot>')
+        request['revision'] = self.configure(instances, groups)
+        checked = self.probe.sample(request)
+        for preview in ('current', 'target'):
+            self.assertNotIn(allowed_pair, checked[preview]['contacts'])
+            self.assertIn(['A:link5', 'A:link7'], checked[preview]['contacts'])
+            self.assertIn(['A:link6', 'B:link7'], checked[preview]['contacts'])
+
+        sidecar.write_text(sidecar.read_text().replace('link7', 'unknown-link'))
+        with self.assertRaisesRegex(ValueError, 'invalid URDF link pair'):
+            self.configure(instances, groups)
+
     def test_description_import_creates_one_profile_with_named_chains(self):
         root = Path(self.folder.name)
         inspector = Inspector(ROOT)

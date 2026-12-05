@@ -70,8 +70,12 @@ app.whenReady().then(async()=>{
   await win.webContents.executeJavaScript("document.querySelector('.studio-page-body').scrollTop=1e6");await pause(100);
   const bottom=await win.webContents.executeJavaScript('window.profileLayoutGeometry()');
   checkGeometry(bottom,width,height);
-  const scroller=bottom.boxes.find(x=>x.class==='studio-page-body'),last=bottom.boxes.find(x=>x.class.includes('setup-main'));
-  if(scroller.scrollHeight>scroller.clientHeight+1)assert(scroller.bottom-last.bottom<=scroller.paddingBottom+2,'Page bottom must end at the real editor content');
+  const scroller=bottom.boxes.find(x=>x.class==='studio-page-body'),surface=bottom.boxes.find(x=>x.class.includes('profile-center'));
+  const editor=bottom.boxes.find(x=>x.class.includes('setup-editor'));
+  if(scroller.scrollHeight>scroller.clientHeight+1) {
+   assert(Math.abs(scroller.bottom-surface.bottom-scroller.paddingBottom)<=2,'Page bottom must end at the outer parameter surface');
+   assert(Math.abs(surface.bottom-editor.bottom-surface.paddingBottom)<=2,'Editor controls must retain the surface bottom inset');
+  }
   fs.writeFileSync(path.join(output,`${name}-${width}-bottom.png`),(await win.webContents.capturePage()).toPNG());
   const motion=await win.webContents.executeJavaScript(`(async()=>{
    const detail=window.profileLayoutDetail,summary=detail.querySelector(':scope > summary'),scroller=document.querySelector('.studio-page-body');

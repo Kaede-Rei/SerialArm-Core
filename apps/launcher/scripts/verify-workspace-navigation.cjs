@@ -98,7 +98,13 @@ async function verifyWorkspaces(){
  assert(previewToggle&&profilePreview,'Parameter heading exposes the reference model control');
  if(!profilePreview.open){previewToggle.click();await tick();}
  previewToggle.click();await tick();assert(!profilePreview.open&&previewToggle.textContent.includes('显示模型'),'Parameter heading collapses the model and updates its label');
- profilePreview.querySelector(':scope > summary').click();await tick();assert(profilePreview.open&&previewToggle.textContent.includes('收起模型'),'Opening from the model header updates the parameter heading control');
+ previewToggle.click();await tick();assert(profilePreview.open&&previewToggle.textContent.includes('收起模型'),'Parameter heading opens the reference model');
+ const summary=profilePreview.querySelector(':scope > summary');
+ summary.focus();summary.click();await tick();
+ assert(!profilePreview.open&&document.activeElement===previewToggle,'Collapsing the parameter preview restores focus to its visible heading control');
+ const previewDeadline=performance.now()+1500;
+ while(profilePreview.hasAttribute('data-layout-preview-moving')&&performance.now()<previewDeadline)await new Promise(requestAnimationFrame);
+ assert(getComputedStyle(profilePreview).visibility==='hidden','Collapsed parameter preview stays out of the way');
  window.seedWorkspace('calibration');await tick();
  assert(sharedReference(),'Calibration uses the shared model comparison and heading control');
  window.seedWorkspace('workbench','monitor');await tick();
@@ -139,7 +145,14 @@ async function verifyWorkspaces(){
  assert(!!deviceField&&state.studioHardwareObject==='bus:'+bus,'Selecting a hardware object opens its actual shared parameter field');
  deviceField.value='/dev/unsaved-workspace';deviceField.dispatchEvent(new Event('input',{bubbles:true}));
  assert(state.profileEditor===editor&&profileGet(editor,devicePath)==='/dev/unsaved-workspace'&&profileChanges().some(item=>item.id===deviceId),'Hardware field input updates the authoritative unsaved draft');
- await document.querySelector('[data-studio-review-scope]').onclick();await tick();
+ const renderedReview=[],prepareContentChange=window.serialArmStudio.prepareContentChange;
+ window.serialArmStudio.prepareContentChange=(host,...args)=>{
+  if(host.id==='page'&&state.page==='profile_setup')renderedReview.push(state.profileCenterView);
+  prepareContentChange(host,...args);
+ };
+ try{await document.querySelector('[data-studio-review-scope]').onclick();}finally{window.serialArmStudio.prepareContentChange=prepareContentChange;}
+ await tick();
+ assert(renderedReview.length===1&&renderedReview[0]==='review','A deep link renders the final review once without flashing the parameter editor',renderedReview);
  assert(state.page==='profile_setup'&&state.profileCenterView==='review'&&JSON.stringify(state.profileReviewSelection)===JSON.stringify([deviceId]),'Hardware review opens parameter center with only the selected object change checked',{selection:state.profileReviewSelection});
  assert(profileGet(state.profileEditor,otherPath)===1.234567&&JSON.stringify(profileSavedValues())===savedBefore,'Object-scoped review preserves unrelated draft values and saved defaults');
  const unrelatedReview=[...document.querySelectorAll('[data-profile-review-field]')].find(node=>node.dataset.profileReviewField===otherPath.join('.'));
@@ -166,6 +179,40 @@ async function verifyWorkspaces(){
  await studioReviewScope(['core.control.controller']);await tick();
  await document.querySelector('#profile-return-ready').onclick();await tick();
  assert(studioRouteKey()==='workbench:tuning','Shared response review returns to the tuning subpage');
+ // Both commissioning actions stay clickable while the destination loads.
+ window.seedWorkspace('lifecycle');onboardingOpenTask('mapping_safety','MIT');await tick();
+ const taskActions=[...document.querySelectorAll('[data-commissioning-task="mapping_safety"] [data-setup-target]')];
+ const mappingAction=taskActions.find(button=>JSON.parse(button.dataset.setupTarget).section==='mapping');
+ const safetyAction=taskActions.find(button=>JSON.parse(button.dataset.setupTarget).group==='safety');
+ assert(mappingAction&&safetyAction,'The real commissioning task exposes both parameter links');
+ const originalInspect=inspect,landingGroups=[];
+ let inspectedLanding,releaseLanding,landingInspects=0;
+ const inspectingLanding=new Promise(resolve=>{inspectedLanding=resolve;});
+ const landingGate=new Promise(resolve=>{releaseLanding=resolve;});
+ inspect=async(...args)=>{
+  if(state.page==='profile_setup'){landingInspects++;inspectedLanding();await landingGate;}
+  return originalInspect(...args);
+ };
+ window.serialArmStudio.prepareContentChange=(host,...args)=>{
+  if(host.id==='page'&&state.page==='profile_setup')landingGroups.push(state.profileGroup);
+  prepareContentChange(host,...args);
+ };
+ try{
+  const first=mappingAction.onclick();
+  await inspectingLanding;
+  assert(safetyAction.isConnected&&document.querySelector('#page').dataset.studioRoute==='lifecycle','The second action is sent while the first request is still loading');
+  const second=safetyAction.onclick();
+  releaseLanding();
+  await Promise.all([first,second]);
+ }finally{
+  releaseLanding();inspect=originalInspect;window.serialArmStudio.prepareContentChange=prepareContentChange;
+ }
+ assert(landingInspects===1&&JSON.stringify(landingGroups)===JSON.stringify(['safety'])&&state.profileGroup==='safety',
+  'Rapid setup links share the pending load and paint the latest requested group exactly once',{landingInspects,landingGroups});
+ assert(state.setupReturn?.page==='lifecycle','The later action retains the original visible route as its way back');
+ await document.querySelector('[data-commissioning-return]').onclick();await tick();
+ assert(studioRouteKey()==='lifecycle'&&state.onboarding.task==='mapping_safety'&&document.activeElement===document.querySelector('.onboarding-task-heading'),
+  'Returning from the latest setup link focuses the original commissioning task');
  // Event explanation consumes the same typed/string fault descriptions as alerts.
  window.seedWorkspace('workbench','monitor');await tick();
  state.session={state:'running',mode:'workbench',session_id:'fixture-events'};state.telemetry={robot_state:'INACTIVE'};

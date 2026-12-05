@@ -97,7 +97,7 @@ function studioNavigationHtml() {
     return `<section class="sidebar-nav-group"><nav aria-label="${busyText('工作流程','Workflow')}">${entries.slice(0,2).map(item).join('')}</nav><nav class="studio-areas" aria-label="${busyText('工作区','Workspaces')}">${entries.slice(2).map(item).join('')}</nav></section>`;
 }
 let studioRouteGeneration = 0;
-async function studioNavigate(route, {record=null}={}) {
+async function studioNavigate(route, {record=null,prepareView=null}={}) {
     if(route==='run')route='integration';
     if(route==='geometry-fixed')route='geometry:fixed';
     const csp=studioControlPath()==='CSP';
@@ -110,7 +110,10 @@ async function studioNavigate(route, {record=null}={}) {
     }
     if(!studioPages[route]||studioNavigationLocked(route))return false;
     if(route==='geometry:record'&&!record)return false;
-    if(studioRouteKey()===route&&$('page')?.dataset.studioRoute===route&&route!=='geometry:record')return true;
+    if(studioRouteKey()===route&&$('page')?.dataset.studioRoute===route&&route!=='geometry:record'){
+        if(prepareView){prepareView();render();}
+        return true;
+    }
     const generation=++studioRouteGeneration;
     const [prefix,subpage]=route.split(':');
     const target=studioPages[route];
@@ -139,8 +142,8 @@ async function studioNavigate(route, {record=null}={}) {
     }
     if(page==='run')state.mode=subpage;
     if(generation!==studioRouteGeneration)return false;
-    if(page!==state.page)await navigate(page);
-    else render();
+    if(page!==state.page||pendingNavigation?.page===page)await navigate(page,prepareView);
+    else {prepareView?.();render();}
     if(generation!==studioRouteGeneration)return false;
     if(state.page!==page){Object.assign(state,previous);return false;}
     if(route==='workbench:tuning'||route==='calibration:response')queueWorkbenchAdmittanceLoad();
@@ -211,8 +214,7 @@ function studioContextWorkspaceHtml(content,kind) {
     return workspaceLayoutHtml(content,{context:kind});
 }
 async function studioReviewScope(scope) {
-    await openSetupTarget({page:'profile_setup',field:scope[0]});
-    if(state.page==='profile_setup')openProfileReview(scope);
+    await openSetupTarget({page:'profile_setup',field:scope[0]},{reviewScope:scope});
 }
 function bindStudioWorkspaces(){
     document.querySelectorAll('[data-profile-field]').forEach(field=>{field.addEventListener('focus',()=>{let path;try{path=JSON.parse(field.dataset.profileField);}catch{return;}const names=state.profileEditor?.joint_names||[],joint=path.find(part=>names.includes(part));if(joint){state.studioContextJoint=joint;modelView?.select?.(joint);}});});

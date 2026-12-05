@@ -38,7 +38,7 @@ if(args.includes('--software')){app.commandLine.appendSwitch('use-gl','angle');a
 function setScene(scene,theme,language='zh-CN'){
  const data=window.studioUiData;
  if(window.studioFixtureRescue)graphicsState.effectiveMode='rescue';
- Object.assign(state,{page:['lifecycle-path','lifecycle-task','lifecycle-observation'].includes(scene)?'lifecycle':scene.startsWith('parameters-')?'profile_setup':scene.startsWith('calibration-')?'calibration':scene.startsWith('workbench-')?'workbench':scene,theme,language,config:{profile:data.editor.profile,profile_file:'/offline/robot_profiles.yaml',serial_port:'',baudrate:'',bus:'',resource_paths:''},info:structuredClone(data.info),profiles:[{name:data.editor.profile}],library:structuredClone(data.library),profileEditor:structuredClone(data.editor),capabilityProfile:structuredClone(data.editor),profileGroup:scene.split('-')[1]||'model',profileDirty:false,profileParkingPath:null,profileParkingKey:'',profileRawInputs:{},profileFieldErrors:{},readiness:{state:'configuring',checks:{},evidence:{},control_available:true},commissioningDrafts:{},commissioningResults:{},commissioningContext:null,onboarding:null,modelData:data.model?structuredClone(data.model):null,modelPositions:data.model?.native?.state?.positions?.slice()||[],modelSelection:data.model?.model?.links?.[0]?.name||'',telemetry:null,session:{state:'idle'},admittance:null,calibrationEntry:scene==='calibration-teaching'?'teaching':'gain',calibrationToolSelected:{teaching:null,gain:null,gravity:null,dynamics:null},calibrationRuntimeCandidates:{},modelCalibrationRecords:[],gainMode:'all',gainTuningMode:'quick',gainFinePurpose:'rigid',gainRequirements:{},teachTrajectories:[],geometryTrajectories:[],driverInspection:{plugin:'serial_arm_hardware_damiao',available:true,drivers:[{plugin:'serial_arm_hardware_damiao',available:true,label:'达妙 / Damiao'}]}});
+ Object.assign(state,{page:['lifecycle-path','lifecycle-task','lifecycle-mapping','lifecycle-observation'].includes(scene)?'lifecycle':scene.startsWith('parameters-')?'profile_setup':scene.startsWith('calibration-')?'calibration':scene.startsWith('workbench-')?'workbench':scene,theme,language,config:{profile:data.editor.profile,profile_file:'/offline/robot_profiles.yaml',serial_port:'',baudrate:'',bus:'',resource_paths:''},info:structuredClone(data.info),profiles:[{name:data.editor.profile}],library:structuredClone(data.library),profileEditor:structuredClone(data.editor),capabilityProfile:structuredClone(data.editor),profileGroup:scene.split('-')[1]||'model',profileDirty:false,profileParkingPath:null,profileParkingKey:'',profileRawInputs:{},profileFieldErrors:{},readiness:{state:'configuring',checks:{},evidence:{},control_available:true},commissioningDrafts:{},commissioningResults:{},commissioningContext:null,onboarding:null,modelData:data.model?structuredClone(data.model):null,modelPositions:data.model?.native?.state?.positions?.slice()||[],modelSelection:data.model?.model?.links?.[0]?.name||'',telemetry:null,session:{state:'idle'},admittance:null,calibrationEntry:scene==='calibration-teaching'?'teaching':'gain',calibrationToolSelected:{teaching:null,gain:null,gravity:null,dynamics:null},calibrationRuntimeCandidates:{},modelCalibrationRecords:[],gainMode:'all',gainTuningMode:'quick',gainFinePurpose:'rigid',gainRequirements:{},teachTrajectories:[],geometryTrajectories:[],driverInspection:{plugin:'serial_arm_hardware_damiao',available:true,drivers:[{plugin:'serial_arm_hardware_damiao',available:true,label:'达妙 / Damiao'}]}});
  if(scene==='calibration-result')state.calibrationToolSelected.gain={directory:'/offline/calibration-result',gain_candidate:structuredClone(data.candidate)};
  state.modelCalibrationOffline=null;state.idimReport=null;
  if(scene.startsWith('calibration-'))state.telemetry={joint_names:data.editor.joint_names,model_calibration:{workflow_kind:'gain',phase:scene==='calibration-result'?'complete':'idle',task_id:scene==='calibration-result'?data.candidate.task_id:'',gain_budget_source_duration_s:25,gain_target_budget_s:300,gain_time_budget_s:375,gain_elapsed_s:scene==='calibration-result'?239:0,gain_remaining_s:375}};
@@ -60,7 +60,7 @@ function setScene(scene,theme,language='zh-CN'){
  state.mode=scene==='run-ros'?'hardware':scene==='run-moveit'?'moveit':'terminal';
  if(scene.startsWith('run-'))state.page='run';
 
- if(['lifecycle','lifecycle-path','lifecycle-task','lifecycle-observation'].includes(scene)){
+ if(['lifecycle','lifecycle-path','lifecycle-task','lifecycle-mapping','lifecycle-observation'].includes(scene)){
   state.page='lifecycle';state.config={...state.config,...data.commissioning.config};state.readiness=structuredClone(data.commissioning.MIT);
   state.profileEditor=structuredClone(data.commissioning.editor);state.capabilityProfile=structuredClone(data.commissioning.editor);
   if(scene==='lifecycle-observation'){state.readiness=structuredClone(data.commissioning.CSP);state.profileEditor=structuredClone(data.commissioning.editorCSP);state.capabilityProfile=structuredClone(data.commissioning.editorCSP);}
@@ -72,6 +72,7 @@ function setScene(scene,theme,language='zh-CN'){
  renderedPage='';renderedPageViewKey='';shell();
  if(scene==='lifecycle-observation')onboardingOpenTask('observation_validation','CSP');
  if(scene==='lifecycle-task')onboardingOpenTask('model_connection','MIT');
+ if(scene==='lifecycle-mapping')onboardingOpenTask('mapping_safety','MIT');
  if(scene==='lifecycle-path')onboardingOpenTask('observation_validation','CSP');
  if(scene.startsWith('parameters-shutdown-')){const path=scene.endsWith('csp')?'CSP':'MIT';state.profileParkingPath=path;if(scene.endsWith('disabled'))state.profileEditor.core.shutdown.paths[path].enabled=false;render();}
  if(scene==='parameters-csp'){state.profileEditor.core.control.runtime.control_path='CSP';state.profileGroup='motion';render();}
@@ -480,7 +481,34 @@ async function testCommissioningCompletion(){
  assert(state.page==='profile_setup'&&!!document.querySelector('[data-commissioning-return]')&&document.querySelector('.commission-context').textContent.includes('关节映射与安全边界'),'task tools retain their exact commissioning context');
  await returnToCommissioning();await new Promise(r=>requestAnimationFrame(r));
  assert(state.page==='lifecycle'&&onboardingState().task==='mapping_safety'&&document.querySelector('[data-commissioning-task=mapping_safety]'),'returning from a tool refreshes and restores its exact task page');
+ const taskAction=(id,label)=>[...task(id).querySelectorAll('[data-setup-target]')].find(button=>button.textContent.trim()===label);
+ const openAction=async button=>{
+  if(!button)throw Error('Expected a commissioning tool action');
+  await openSetupTarget(JSON.parse(button.dataset.setupTarget));
+ };
+ const highlightedField=()=>document.querySelector('.setup-highlight [data-profile-field]');
+ const locatedField=()=>JSON.parse(highlightedField()?.dataset.profileField || '[]').join('.');
+ await openAction(taskAction('mapping_safety','检查默认增益'));
+ assert(state.profileGroup==='motion'&&locatedField().startsWith('core.control.controller.rigid.kp.')&&
+  highlightedField()?.closest('[data-gain-purpose="RIGID"]')?.open,'default gains opens the effective rigid MIT gain fields');
+ await returnToCommissioning();
+ await openAction(taskAction('mapping_safety','设置安全边界'));
+ assert(state.profileGroup==='safety'&&[...document.querySelectorAll('.profile-table-notes p')].some(note=>
+  note.textContent.includes('限位预留量')&&note.textContent.includes('有效行程的上下限各预留')&&note.textContent.includes('填 0')),
+  'position limit margin explains both ends of travel and the zero value');
+ await returnToCommissioning();
+ assert(!taskAction('gravity_verification','调整重力补偿比例'),'unconfirmed gravity task offers the initial verification tool');
+ state.readiness=await api.fixtureReadiness('gravity_confirmation',{confirmed:true});render();
+ assert(step('gravity_verification').completed&&taskAction('gravity_verification','重新验证重力补偿'),
+  'completed gravity task keeps a re-verification action');
+ await openAction(taskAction('gravity_verification','调整重力补偿比例'));
+ assert(state.profileGroup==='model'&&locatedField().startsWith('core.model.gravity_scale.')&&
+  state.commissioningContext.task==='gravity_verification','completed gravity task opens compensation scales directly in model parameters');
+ await returnToCommissioning();
+ state.readiness=await api.fixtureReadiness('gravity_confirmation',{confirmed:false});render();
  state.readiness=await api.fixtureReadiness('select_path',{path:'CSP'});state.commissioningViewedPath='CSP';state.profileEditor=await api.request('profile_editor_load',{config:state.config});state.capabilityProfile=structuredClone(state.profileEditor);state.commissioningDrafts={};render();
+ assert(taskAction('mapping_safety','检查位置跟踪上限')&&!taskAction('mapping_safety','检查默认增益'),
+  'CSP foundation task links to the position tracking limit');
  form=task('observation_validation');assert(form.querySelector('[data-commissioning-save]')&&form.querySelector('.commission-conditions').textContent.includes('实测'),'effort acceptance combines measured results and operator direction checks in one task');
  for(const node of form.querySelectorAll('[data-commissioning-check]')){node.checked=true;node.dispatchEvent(new Event('change',{bubbles:true}));}
  form.querySelector('[data-commissioning-save]').click();await wait(()=>!state.blockingBusy);
@@ -503,21 +531,38 @@ async function testCommissioningCompletion(){
 }
 async function testCommissioning(){
  const checks=await window.studioFixtureTestCommissioningViews(),assert=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);};
- setScene('calibration-observation','light');
- assert(!document.querySelector('[data-calibration-entry=gain]')&&!!document.querySelector('[data-calibration-entry=response]'),'CSP tools expose admittance tuning and omit MIT gain calibration');
- assert(!!document.querySelector('[data-calibration-begin=static]')&&!!document.querySelector('#calibration-capture'),'effort calibration owns its sampling controls');
- assert(!!document.querySelector('[data-profile-field]')&&document.querySelectorAll('[data-profile-field]').length===new Set([...document.querySelectorAll('[data-profile-field]')].map(n=>n.dataset.profileField)).size,'effort parameter draft uses unique shared fields');
- state.calibrationEntry='gravity';render();assert(!document.querySelector('#calibration-capture'),'gravity correction no longer hides effort calibration controls');
- setScene('calibration-response','light');
+ const routeLink=(directory,route)=>document.querySelector(`${directory} [data-studio-route="${route}"]`);
+ const motionTool=route=>routeLink('.studio-motion-directory',`calibration:${route}`);
+ setScene('lifecycle','light');
+ assert(await studioNavigate('motion')&&!!motionTool('gain')&&!motionTool('response'),'MIT motion directory exposes gain calibration and omits CSP response validation');
+ state.readiness=await api.fixtureReadiness('select_path',{path:'CSP'});
+ state.profileEditor=await api.request('profile_editor_load',{config:state.config});
+ state.capabilityProfile=structuredClone(state.profileEditor);
+ render();
+ assert(!!motionTool('response')&&!motionTool('gain'),'CSP motion directory exposes admittance response validation and omits MIT gain calibration');
+ assert(!await studioNavigate('calibration:gain')&&studioRouteKey()==='motion','CSP rejects the direct MIT gain route');
+ await motionTool('response').onclick();
+ assert(studioRouteKey()==='calibration:response','CSP response validation is reachable from the motion directory');
  const mass=document.querySelector('[data-profile-field='+JSON.stringify(JSON.stringify(['core','capability','admittance','controller','mass','joint1']))+']');
  assert(!!mass&&!!document.querySelector('#capability-response-chart'),'MDK editing and response recording share one workspace');
  mass.value='1.75';mass.dispatchEvent(new Event('input',{bubbles:true}));
  assert(state.profileEditor.core.capability.admittance.controller.mass.joint1===1.75,'response tuning edits the authoritative Profile draft');
  assert(document.querySelector('#admittance-validation-start').disabled,'bounded test remains unavailable without backend observation validation');
+ assert(await studioNavigate('observation'),'observation directory opens from response validation');
+ await routeLink('.studio-observation-directory','calibration:observation').onclick();
+ assert(studioRouteKey()==='calibration:observation','effort calibration is reachable from the observation directory');
+ assert(!!document.querySelector('[data-calibration-begin=static]')&&!!document.querySelector('#calibration-capture'),'effort calibration owns its sampling controls');
+ assert(!!document.querySelector('[data-profile-field]')&&document.querySelectorAll('[data-profile-field]').length===new Set([...document.querySelectorAll('[data-profile-field]')].map(n=>n.dataset.profileField)).size,'effort parameter draft uses unique shared fields');
+ assert(await studioNavigate('calibration:gravity')&&!document.querySelector('#calibration-capture'),'gravity correction omits the separate effort calibration controls');
+ assert(await studioNavigate('calibration:observation'),'effort calibration can reopen after gravity correction');
  state.session={state:'running',mode:'workbench'};state.telemetry={robot_state:'ACTIVE',control_path:'CSP'};state.readiness={modes_by_path:{CSP:{COMPLIANT:'configured',DRAG:'configured'}}};state.admittance={validation:{observation_validated:false,response_validated:false}};assert(!controlGainPurposeMayChange('COMPLIANT')&&!controlGainPurposeMayChange('DRAG'),'ordinary compliant and drag mode require measured backend permissions');state.admittance.validation={observation_validated:true,response_validated:true};assert(controlGainPurposeMayChange('COMPLIANT'),'measured backend permissions permit configured compliant mode');
- state.telemetry={joint_names:state.profileEditor.joint_names,calibration:{kind:'validation',phase:'collecting',captured:2,expected:5}};refreshObservationCalibrationControls();
- setScene('calibration-observation','light');state.telemetry.calibration={kind:'validation',phase:'collecting',captured:2,expected:5};refreshObservationCalibrationControls();
- assert(document.querySelector('#calibration-capture').disabled&&document.querySelector('#calibration-finish').disabled&&!document.querySelector('#calibration-cancel').disabled,'static capture prevents duplicate samples while cancellation remains reachable');
+ state.telemetry.joint_names=state.profileEditor.joint_names;
+ state.telemetry.calibration={kind:'validation',phase:'collecting',captured:2,expected:5};render();
+ document.querySelector('.single-calibration-tools [data-task-stage="validation"]').click();
+ assert(document.querySelector('#calibration-capture').closest('[data-task-panel="validation"]')?.hidden===false&&
+  document.querySelector('#calibration-capture').disabled&&document.querySelector('#calibration-finish').disabled&&!document.querySelector('#calibration-cancel').disabled,
+  'collecting a validation pose prevents duplicate samples while cancellation remains reachable');
+ await api.fixtureReadiness('select_path',{path:'MIT'});
  return checks;
 }
 async function testCalibrationNavigation(){
@@ -585,7 +630,7 @@ app.whenReady().then(async()=>{
    const shot=await win.webContents.capturePage(),png=shot.toPNG();if(shot.isEmpty()||png.length<10000)throw Error('Empty screenshot');
    const file=path.join(output,`${stem}${position?'-bottom':''}.png`);fs.writeFileSync(file,png);item.captures.push({file,scrollTop,bytes:png.length});
   }
-  if(['lifecycle-task','lifecycle-observation'].includes(scene)){
+  if(['lifecycle-task','lifecycle-mapping','lifecycle-observation'].includes(scene)){
    const scrollTop=await win.webContents.executeJavaScript(`(()=>{const task=[...document.querySelectorAll('.commission-task')].find(node=>node.getClientRects().length),target=task?.querySelector('.commission-task-section:last-child'),scroller=document.querySelector('[data-fixture-scroll]');if(!target)return 0;scroller.scrollTop+=target.getBoundingClientRect().top-scroller.getBoundingClientRect().top-16;return scroller.scrollTop;})()`);await settle();
    const file=path.join(output,`${stem}-actions.png`);fs.writeFileSync(file,(await win.webContents.capturePage()).toPNG());item.captures.push({file,scrollTop});
   }

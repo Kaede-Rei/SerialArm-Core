@@ -86,7 +86,7 @@
         // Keep the page header, navigation, preview and safety controls fixed.
         const setup=host.querySelector('.profile-settings');
         if(setup){
-            for(const selector of ['.setup-save-context','.setup-inspector','.setup-main']){
+            for(const selector of ['.setup-save-context','.setup-inspector','.setup-main','.profile-review']){
                 const node=setup.querySelector(selector);if(node)visit(node);
             }
             return targets;

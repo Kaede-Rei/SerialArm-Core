@@ -353,8 +353,12 @@
     function toggleWorkspacePreview(preview,event,opening = !preview.open,reveal = false) {
         changeWorkspacePreview(preview,()=>{
             if (workspaceFocus) setPreviewExpanded(preview,false);
-            if (!opening && preview.querySelector('.workspace-preview-body').contains(document.activeElement))
-                preview.querySelector('summary').focus({preventScroll:true});
+            if (!opening && preview.contains(document.activeElement)) {
+                const parameterToggle = preview.closest('[data-context-workspace="profile_setup"]') && $('[data-profile-toggle-model]');
+                if (parameterToggle) parameterToggle.focus({preventScroll:true});
+                else if (preview.querySelector('.workspace-preview-body').contains(document.activeElement))
+                    preview.querySelector('summary').focus({preventScroll:true});
+            }
             preview.open = opening;
         },event,opening && reveal);
         remember();

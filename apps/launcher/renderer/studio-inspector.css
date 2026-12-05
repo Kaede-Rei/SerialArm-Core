@@ -523,7 +523,6 @@
   min-block-size:36px; padding:6px 8px; border:0; background:transparent;
   color:var(--muted); font-size:13px; white-space:nowrap;
 }
-.actuator-id-radix[data-studio-segmented] > button:not(:disabled):is(:hover,:active) { background-color:transparent; }
 .actuator-id-radix > button:is(:hover,:focus-visible) { color:var(--text); }
 .actuator-id-radix > button[aria-pressed="true"] { color:var(--nav-active-fg); }
 .profile-hardware-mapping :is(.hint,.profile-joint-table) { margin-block:0; }

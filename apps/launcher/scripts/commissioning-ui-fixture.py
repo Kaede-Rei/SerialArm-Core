@@ -64,6 +64,10 @@ elif operation == 'select_path':
     core['control']['runtime']['control_path'] = params['path']
     core_path.write_text(yaml.safe_dump(core, sort_keys=False))
     result = library._readiness(config)
+elif operation == 'gravity_confirmation':
+    core['model']['gravity_model_validated'] = params['confirmed'] is True
+    core_path.write_text(yaml.safe_dump(core, sort_keys=False))
+    result = library._readiness(config)
 elif operation == 'observation':
     validation = {'independent': True, 'static_window_s': 15., 'pose_count': 5, 'friction_required': False,
                   'validated': params.get('passed', True), 'pass': [1] * len(names), 'scope_config': runtime_values(core)}

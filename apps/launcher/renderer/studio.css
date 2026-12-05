@@ -140,8 +140,10 @@ input:is([type=checkbox],[type=radio]):not(.parameter-switch input) {
 input[type=radio]:not(.parameter-switch input) { border-radius:50%; }
 input[type=checkbox]:not(.parameter-switch input)::before { content:''; width:8px; height:5px; border:solid var(--primary-on); border-width:0 0 2px 2px; transform:translateY(-1px) rotate(-45deg); visibility:hidden; }
 input[type=radio]:not(.parameter-switch input)::before { content:''; width:6px; height:6px; border-radius:50%; background:var(--primary-on); visibility:hidden; }
-input:is([type=checkbox],[type=radio]):not(.parameter-switch input):checked { background:var(--choice-checked-fill,var(--primary)); border-color:var(--choice-checked-fill,var(--primary)); }
+input:is([type=checkbox],[type=radio]):not(.parameter-switch input):checked,
+input[type=checkbox]:not(.parameter-switch input):indeterminate { background:var(--choice-checked-fill,var(--primary)); border-color:var(--choice-checked-fill,var(--primary)); }
 input:is([type=checkbox],[type=radio]):not(.parameter-switch input):checked::before { visibility:visible; }
+input[type=checkbox]:not(.parameter-switch input):indeterminate::before { height:0; border-width:0 0 2px; transform:none; visibility:visible; }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):hover > input,
 input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled:hover { --choice-fill:var(--hover); --choice-checked-fill:var(--primary-hover); --choice-border:var(--control-border-hover); }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):active > input,
@@ -202,12 +204,17 @@ summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px
 :root details.hardware-subgroup > summary > span { min-inline-size:0; }
 :root details.hardware-subgroup > summary > small { flex:none; margin-inline-start:auto; white-space:nowrap; }
 .button.icon { padding: 5px; }
+:is(.segmented,.workspace-tabs,.actuator-id-radix) {
+  --segment-hover:color-mix(in srgb,var(--nav-active-indicator) 18%,var(--subtle));
+  --segment-pressed:color-mix(in srgb,var(--nav-active-indicator) 27%,var(--subtle));
+}
 .segmented button { font-size:12px; }
-.segmented button.active { background: var(--card); color: var(--accent-text); box-shadow: inset 0 0 0 .5px var(--line); }
+.segmented button.active { background:transparent; color:var(--nav-active-fg); box-shadow:inset 0 0 0 1px var(--nav-active-indicator); }
 [data-studio-segmented] { position:relative; isolation:isolate; }
 [data-studio-segmented] > button { position:relative; z-index:1; }
 [data-studio-segmented] > label,[data-studio-segmented] > .switch-value { position:relative; z-index:1; }
 [data-studio-segmented] > .studio-segment-indicator { position:absolute; left:0; z-index:0; pointer-events:none; border:.5px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 1px 3px rgb(0 0 0 / 6%); }
+.segmented[data-studio-segmented] > .studio-segment-indicator { z-index:2; background:transparent; border-color:var(--nav-active-indicator); box-shadow:none; }
 [data-studio-segmented]:is(:not([data-studio-subpage-nav]),[data-studio-nav-axis="vertical"]) > .studio-segment-indicator { top:0; }
 [data-studio-segmented]:is(.segmented,.workspace-tabs,[data-studio-subpage-nav]) > button:is(.active,[aria-pressed="true"],[aria-selected="true"],[aria-current]) { background-color:transparent; box-shadow:none; }
 .mode-buttons[data-studio-segmented] > button:is(.active,[aria-pressed="true"]),
@@ -217,8 +224,9 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 .mode-card[data-studio-selection],.mode-card[data-studio-selection]:hover { --studio-card-base:var(--card); --studio-card-selected:var(--tint); background:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--studio-card-base)); border-color:color-mix(in srgb,var(--brand-solid) calc(var(--studio-selection) * 100%),var(--line)); transition:box-shadow var(--motion-feedback) var(--motion-ease); }
 .mode-card[data-studio-selection]:hover { --studio-card-base:var(--hover); --studio-card-selected:var(--nav-active-hover); }
 .mode-card[data-studio-selection]:active { --studio-card-base:var(--selected); --studio-card-selected:var(--nav-active-pressed); }
-[data-studio-segmented] > button:not(:disabled):not([aria-disabled="true"]):hover { background-color:var(--hover); }
-[data-studio-segmented] > button:not(:disabled):not([aria-disabled="true"]):active { background-color:var(--selected); }
+:is([data-studio-segmented],.segmented) > button:not(:disabled):not([aria-disabled="true"]):hover { background-color:var(--segment-hover,var(--hover)); }
+:is([data-studio-segmented],.segmented) > button:not(:disabled):not([aria-disabled="true"]):active { background-color:var(--segment-pressed,var(--selected)); }
+:is(.segmented,.workspace-tabs) > button:not(:disabled,[aria-disabled="true"],.active,[aria-pressed="true"]):hover { color:var(--text); }
 [data-studio-subpage-nav]:not([data-studio-nav-axis="vertical"]) > .studio-segment-indicator { top:auto; bottom:0; z-index:2; height:2px; border:0; border-radius:2px; background:var(--accent-text); box-shadow:none; }
 /* JS drives current height with the ATIL panel spring. Native open semantics
    and mounted editors are retained; hidden children are inert while closing. */

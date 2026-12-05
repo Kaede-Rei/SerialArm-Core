@@ -88,12 +88,6 @@
 .model-combination-tree label { width:100%; padding:4px 6px; border-radius:6px; cursor:pointer; }
 .model-combination-tree label:hover { background:var(--hover); }
 .model-combination-tree label span { min-width:0; overflow-wrap:anywhere; }
-.model-combination-tree input[type="checkbox"]:indeterminate {
-  background:var(--choice-checked-fill,var(--primary)); border-color:var(--choice-checked-fill,var(--primary));
-}
-.model-combination-tree input[type="checkbox"]:indeterminate::before {
-  height:0; border-width:0 0 2px; transform:none; visibility:visible;
-}
 .model-review .model-workspace { background:var(--card); }
 .model-review [data-layout-compact="true"] > .model-tree,.model-review [data-layout-compact="true"] > .model-inspector { max-width:calc(100% - 48px); }
 .model-review .model-inspector .inspector-data-group h5 { flex-wrap:wrap; gap:4px 8px; }

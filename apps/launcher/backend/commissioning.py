@@ -133,8 +133,8 @@ TASKS = {
         'label': '关节映射与安全边界', 'label_en': 'Joint mapping and safety limits',
         'stages': ('mapping_calibration', 'safety_setup'), 'config': ('hardware', 'safety', 'hold'),
         'instructions': [('失能并可靠支撑机械臂，按接线与模型填写电机 ID、方向、零位与比例', 'Support and disable the arm; configure motor IDs, directions, zeros and ratios from wiring and the model'),
-                         ('设置运动边界、初始保持和急停方式，下一步再进行受限运动', 'Configure motion limits, initial holding and emergency stopping before the next bounded-motion task')],
-        'actions': [('核对关节映射', 'Check joint mapping', {'page': 'profile_setup', 'group': 'mapping'}), ('设置安全边界', 'Set safety limits', {'page': 'profile_setup', 'group': 'safety'}), ('设置初始保持', 'Set initial holding', {'page': 'profile_setup', 'group': 'motion'})],
+                         ('核对运动边界与当前路径的保持参数，确认急停和失能方式', 'Review motion limits and holding settings for the current path, then confirm how to stop and disable')],
+        'actions': [('核对关节映射', 'Check joint mapping', {'page': 'profile_setup', 'group': 'mapping'}), ('设置安全边界', 'Set safety limits', {'page': 'profile_setup', 'group': 'safety'})],
         'checks': [_check('mapping_calibration', 'joint_ids', '关节与电机 ID 配置已按接线核对', label_en='Joint and motor ID settings match the wiring'), _check('mapping_calibration', 'directions', '方向、比例与零位配置已按模型和接线核对', label_en='Direction, ratio and zero settings match the model and wiring'), _check('safety_setup', 'limits'), _check('safety_setup', 'initial_drive'), _check('safety_setup', 'emergency_stop')],
     },
     'startup_hold': {
@@ -418,6 +418,17 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
             blockers.append('待核对关节：' + '、'.join(axes) if axes else f'尚有 {len(missing_manual)} 项人工检查未确认')
             blockers_en.append('Joints awaiting checks: ' + ', '.join(axes) if axes else f'{len(missing_manual)} operator checks remain')
         actions = [{**target, 'label': zh, 'label_en': en} for zh, en, target in spec['actions']]
+        if task == 'mapping_safety':
+            if viewed_path == 'MIT':
+                actions.append({'page': 'profile_setup', 'group': 'motion', 'field': 'core.control.controller.rigid.kp',
+                                'label': '检查默认增益', 'label_en': 'Review default gains'})
+            else:
+                actions.append({'page': 'profile_setup', 'group': 'safety', 'field': 'core.safety_policy.max_tracking_error',
+                                'label': '检查位置跟踪上限', 'label_en': 'Review position tracking limits'})
+        if task == 'gravity_verification' and gravity_validated:
+            actions[0].update(label='重新验证重力补偿', label_en='Verify gravity compensation again')
+            actions.append({'page': 'profile_setup', 'group': 'model', 'field': 'core.model.gravity_scale',
+                            'label': '调整重力补偿比例', 'label_en': 'Adjust gravity compensation scales'})
         live = 'feedback' if task == 'startup_hold' else 'observer' if task == 'observation_validation' else 'none'
         if live != 'none':
             requirements.append({'id': 'live:' + live, 'kind': 'live', 'live_kind': live, 'required': False,

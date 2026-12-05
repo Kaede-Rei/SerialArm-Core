@@ -6,8 +6,9 @@ def field_constraints(core, hardware=None, entry=None, joint_limits=None):
     names = (core.get('model') or {}).get('joint_names') or []
     result = {}
 
-    def add(path, minimum=None, maximum=None, *, positive=False, integer=False, choices=None, hint=''):
+    def add(path, minimum=None, maximum=None, *, positive=False, integer=False, choices=None, hint='', hint_en=''):
         value = {'hint': hint}
+        if hint_en: value['hint_en'] = hint_en
         if minimum is not None: value['min'] = minimum
         if maximum is not None: value['max'] = maximum
         if positive: value.update(min=0, exclusive_min=True)
@@ -52,7 +53,9 @@ def field_constraints(core, hardware=None, entry=None, joint_limits=None):
         axes('control.hold_compensation.' + key, minimum=0, hint='大于等于 0')
     for key in ('velocity_threshold', 'error_threshold'):
         axes('control.hold_compensation.' + key, positive=True, hint='大于 0；按各轴 SI 单位设置')
-    axes('safety_policy.position_margin', minimum=0, hint='非负；不能压空该轴有效行程')
+    axes('safety_policy.position_margin', minimum=0,
+        hint='在关节有效行程的上下限各预留这么多，缩小可下发的位置指令范围，填 0 沿用原有上下限',
+        hint_en='Inset both ends of the effective joint range by this amount to limit position commands. 0 keeps the original range. Leave some travel available')
     for key in ('max_acc', 'max_tracking_error', 'max_effort_override'):
         axes('safety_policy.' + key, positive=True, hint='大于 0；同时受模型与硬件有效边界约束')
     add('core.safety_policy.cmd_vel_scale', positive=True, maximum=1,
