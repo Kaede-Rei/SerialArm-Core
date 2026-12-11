@@ -39,6 +39,7 @@
 #include "serial_arm/robot.hpp"
 #include "serial_arm/runtime/control_runtime.hpp"
 #include "serial_arm/runtime/joint_motion.hpp"
+#include "serial_arm/runtime/taught_path.hpp"
 
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Cholesky>
@@ -2512,21 +2513,14 @@ private:
                 throw std::runtime_error("replay requires fresh control feedback");
             planned=*teach_replay_trajectory_;
         }
-        // Re-time both directions using the actual URDF/Safety limits
-        auto retimed=serial_arm::calibration_retime::plan(planned.positions,
-            cfg_.safety.limits.max_vel,cfg_.safety.limits.max_acc,cfg_.runtime.ctrl_frequency_hz,0.003,{});
-        planned.positions=std::move(retimed.positions);planned.sample_dt=retimed.sample_dt;
+        auto reference=serial_arm::taught_path::plan(planned.positions,cfg_.safety.limits.max_vel,
+            cfg_.safety.limits.max_acc, serial_arm::taught_path::default_tolerances(
+                dynamics_.get_info().joint_types,cfg_.safety.limits.max_vel,cfg_.runtime.ctrl_frequency_hz));
+        // Each axis uses a monotone cubic between its two checked knot values.
+        // Exact knot evaluation preserves a reversal even on a short movement.
+        planned.positions=reference.positions;
         if(!friction_trajectory_inside_safe_replay_range(planned))
             throw std::runtime_error(friction_trajectory_range_error(planned));
-        FrictionCalibrationTrajectory interpolated;
-        interpolated.sample_dt=planned.sample_dt/4.0;
-        for(std::size_t k=0;k+1<planned.positions.size();++k)
-            for(int quarter=0;quarter<4;++quarter)
-                interpolated.positions.push_back(serial_arm::calibration_retime::interpolate(
-                    planned.positions,static_cast<double>(k)+0.25*quarter,planned.sample_dt,1.0).position);
-        interpolated.positions.push_back(planned.positions.back());
-        if(!friction_trajectory_inside_safe_replay_range(interpolated))
-            throw std::runtime_error(friction_trajectory_range_error(interpolated));
         const bool reverse=(direction=="reverse"||direction=="return");
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -2553,26 +2547,32 @@ private:
             teach_replay_plan_=teach_replay_plan(direction,cycles);
             teach_replay_phase_.store(3);teach_replay_error_.clear();teach_replay_completed_.store(0);teach_replay_fault_interrupted_=false;
         }
-        teach_replay_worker_=std::thread([this,path=std::move(planned),direction,rate,cycles,profile,endpoint_dwell_s]() {
+        teach_replay_worker_=std::thread([this,path=std::move(reference),direction,rate,cycles,profile,endpoint_dwell_s]() {
             bool failed=false;
             const auto plan=teach_replay_plan(direction,cycles);
             const int passes=plan.total_passes;
             const bool first_reverse=plan.first_reverse;
             for(int pass=0;pass<passes && !teach_replay_stop_.load();++pass){
                 const bool reverse=first_reverse ? pass%2==0 : pass%2!=0;
-                auto ordered=path.positions;
-                if(reverse)std::reverse(ordered.begin(),ordered.end());
-                const auto count=ordered.size();
-                const double step=rate/(cfg_.runtime.ctrl_frequency_hz*path.sample_dt);
-                if(!std::isfinite(step)||step<=0.0){failed=true;break;}
-                double progress=0.0;
-                while(progress<static_cast<double>(count-1) && !teach_replay_stop_.load()){
-                    progress=std::min(progress+step,static_cast<double>(count-1));
-                    const auto sample=serial_arm::calibration_retime::interpolate(ordered,progress,path.sample_dt,rate);
+                const double step=rate/cfg_.runtime.ctrl_frequency_hz;
+                const double duration=path.times.back();
+                double elapsed=0;
+                std::size_t next=reverse ? path.times.size()-1 : 0;
+                while(!teach_replay_stop_.load()){
+                    const auto sample=serial_arm::taught_path::sample(path,elapsed,reverse,rate);
                     if(!model_calibration_send_reference(sample.position,sample.velocity,
                             false,nullptr,nullptr,true,profile==JointGainProfile::COMPLIANT)){
                         failed=!teach_replay_stop_.load();break;
                     }
+                    if(elapsed>=duration)break;
+                    // Emit visits even if a nominal control step straddles one.
+                    if(reverse) {
+                        while(next>0 && duration-path.times[next]<=elapsed) --next;
+                    } else {
+                        while(next+1<path.times.size() && path.times[next]<=elapsed) ++next;
+                    }
+                    const double next_visit=reverse ? duration-path.times[next] : path.times[next];
+                    elapsed=std::min(elapsed+step,next_visit);
                 }
                 if(failed)break;
                 // The dedicated contact-cycle starts at the safe recorded endpoint, plays
@@ -2581,7 +2581,7 @@ private:
                 const bool at_contact=(direction=="contact_cycle") ? reverse : !reverse;
                 if(at_contact && endpoint_dwell_s>0.0 && !teach_replay_stop_.load()) {
                     const auto hold_end=std::chrono::steady_clock::now()+std::chrono::duration<double>(endpoint_dwell_s);
-                    const JointVector target=ordered.back();
+                    const JointVector& target=reverse ? path.positions.front() : path.positions.back();
                     const JointVector zero_velocity(target.size(),0.0);
                     while(std::chrono::steady_clock::now()<hold_end && !teach_replay_stop_.load()) {
                         if(!model_calibration_send_reference(target,zero_velocity,
