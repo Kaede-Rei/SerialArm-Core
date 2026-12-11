@@ -1,5 +1,7 @@
 """Named joint trajectories stored under the owning Profile .serialarm directory"""
 from __future__ import annotations
+from bisect import bisect_left
+from contextlib import contextmanager
 import csv
 from datetime import datetime
 import hashlib
@@ -8,7 +10,10 @@ import math
 from pathlib import Path
 import re
 import shutil
+import tempfile
 import uuid
+from xml.etree import ElementTree
+import teach_record as record
 import zipfile
 
 
@@ -24,7 +29,7 @@ class TrajectoryLibrary:
 
     @staticmethod
     def _identity(scope):
-        return {key: value for key, value in scope.items() if key not in ('_storage_home', '_scoped')}
+        return {key: value for key, value in scope.items() if not key.startswith('_')}
 
     def folder(self, scope):
         home = scope.get('_storage_home')
@@ -47,11 +52,30 @@ class TrajectoryLibrary:
         return value
 
     @classmethod
-    def _new_folder(cls, base, name):
-        stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
-        target = base / (cls._slug(name) + '-' + stamp)
-        target.mkdir(parents=True, exist_ok=False)
-        return target
+    @contextmanager
+    def _staging(cls, base, name):
+        base.mkdir(parents=True, exist_ok=True)
+        stamp=datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+        final=base/(cls._slug(name)+'-'+stamp)
+        with tempfile.TemporaryDirectory(dir=base,prefix='.staging-') as dirname:
+            work=Path(dirname)/'record'
+            work.mkdir()
+            yield work,final
+            work.rename(final)
+
+    @staticmethod
+    def _write_meta(folder, meta):
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=folder, delete=False) as out:
+            temp=Path(out.name)
+            try:
+                json.dump(meta,out,ensure_ascii=False,separators=(',', ':'),allow_nan=False)
+            except Exception:
+                temp.unlink(missing_ok=True)
+                raise
+        try:
+            temp.replace(folder/'metadata.json')
+        finally:
+            temp.unlink(missing_ok=True)
 
     @staticmethod
     def scope(info, repository_root=None):
@@ -71,7 +95,8 @@ class TrajectoryLibrary:
                    'actuators': (hardware.get('damiao') or {}).get('actuators')}
         mapping_hash = hashlib.sha256(json.dumps(mapping, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
         root = Path(repository_root).resolve() if repository_root is not None else Path(__file__).resolve().parents[3]
-        return dict(profile=info['profile'], joints=model['joint_names'],
+        joint_types={j.get('name'):j.get('type') for j in ElementTree.parse(urdf).getroot().findall('joint')}
+        return dict(_joint_units=['m' if joint_types.get(name)=='prismatic' else 'rad' for name in model['joint_names']],profile=info['profile'], joints=model['joint_names'],
                     urdf_sha256=hashlib.sha256(urdf.read_bytes()).hexdigest(),
                     mapping_sha256=mapping_hash,
                     base_frame=model['base_frame'], tool_frame=model['tool_frame'],
@@ -136,9 +161,9 @@ class TrajectoryLibrary:
                     data = json.loads(meta_path.read_text(encoding='utf-8'))
                     if not isinstance(data, dict) or not isinstance(data.get('scope'), dict):
                         continue
-                    if data['scope'].get('profile') != scope['profile'] or not (meta_path.parent/'trajectory.csv').is_file():
+                    if data['scope'].get('profile') != scope['profile'] or not (meta_path.parent/record.DATA_FILES.get(data.get('input_type','teaching'),'')).is_file():
                         continue
-                    found.append({**data, **self.compatibility(scope, data), 'directory':str(meta_path.parent.resolve())})
+                    found.append({**record.summary(data), **self.compatibility(scope, data), 'directory':str(meta_path.parent.resolve())})
                 except (OSError, ValueError):
                     continue
         return sorted(found, key=lambda x: str(x.get('created_at', x.get('id',''))), reverse=True)
@@ -168,53 +193,85 @@ class TrajectoryLibrary:
         joints = (metadata.get('scope') or {}).get('joints')
         if not isinstance(joints, list) or not joints or not all(isinstance(name, str) and name for name in joints):
             raise ValueError('轨迹缺少有效关节名称，请检查记录文件')
-        summary = self.validate_csv(folder / 'trajectory.csv', joints)
-        return {**metadata, **summary, **self.compatibility(scope, metadata), 'directory': str(folder)}
+        record.update_summary(folder,metadata,check_hashes=True)
+        return {**record.summary(metadata), **self.compatibility(scope,metadata), 'directory':str(folder)}
 
     def preview(self, scope, record_id, fraction=0.0):
-        if isinstance(fraction, bool) or not isinstance(fraction, (int, float)) or not math.isfinite(fraction) or not 0 <= fraction <= 1:
+        if type(fraction) not in (int,float) or not math.isfinite(fraction) or not 0<=fraction<=1:
             raise ValueError('预览时间比例必须在 0 到 1 之间')
-        folder, metadata = self.ensure(scope, record_id, require_compatible=False)
-        trajectory = folder / 'trajectory.csv'
-        stat = trajectory.stat()
-        joints = (metadata.get('scope') or {}).get('joints')
-        cache_key = (str(trajectory), stat.st_mtime_ns, stat.st_size, tuple(joints) if isinstance(joints, list) else None)
-        if self._preview_cache is None or self._preview_cache[0] != cache_key:
-            summary = self.validate_csv(trajectory, joints)
-            with trajectory.open(newline='', encoding='utf-8') as stream:
-                reader = csv.reader(stream)
-                interval = float(next(reader)[1]); next(reader)
-                positions = [[float(value) for value in row] for row in reader]
-            self._preview_cache = (cache_key, positions, interval, summary)
-        _, positions, interval, summary = self._preview_cache
-        index = round(float(fraction) * (len(positions) - 1))
-        compatibility = self.compatibility(scope, metadata)
-        return {**summary, **compatibility, 'id': record_id, 'joint_names': metadata['scope']['joints'],
-                'positions': positions[index], 'sample_index': index, 'time_s': index * interval,
-                'sample_dt': interval, 'model_preview_available': compatibility['compatible']}
+        folder,meta=self.ensure(scope,record_id,require_compatible=False)
+        files=record.members(meta)
+        key=(str(folder),tuple((n,(folder/n).stat().st_mtime_ns,(folder/n).stat().st_size) for n in sorted(files)))
+        if not self._preview_cache or self._preview_cache[0]!=key:
+            self._preview_cache=(key,*record.data_rows(folder,meta))
+        _,positions,times,interval,_valid=self._preview_cache
+        if times:
+            target=fraction*times[-1]; right=min(len(times)-1,bisect_left(times,target))
+            i=right-1 if right and target-times[right-1]<times[right]-target else right
+        else:i=round(fraction*(len(positions)-1))
+        compatible=self.compatibility(scope,meta)
+        return {**record.summary(meta),**compatible,'joint_names':meta['scope']['joints'],'positions':positions[i],
+                'sample_index':i,'time_s':times[i] if times else None,'duration_s':times[-1] if times else None,
+                'sample_dt':interval,'model_preview_available':compatible['compatible']}
+
+    def events(self, scope, record_id, first=0, limit=100):
+        _,meta=self.ensure(scope,record_id,require_compatible=False)
+        if type(first)!=int or first<0 or type(limit)!=int or not 1<=limit<=256:raise ValueError('事件分页参数无效')
+        values=meta.get('events',[])
+        return {'events':values[first:first+limit],'count':len(values),'content_revision':meta.get('content_revision')}
+
+    def edit_events(self, scope, record_id, params):
+        folder,meta=self.ensure(scope,record_id)
+        if meta.get('content_revision')!=params.get('content_revision'):raise ValueError('轨迹版本已变化，请重新选择轨迹')
+        if meta.get('format_version',1)==1:
+            units=scope.get('_joint_units')
+            if not units:raise ValueError('无法确定轨迹关节单位')
+            meta.update(format_version=2,input_type='teaching',data_file='trajectory.csv',time_unit='s',
+                        time_source='nominal',units=units,pause_policy='geometry',events=[])
+        if 'pause_policy' in params:
+            if meta.get('input_type')!='teaching' or params['pause_policy'] not in ('preserve','geometry'):
+                raise ValueError('该输入不支持所选停顿策略')
+            meta['pause_policy']=params['pause_policy']
+        if 'pause_detection' in params:
+            if not isinstance(params['pause_detection'],dict):raise ValueError('无效停顿检测设置')
+            meta['pause_detection']=params['pause_detection']
+        events=[e for e in meta.get('events',[]) if e.get('origin')!='pause_candidate']
+        if params.get('delete_id'):
+            if all(e['id']!=params['delete_id'] for e in events):raise ValueError('未找到人工标记')
+            events=[e for e in events if e['id']!=params['delete_id']]
+        if 'event' in params:
+            new=params['event']
+            if not isinstance(new,dict):raise ValueError('无效事件')
+            events.append(dict(id=uuid.uuid4().hex,visit=max((e['visit'] for e in meta.get('events',[])),default=0)+1,
+                               type=new.get('type'),first=new.get('first'),last=new.get('last'),duration_s=new.get('duration_s',0)))
+        meta['events']=events
+        record.update_summary(folder,meta,check_hashes=True,detect=True)
+        self._write_meta(folder,meta)
+        return {**record.summary(meta),'directory':str(folder)}
 
     def save(self, scope, name, native, kind='general'):
-        name = self.validate_name(name)
-        if kind not in ('general', 'contact_first'):
-            raise ValueError('未知轨迹用途')
-        base = self.folder(scope);base.mkdir(parents=True,exist_ok=True)
-        key = uuid.uuid4().hex
-        target = self._new_folder(base,name)
-        try:
-            native.request('teach_replay_save',{'path':str(target/'trajectory.csv')},timeout=15)
-            summary = self.validate_csv(target/'trajectory.csv',scope['joints'])
-            meta = {'id':key,'name':name,'scope':self._identity(scope), 'kind':kind,
-                    'created_at':datetime.now().isoformat(timespec='seconds'),**summary}
-            (target/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
-            return {**meta,'directory':str(target)}
-        except Exception:
-            shutil.rmtree(target,ignore_errors=True)
-            raise
+        name=self.validate_name(name)
+        if kind not in ('general','contact_first'):raise ValueError('未知轨迹用途')
+        with self._staging(self.folder(scope),name) as (folder,final):
+            path=folder/'metadata.json'
+            native.request('teach_replay_save',{'path':str(folder/'trajectory.csv'),'manifest_path':str(path)},timeout=30)
+            meta=json.loads(path.read_text()) if path.exists() else {}
+            meta.update(id=uuid.uuid4().hex,name=name,scope=self._identity(scope),kind=kind,
+                        created_at=datetime.now().isoformat(timespec='seconds'))
+            if kind=='contact_first':
+                meta['pause_policy']='geometry'
+                meta['events']=[e for e in meta.get('events',[]) if e.get('origin')!='pause_candidate']
+            record.update_summary(folder,meta,detect=True)
+            self._write_meta(folder,meta)
+        return {**record.summary(meta),'directory':str(final)}
 
     def load(self,scope,record_id,native):
         folder,meta=self.ensure(scope,record_id)
-        native.request('teach_replay_load',{'path':str(folder/'trajectory.csv')},timeout=15)
-        return {**meta,'directory':str(folder)}
+        record.update_summary(folder,meta,check_hashes=True)
+        args={'path':str(folder/record.DATA_FILES[meta.get('input_type','teaching')])}
+        if meta.get('format_version')==2:args['manifest_path']=str(folder/'metadata.json')
+        native.request('teach_replay_load',args,timeout=30)
+        return {**record.summary(meta),'directory':str(folder)}
 
     def rename(self,scope,record_id,name):
         folder,meta=self.ensure(scope,record_id,require_compatible=False)
@@ -228,8 +285,8 @@ class TrajectoryLibrary:
                 if target.exists():raise ValueError('同名轨迹文件夹已存在')
                 folder.rename(target);new_folder=target
         meta['name']=name
-        (new_folder/'metadata.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
-        return {**meta, **self.compatibility(scope,meta),'directory':str(new_folder)}
+        self._write_meta(new_folder,meta)
+        return {**record.summary(meta), **self.compatibility(scope,meta),'directory':str(new_folder)}
 
     def remove(self,scope,record_id):
         folder,_=self.ensure(scope,record_id,require_compatible=False)
@@ -242,41 +299,51 @@ class TrajectoryLibrary:
         if destination and not output.is_dir():raise ValueError('请选择存在的导出目录')
         output.mkdir(parents=True,exist_ok=True)
         target=output/(self._slug(meta['name'])+'-'+meta['id']+'.zip')
-        with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.write(folder/'metadata.json','metadata.json')
-            archive.write(folder/'trajectory.csv','trajectory.csv')
+        files=record.members(meta)
+        for name in files:
+            size=(folder/name).stat().st_size
+            if size>record.ZIP_LIMIT:raise ValueError(f'{name} 大小 {size} 字节超过 30,000,000 字节归档限制，原始记录保留')
+        with tempfile.NamedTemporaryFile(dir=output,delete=False) as out:tmp=Path(out.name)
+        try:
+            with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED) as archive:
+                for name in sorted(files):archive.write(folder/name,name)
+            size=tmp.stat().st_size
+            if size>record.ZIP_LIMIT:raise ValueError(f'ZIP 大小 {size} 字节超过 30,000,000 字节，原始记录保留')
+            tmp.replace(target)
+        finally:tmp.unlink(missing_ok=True)
         return {'path':str(target),'directory':str(output)}
 
     def import_file(self,scope,source):
         source=Path(source).expanduser().resolve()
-        if not source.is_file() or source.stat().st_size>30_000_000:raise ValueError('导入文件不存在或超过 30 MB')
-        if source.suffix.lower()!='.zip':
-            raise ValueError('仅支持导入 SerialArm-Core 导出的轨迹 ZIP')
+        if not source.is_file() or source.stat().st_size>record.ZIP_LIMIT:raise ValueError('导入文件不存在或超过 30 MB')
+        if source.suffix.lower()!='.zip':raise ValueError('仅支持导入 SerialArm-Core 轨迹 ZIP')
         with zipfile.ZipFile(source) as archive:
-            names=archive.namelist()
-            if sorted(names)!=['metadata.json','trajectory.csv']:
-                raise ValueError('轨迹 ZIP 必须只包含 metadata.json 和 trajectory.csv')
-            if any(archive.getinfo(k).file_size>30_000_000 for k in names):raise ValueError('轨迹压缩包解压大小超限')
-            meta=json.loads(archive.read('metadata.json'))
-            if not isinstance(meta,dict) or not isinstance(meta.get('scope'),dict):
-                raise ValueError('轨迹 metadata.json 缺少有效来源记录')
-            if (meta.get('scope') or {}).get('profile')!=scope['profile']:raise ValueError('轨迹属于其他机械臂，请先切换到对应 Profile')
-            base=self.folder(scope);base.mkdir(parents=True,exist_ok=True)
+            infos=archive.infolist(); names={entry.filename for entry in infos}
+            if len(infos)!=len(names) or 'metadata.json' not in names:raise ValueError('归档清单缺失或成员重复')
+            for info in infos:
+                if info.file_size>record.ZIP_LIMIT:raise ValueError(f'{info.filename} 大小 {info.file_size} 字节超过归档限制')
+            raw=archive.read('metadata.json')
+            if len(raw)>record.ZIP_LIMIT:raise ValueError('metadata.json 展开大小超限')
+            meta=json.loads(raw)
+            if not isinstance(meta,dict) or not isinstance(meta.get('scope'),dict) or names!=record.members(meta):
+                raise ValueError('归档成员与版本或输入类型不匹配')
+            if meta['scope'].get('profile')!=scope['profile']:raise ValueError('轨迹属于其他机械臂')
             name=self.validate_name(meta.get('name'))
-            key=uuid.uuid4().hex
-            target=self._new_folder(base,name)
-            try:
-                (target/'trajectory.csv').write_bytes(archive.read('trajectory.csv'))
-                checked=self.validate_csv(target/'trajectory.csv',meta['scope']['joints'])
-                kind = meta.get('kind', 'general')
-                if kind not in ('general', 'contact_first'):
-                    raise ValueError('未知轨迹用途')
-                imported_at=datetime.now().isoformat(timespec='seconds')
-                record={**meta, 'id':key,'name':name,'scope':meta['scope'], 'kind':kind,
-                        'source_id':meta.get('source_id') or meta.get('id'),
-                        'created_at':meta.get('created_at') or imported_at,'imported_at':imported_at,**checked}
-                (target/'metadata.json').write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf-8')
-                return {**record, **self.compatibility(scope,record),'directory':str(target)}
-            except Exception:
-                shutil.rmtree(target,ignore_errors=True)
-                raise
+            if meta.get('kind','general') not in ('general','contact_first'):raise ValueError('未知轨迹用途')
+            if meta.get('format_version')==2 and self.compatibility(scope,meta)['compatible'] and scope.get('_joint_units') and meta.get('units')!=scope['_joint_units']:
+                raise ValueError('轨迹单位与当前机械臂不符')
+            with self._staging(self.folder(scope),name) as (folder,final):
+                for filename in names-{'metadata.json'}:
+                    with archive.open(filename) as f, (folder/filename).open('wb') as out:
+                        size=0
+                        while block:=f.read(262144):
+                            size+=len(block)
+                            if size>record.ZIP_LIMIT:raise ValueError(f'{filename} 展开大小超限')
+                            out.write(block)
+                        if size!=archive.getinfo(filename).file_size:raise ValueError(f'{filename} 展开长度不匹配')
+                record.update_summary(folder,meta,check_hashes=True,detect=True)
+                now=datetime.now().isoformat(timespec='seconds')
+                meta.update(id=uuid.uuid4().hex,name=name,kind=meta.get('kind','general'),source_id=meta.get('source_id') or meta.get('id'),
+                            created_at=meta.get('created_at') or now,imported_at=now)
+                self._write_meta(folder,meta)
+        return {**record.summary(meta), **self.compatibility(scope,meta),'directory':str(final)}

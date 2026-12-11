@@ -721,7 +721,7 @@ def main():
                             destination=params.get('destination') or None, expected_hashes=params.get('expected_hashes'))
                     else:
                         raise ValueError('未知几何标定操作')
-                elif method in ('trajectory_list','trajectory_select','trajectory_preview','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
+                elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_preview','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
                     config = active_workbench_config or config_values(params.get('config', {}))
                     info = inspector.inspect(config)
                     scope = trajectories.scope(info, ROOT)
@@ -730,6 +730,12 @@ def main():
                     elif method == 'trajectory_preview':
                         start_export_job(request, lambda scope=scope, record_id=record_id, fraction=params.get('fraction', 0): trajectories.preview(scope, record_id, fraction))
                         continue
+                    elif method == 'trajectory_events':
+                        result=trajectories.events(scope,record_id,params.get('first',0),params.get('limit',100))
+                    elif method == 'trajectory_edit_events':
+                        if native.status().get('state')=='running' and native.request('teach_replay_status',{},timeout=8).get('phase') in ('recording','playing'):
+                            raise ValueError('请先结束正在进行的示教或回放')
+                        result=trajectories.edit_events(scope,record_id,params)
                     elif method == 'trajectory_select':
                         result = trajectories.select(scope, record_id)
                         metadata = result

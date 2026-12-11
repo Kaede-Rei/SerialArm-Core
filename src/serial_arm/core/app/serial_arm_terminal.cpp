@@ -40,6 +40,7 @@
 #include "serial_arm/runtime/control_runtime.hpp"
 #include "serial_arm/runtime/joint_motion.hpp"
 #include "serial_arm/runtime/taught_path.hpp"
+#include "serial_arm/trajectory/teach_record.hpp"
 
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Cholesky>
@@ -1092,7 +1093,7 @@ public:
                         throw std::runtime_error("stop the active park operation before other commands");
                     if((teach_replay_phase_.load()==1 || teach_replay_phase_.load()==3) &&
                        method != "status" && method != "teach_replay_status" && method != "model_calibration_gain_plan" &&
-                       method != "teach_replay_record_stop" && method != "teach_replay_stop" &&
+                       method != "teach_replay_record_stop" && method != "teach_replay_record_mark" && method != "teach_replay_stop" &&
                        method != "deactivate" && method != "hold" && method != "shutdown")
                         throw std::runtime_error("stop the independent teaching or replay task before other commands");
 
@@ -1254,8 +1255,9 @@ public:
                     else if(method == "teach_replay_status") { emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_begin") { machine_teach_record_begin(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_stop") { machine_teach_record_stop(); emit_reply(id, machine_teach_replay_json()); }
-                    else if(method == "teach_replay_save") { machine_teach_save(params["path"].as<std::string>()); emit_reply(id, machine_teach_replay_json()); }
-                    else if(method == "teach_replay_load") { machine_teach_load(params["path"].as<std::string>()); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_record_mark") { machine_teach_record_mark(params); emit_reply(id,machine_teach_replay_json()); }
+                    else if(method == "teach_replay_save") { machine_teach_save(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_load") { machine_teach_load(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_play") { machine_teach_play(params["direction"].as<std::string>(), params["rate"].as<double>(), params["cycles"].as<int>(), params["confirmed"].as<bool>(), params["mode"].as<std::string>(), params["endpoint_dwell_s"] ? params["endpoint_dwell_s"].as<double>() : 0.0); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_stop") { machine_teach_replay_stop(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "model_calibration_teach_begin") {
@@ -2302,12 +2304,15 @@ private:
             out << '}';
         }
         out << ",\"interaction_mode\":\"" << to_string(robot_.get_impedance_mode()) << "\",\"control_path\":\"" << (robot_.get_control_path()==ControlPath::MIT ? "MIT" : "CSP") << '\"';
+        if(teach_replay_phase_.load()==1){out<<",\"record_session\":";machine_json_string(out,teach_record_session_);}
         out << ",\"has_trajectory\":" << (teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()?"true":"false")
             << ",\"fault_interrupted\":" << (teach_replay_fault_interrupted_?"true":"false");
         out << ",\"capabilities\":{\"contact_first_capture\":true,\"contact_cycle\":true,\"endpoint_dwell\":true}";
         if(teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()) {
             const auto& t = *teach_replay_trajectory_;
-            out << ",\"samples\":" << t.positions.size() << ",\"duration_s\":" << (t.positions.size()-1)*t.sample_dt;
+            out << ",\"samples\":" << t.positions.size() << ",\"duration_s\":";
+            if(teach_record_ && !teach_record_->times_s.empty())out<<teach_record_->times_s.back();else out<<"null";
+            if(teach_record_) {out<<",\"time_source\":";machine_json_string(out,teach_record_->time_source);}
             out << ",\"start\":";machine_json_joint_vector(out,t.positions.front());
             out << ",\"end\":";machine_json_joint_vector(out,t.positions.back());
         }
@@ -2353,6 +2358,51 @@ private:
             throw std::runtime_error("drag teaching requires fresh hardware feedback");
     }
 
+    void capture_teach_sample_locked(std::uint8_t source) {
+        if(!last_output_ || !teach_record_ || teach_replay_record_stop_.load())return;
+        auto& r=*teach_record_;
+        const auto& state=last_output_->actuator_state;
+        const auto n=cfg_.joint_names.size();
+        teach_record::Timing row;
+        row.source=source;row.cycle=cycle_counter_;row.ns=last_cycle_monotonic_ns_-teach_record_origin_;
+        for(std::size_t j=0;j<n;++j) {
+            const auto stamp=j<state.feedback_received_ns.size()?state.feedback_received_ns[j]:0;
+            row.receive_ns.push_back(stamp?static_cast<std::int64_t>(stamp)-static_cast<std::int64_t>(teach_record_origin_):0);
+            row.valid.push_back(stamp && j<state.feedback_timing_valid.size() && state.feedback_timing_valid[j]);
+        }
+        if(!r.timing.empty()) {
+            auto& last=r.timing.back();
+            const bool same_endpoint_measurement=(source!=2 || last.source!=2) &&
+                std::all_of(row.valid.begin(),row.valid.end(),[](auto valid){return valid!=0;}) &&
+                row.receive_ns==last.receive_ns && r.positions.back()==last_output_->joint_state.pos;
+            if(row.cycle==last.cycle || same_endpoint_measurement){last.source|=source;return;}
+        }
+        if(r.positions.size()>=teach_record::max_samples) {
+            teach_replay_record_stop_.store(true);teach_replay_phase_.store(4);
+            teach_replay_error_="teaching exceeds 300000 samples";return;
+        }
+        r.times_s.push_back(static_cast<double>(row.ns)*1e-9);
+        r.timing.push_back(std::move(row));r.positions.push_back(last_output_->joint_state.pos);
+    }
+
+    void machine_teach_record_mark(const YAML::Node& params) {
+        std::unique_lock<std::mutex> lock(mutex_);
+        if(teach_replay_phase_.load()!=1 || !teach_record_ || params["record_session"].as<std::string>("")!=teach_record_session_)
+            throw std::runtime_error("recording session changed or stopped");
+        require_drag_teaching_ready_locked(lock);
+        const auto& valid=last_output_->actuator_state.feedback_timing_valid;
+        if(valid.size()!=cfg_.joint_names.size() || !std::all_of(valid.begin(),valid.end(),[](auto bit){return bit!=0;}))
+            throw std::runtime_error("visit mark requires valid timed feedback");
+        const auto type=params["type"].as<std::string>();
+        const auto visit=teach_record_->events.size()+1;
+        const auto dwell=params["duration_s"].as<double>(0.0);
+        teach_record::Event e{"live-"+std::to_string(visit),type,0,0,visit,dwell};
+        teach_record::validate_event(e,1);
+        capture_teach_sample_locked(8);
+        if(teach_replay_phase_.load()!=1)throw std::runtime_error(teach_replay_error_);
+        e.first=e.last=teach_record_->positions.size()-1;
+        teach_record_->events.push_back(std::move(e));
+    }
     void machine_teach_record_begin() {
         machine_require_no_calibration("teach record");
         if(teach_replay_phase_.load() == 1 || teach_replay_phase_.load() == 3)
@@ -2366,113 +2416,91 @@ private:
             const auto result=runtime_.set_impedance_mode(robot_, JointImpedanceMode::DRAG);
             if(!result){teach_restore_controls_locked();throw machine_robot_error("teach drag",result.error());}
             clear_command_sources();teach_replay_fault_interrupted_=false;
-            teach_replay_plan_.reset();teach_replay_trajectory_.reset(); teach_replay_record_start_=last_output_->joint_state.pos; teach_replay_error_.clear();
-            teach_replay_record_stop_.store(false);
-            teach_replay_phase_.store(1);
-            teach_replay_completed_.store(0);
+            teach_replay_plan_.reset();teach_replay_trajectory_.reset();teach_replay_error_.clear();
+            teach_record_=std::make_shared<teach_record::Record>();
+            teach_record_->sample_dt=4.0/cfg_.runtime.ctrl_frequency_hz;
+            teach_record_->time_source="observed";teach_record_->pause_policy="preserve";
+            teach_record_origin_=last_cycle_monotonic_ns_;
+            teach_record_session_=std::to_string(teach_record_origin_);
+            teach_record_first_cycle_=cycle_counter_;
+            teach_replay_record_stop_.store(false);teach_replay_phase_.store(1);teach_replay_completed_.store(0);
+            capture_teach_sample_locked(1);
         }
-        teach_replay_worker_=std::thread([this] {
-            auto recorded=collect_friction_drag_trajectory_until_stop(teach_replay_record_stop_);
-            std::lock_guard<std::mutex> lock(mutex_);
-            if(recorded && !teach_replay_record_start_.empty()) {
-                // Preserve the physical pose at record_begin as the contact endpoint
-                // The first scheduled recorder sample may arrive after dragging starts
-                recorded->positions.insert(recorded->positions.begin(),teach_replay_record_start_);
-            }
-            teach_replay_record_start_.clear();
-            const bool interrupted=teach_replay_fault_interrupted_ || robot_.get_state()!=RobotState::ACTIVE;
-            if(recorded && friction_trajectory_inside_safe_replay_range(*recorded,false)) {
-                teach_replay_trajectory_=std::move(*recorded);
-                teach_replay_phase_.store(interrupted?4:2);
-            } else {
-                if(teach_replay_error_.empty())teach_replay_error_=recorded?friction_trajectory_range_error(*recorded,false):"trajectory is too short";
-                teach_replay_phase_.store(4);
-            }
-            if(interrupted) {
-                if(teach_replay_error_.empty())teach_replay_error_="teaching interrupted before completion";
-                teach_restore_controls_locked();
-            }
-        });
     }
 
     void machine_teach_record_stop() {
-        if(teach_replay_phase_.load()!=1 && teach_replay_phase_.load()!=4)
-            throw std::runtime_error("not recording a trajectory");
-        // Capture the latest physical joint position at the marked recording endpoint
-        // before waiting for the recording worker to finish
-        JointVector marked_endpoint;
+        std::shared_ptr<teach_record::Record> recorded;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            if(last_output_ && robot_.get_state()==RobotState::ACTIVE)
-                marked_endpoint=last_output_->joint_state.pos;
-        }
-        teach_replay_record_stop_.store(true);cycle_cv_.notify_all();
-        if(teach_replay_worker_.joinable())teach_replay_worker_.join();
-        std::lock_guard<std::mutex> lock(mutex_);
-        if(teach_replay_phase_.load()==2 && teach_replay_trajectory_ &&
-                !marked_endpoint.empty() &&
-                marked_endpoint.size()==teach_replay_trajectory_->positions.back().size()) {
-            teach_replay_trajectory_->positions.push_back(std::move(marked_endpoint));
-            if(!friction_trajectory_inside_safe_replay_range(*teach_replay_trajectory_,false)) {
-                teach_replay_error_=friction_trajectory_range_error(*teach_replay_trajectory_,false);
-                teach_replay_trajectory_.reset();
-                teach_replay_phase_.store(4);
+            const auto phase=teach_replay_phase_.load();
+            if((phase!=1 && phase!=4) || !teach_record_)throw std::runtime_error("not recording a trajectory");
+            if(phase==1 && robot_.get_state()==RobotState::ACTIVE)capture_teach_sample_locked(4);
+            teach_replay_record_stop_.store(true);
+            recorded=teach_record_;
+            if(robot_.get_state()==RobotState::ACTIVE) {
+                const auto hold=runtime_.set_impedance_mode(robot_,JointImpedanceMode::RIGID,Robot::Clock::now(),HoldTargetPolicy::CAPTURE_MEASURED);
+                if(!hold){teach_restore_controls_locked();throw machine_robot_error("teach recording hold",hold.error());}
             }
+            teach_restore_controls_locked();
         }
-        if(robot_.get_state()==RobotState::ACTIVE) {
-            const auto hold=runtime_.set_impedance_mode(robot_, JointImpedanceMode::RIGID,Robot::Clock::now(),HoldTargetPolicy::CAPTURE_MEASURED);
-            if(!hold){teach_restore_controls_locked();throw machine_robot_error("teach recording hold",hold.error());}
+        // Snapshot ownership is stable after recording stops. Keep whole-path work outside the cycle lock.
+        FrictionCalibrationTrajectory trajectory{recorded->positions,recorded->sample_dt};
+        const auto error=trajectory.positions.size()<20?"trajectory is too short":friction_trajectory_range_error(trajectory,false);
+        if(error.empty())teach_record::detect_recorded_pauses(*recorded);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(!error.empty()) {
+            teach_replay_error_=error;teach_replay_phase_.store(4);
+        } else {
+            teach_replay_trajectory_=std::move(trajectory);
+            if(teach_replay_phase_.load()==1 && teach_replay_error_.empty())teach_replay_phase_.store(2);
         }
-        teach_restore_controls_locked();
     }
 
-    void machine_teach_save(const std::string& filename) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if(teach_replay_phase_.load()!=2 || !teach_replay_trajectory_)
-            throw std::runtime_error("no completed teaching trajectory to save");
+    void machine_teach_save(const std::string& filename,const std::string& manifest) {
+        std::shared_ptr<const teach_record::Record> r;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            if(teach_replay_phase_.load()!=2 || !teach_record_)throw std::runtime_error("no completed teaching trajectory to save");
+            r=teach_record_;
+        }
         const std::filesystem::path path(filename);
-        if(path.extension()!=".csv" || !std::filesystem::is_directory(path.parent_path()))
-            throw std::runtime_error("invalid output path");
-        std::ofstream out(path,std::ios::trunc);
-        if(!out)throw std::runtime_error("unable to write trajectory");
-        out << std::setprecision(17) << "sample_dt," << teach_replay_trajectory_->sample_dt << '\n';
-        for(std::size_t j=0;j<cfg_.joint_names.size();++j){if(j)out << ',';out << cfg_.joint_names[j];}out << '\n';
-        for(const auto& row:teach_replay_trajectory_->positions){
-            for(std::size_t j=0;j<row.size();++j){if(j)out << ',';out << row[j];}out << '\n';
+        if(path.extension()!=".csv" || !std::filesystem::is_directory(path.parent_path()))throw std::runtime_error("invalid output path");
+        if(r->input_type!="teaching")throw std::runtime_error("use the imported source record to export timed trajectories or waypoints");
+        std::ofstream out(path);
+        out<<std::setprecision(17)<<"sample_dt,"<<r->sample_dt<<'\n';
+        for(std::size_t j=0;j<cfg_.joint_names.size();++j){if(j)out<<',';out<<cfg_.joint_names[j];}out<<'\n';
+        for(const auto& q:r->positions){for(std::size_t j=0;j<q.size();++j){if(j)out<<',';out<<q[j];}out<<'\n';}
+        out.close();if(!out)throw std::runtime_error("failed to write complete trajectory");
+        if(manifest.empty())return;
+        const std::filesystem::path meta_path(manifest);
+        if(meta_path.parent_path()!=path.parent_path() || meta_path.filename()!="metadata.json")throw std::runtime_error("invalid recording manifest path");
+        if(!r->timing.empty())teach_record::write_timing(path.parent_path()/"timing.bin",r->timing,cfg_.joint_names.size());
+        std::ofstream meta(meta_path);
+        meta<<std::setprecision(17)<<"{\"format_version\":2,\"input_type\":\"teaching\",\"time_unit\":\"s\",\"data_file\":\"trajectory.csv\",\"time_source\":";
+        machine_json_string(meta,r->time_source);meta<<",\"pause_policy\":";machine_json_string(meta,r->pause_policy);
+        if(!r->timing.empty())meta<<",\"timing_file\":\"timing.bin\"";
+        meta<<",\"units\":[";
+        const auto& types=dynamics_.get_info().joint_types;
+        for(std::size_t j=0;j<types.size();++j){if(j)meta<<',';machine_json_string(meta,types[j]=="prismatic"?"m":"rad");}
+        meta<<"],\"events\":[";
+        for(std::size_t k=0;k<r->events.size();++k){
+            if(k)meta<<',';
+            const auto& e=r->events[k];meta<<"{\"id\":";machine_json_string(meta,e.id);
+            meta<<",\"type\":";machine_json_string(meta,e.type);meta<<",\"first\":"<<e.first<<",\"last\":"<<e.last
+                <<",\"visit\":"<<e.visit<<",\"duration_s\":"<<e.duration_s<<",\"origin\":";machine_json_string(meta,e.origin);meta<<'}';
         }
-        if(!out)throw std::runtime_error("failed to write complete trajectory");
+        meta<<"]}";meta.close();if(!meta)throw std::runtime_error("failed to write recording manifest");
     }
 
-    void machine_teach_load(const std::string& filename) {
-        if(teach_replay_phase_.load()==1 || teach_replay_phase_.load()==3)
-            throw std::runtime_error("stop active recording or replay before loading");
+    void machine_teach_load(const std::string& filename,const std::string& manifest) {
+        if(teach_replay_phase_.load()==1 || teach_replay_phase_.load()==3)throw std::runtime_error("stop active recording or replay before loading");
         if(teach_replay_worker_.joinable())teach_replay_worker_.join();
-        std::ifstream file(filename);if(!file)throw std::runtime_error("trajectory file unavailable");
-        std::string line;std::getline(file,line);
-        if(line.rfind("sample_dt,",0)!=0)throw std::runtime_error("invalid trajectory sample interval header");
-        FrictionCalibrationTrajectory trajectory;
-        trajectory.sample_dt=std::stod(line.substr(10));
-        if(!std::isfinite(trajectory.sample_dt)||trajectory.sample_dt<0.001||trajectory.sample_dt>1.0)
-            throw std::runtime_error("trajectory sample interval is outside supported limits");
-        std::getline(file,line);std::ostringstream header;
-        for(std::size_t i=0;i<cfg_.joint_names.size();++i){if(i)header << ',';header<<cfg_.joint_names[i];}
-        if(line!=header.str())throw std::runtime_error("trajectory joint names or order differ from the loaded Profile");
-        while(std::getline(file,line)) {
-            if(line.empty())continue;
-            JointVector row;std::istringstream in(line);std::string item;
-            while(std::getline(in,item,',')){
-                std::size_t used=0;double value=std::stod(item,&used);
-                if(used!=item.size()||!std::isfinite(value))throw std::runtime_error("invalid trajectory position");
-                row.push_back(value);
-            }
-            if(row.size()!=cfg_.joint_names.size())throw std::runtime_error("trajectory joint column count mismatch");
-            trajectory.positions.push_back(std::move(row));
-            if(trajectory.positions.size()>300000)throw std::runtime_error("trajectory has too many samples");
-        }
-        if(trajectory.positions.size()<20 || !friction_trajectory_inside_safe_replay_range(trajectory,false))
-            throw std::runtime_error(trajectory.positions.size()<20?"trajectory is too short":friction_trajectory_range_error(trajectory,false));
+        auto parsed=std::make_shared<teach_record::Record>(teach_record::read_record(filename,manifest,cfg_.joint_names,dynamics_.get_info().joint_types));
+        FrictionCalibrationTrajectory trajectory{parsed->positions,parsed->sample_dt};
+        if(!friction_trajectory_inside_safe_replay_range(trajectory,false))throw std::runtime_error(friction_trajectory_range_error(trajectory,false));
         std::lock_guard<std::mutex> lock(mutex_);
-        teach_replay_plan_.reset();teach_replay_completed_.store(0);teach_replay_trajectory_=std::move(trajectory);teach_replay_phase_.store(2);teach_replay_error_.clear();teach_replay_fault_interrupted_=false;
+        teach_record_=std::move(parsed);teach_replay_plan_.reset();teach_replay_completed_.store(0);
+        teach_replay_trajectory_=std::move(trajectory);teach_replay_phase_.store(2);teach_replay_error_.clear();teach_replay_fault_interrupted_=false;
     }
 
     void machine_teach_replay_stop() {
@@ -2511,6 +2539,8 @@ private:
             const auto now_ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Robot::Clock::now().time_since_epoch()).count());
             if(!feedback_time_ns_ || now_ns<feedback_time_ns_ || now_ns-feedback_time_ns_>150000000)
                 throw std::runtime_error("replay requires fresh control feedback");
+            if(teach_record_ && teach_record_->input_type=="timed")
+                throw std::runtime_error("timed trajectories require execution on their declared source clock");
             planned=*teach_replay_trajectory_;
         }
         auto reference=serial_arm::taught_path::plan(planned.positions,cfg_.safety.limits.max_vel,
@@ -8959,6 +8989,7 @@ private:
             out << '}';
         }
         out << ",\"interaction_mode\":\"" << to_string(robot_.get_impedance_mode()) << "\",\"control_path\":\"" << (robot_.get_control_path()==ControlPath::MIT ? "MIT" : "CSP") << '\"';
+        if(teach_replay_phase_.load()==1){out<<",\"record_session\":";machine_json_string(out,teach_record_session_);}
         out << ",\"has_trajectory\":" << (teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()?"true":"false")
             << ",\"fault_interrupted\":" << (teach_replay_fault_interrupted_?"true":"false");
         if(teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()) {
@@ -9231,6 +9262,7 @@ private:
                 feedback_time_ns_=std::isfinite(measured_feedback_age_ms(*last_output_)) ?
                     *std::min_element(stamps.begin(),stamps.end()) : 0;
                 ++cycle_counter_;
+                if(teach_replay_phase_.load()==1 && (cycle_counter_-teach_record_first_cycle_)%4==0)capture_teach_sample_locked(2);
                 motion_.update(*last_output_,cfg_.safety.state_timeout_s*1000.0);
                 record_model_calibration_cycle(*last_output_,Robot::TimePoint(std::chrono::nanoseconds(step.monotonic_ns)));
                 cycle_cv_.notify_all();
@@ -11890,7 +11922,9 @@ private:
     std::atomic<int> teach_replay_completed_{0};
     std::thread teach_replay_worker_;
     std::optional<FrictionCalibrationTrajectory> teach_replay_trajectory_;
-    JointVector teach_replay_record_start_;
+    std::shared_ptr<teach_record::Record> teach_record_;
+    std::uint64_t teach_record_origin_{},teach_record_first_cycle_{};
+    std::string teach_record_session_;
     std::string teach_replay_error_;
     bool teach_replay_fault_interrupted_{false};
     bool teach_controls_active_{false};
