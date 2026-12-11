@@ -1614,16 +1614,16 @@ function gainCheckLabel(key, fallback) {
     const en = {tracking:'Trajectory following',hold:'Position hold',hold_compensation:'Hold compensation state',drag:'Stable dragging',native_tracking:'Native impedance tracking',admittance_tracking:'Model admittance tracking'};
     return state.language === 'en' ? en[key] || key : fallback || key;
 }
-function showReadinessReview(stage) {
+function showReadinessReview(stage, { fromVerification = false } = {}) {
     const task=state.readiness?.commissioning?.groups?.flatMap(group=>group.steps || []).find(step=>step.id===stage || step.review_stages?.includes(stage));
-    if(task){state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:task.id,path:state.readiness.commissioning.selected_path};return operation(returnToCommissioning);}
+    if(task&&!fromVerification){state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:task.id,path:state.readiness.commissioning.selected_path};return operation(returnToCommissioning);}
     const definition=state.readiness?.review_requirements?.[stage] || readinessReviews[stage]; if (!definition) return;
     const review={...definition,title:state.language==='en'?definition.title_en || definition.title:definition.title,keys:state.language==='en'?definition.keys_en || definition.keys:definition.keys};
     const dialog = $('confirm-dialog');
     const step=state.readiness?.commissioning?.groups?.flatMap(group=>group.steps || []).find(item=>item.id===stage);
     const previous = step?.source?.historical || state.readiness?.evidence?.[(state.readiness?.commissioning?.selected_path || referenceBehavior())+':'+stage] || state.readiness?.evidence?.[stage] || {};
     const recorded = previous.observations || {};
-    dialog.innerHTML = `<h3>${esc(review.title)}　${busyText('检查记录','Inspection record')}</h3><p class="hint">${busyText('记录本次观察结果与日志位置','Record observations and log locations')}${stage === 'gravity_verification' ? busyText('；已完成的原生验证将另存实测结果','; completed native verification is recorded separately') : ''}</p><div class="readiness-review-items">${review.keys.map(([name, label]) => `<label><input type="checkbox" data-review-key="${name}" ${recorded[name] === true ? 'checked' : ''}>${esc(state.readiness?.review_requirements?.[stage]?label:readinessReviewText(stage,name,label))}</label>`).join('')}</div><label class="field"><span>${busyText('检查记录','Inspection notes')}</span><textarea id="readiness-review-note" rows="3" maxlength="600" placeholder="${busyText('选填，记录观察结果或日志位置','Optional observations or log location')}">${esc(previous.note || '')}</textarea></label><div class="actions"><button class="button" id="readiness-review-cancel">${t('cancel')}</button><button class="button primary" id="readiness-review-submit">${busyText('保存记录','Save record')}</button></div>`;
+    dialog.innerHTML = `<h3>${esc(review.title)}　${busyText('检查记录','Inspection record')}</h3><p class="hint">${busyText('记录本次观察结果与日志位置','Record observations and log locations')}${stage === 'gravity_verification' ? busyText('，采样数据与 Profile 一致时会保存实测验收','. Matching sample evidence is saved with the hardware verification') : ''}</p><div class="readiness-review-items">${review.keys.map(([name, label]) => `<label><input type="checkbox" data-review-key="${name}" ${recorded[name] === true ? 'checked' : ''}>${esc(state.readiness?.review_requirements?.[stage]?label:readinessReviewText(stage,name,label))}</label>`).join('')}</div><label class="field"><span>${busyText('检查记录','Inspection notes')}</span><textarea id="readiness-review-note" rows="3" maxlength="600" placeholder="${busyText('选填，记录观察结果或日志位置','Optional observations or log location')}">${esc(previous.note || '')}</textarea></label><div class="actions"><button class="button" id="readiness-review-cancel">${t('cancel')}</button><button class="button primary" id="readiness-review-submit">${busyText('保存记录','Save record')}</button></div>`;
     showWorkspaceDialog(dialog);
     $('readiness-review-cancel').onclick = () => dialog.close();
     $('readiness-review-submit').onclick = () => {
@@ -1632,6 +1632,15 @@ function showReadinessReview(stage) {
         dialog.close();
         blockingOperation(busyText('正在保存检查记录','Saving inspection record'), async () => {
             state.readiness = await api.request('readiness_record', { config: state.config, stage, answers });
+            if (fromVerification) {
+                const issue = state.readiness.gravity_validation_issue;
+                const messages = {
+                    sample_evidence_missing: busyText('检查记录已保存。本次缺少逐姿态验收数据，请更新 Core 后重新连接并验证', 'Inspection saved. Pose evidence is missing. Update Core, reconnect and repeat verification.'),
+                    sample_path_mismatch: busyText('检查记录已保存。请使用 Profile 保存的执行路径重新采样并验收', 'Inspection saved. Sample and verify again using the control path saved in the Profile.'),
+                    sample_scales_mismatch: busyText('检查记录已保存。采样倍率与 Profile 不一致，请用 Profile 中要验收的倍率重新采样', 'Inspection saved. The sampled scales differ from the Profile. Repeat sampling with the scales saved in the Profile.'),
+                };
+                if (messages[issue]) toast(messages[issue]);
+            }
             if(await syncInspectionPermissions(state.readiness))toast(busyText('检查结果已保存，重新连接后应用当前许可','Inspection saved; reconnect to apply current permissions'));
             await refreshLibrary(); render();
         });
@@ -8312,7 +8321,7 @@ function updateWorkbenchLive() {
         const phaseLabel = $('gravity-verify-phase');
         if (phaseLabel) phaseLabel.textContent = gravityVerificationPhaseText(proof.phase || 'idle',proof);
         const samples = $('gravity-verify-samples');
-        if (samples) samples.textContent = `${busyText('有效姿态','Valid poses')} ${Number(proof.sample_count || 0)} / 3`;
+        if (samples) samples.textContent = `${busyText('已记录姿态','Recorded poses')} ${Number(proof.sample_count || 0)} / 3`;
         document.querySelectorAll('[data-verify-scale-index]').forEach(input => {
             const actual = input.parentElement?.querySelector('small');
             if (actual) actual.textContent = Number(x.gravity_scale?.[Number(input.dataset.verifyScaleIndex)] ?? 0).toFixed(3);
@@ -9897,7 +9906,7 @@ function bindPage() {
             'gravity-verify-cancel': () => gravityAction('gravity_verify_cancel'),
         };
         Object.entries(gravityHandlers).forEach(([id, handler]) => { if ($(id)) $(id).onclick = () => blockingOperation('正在确认重力验证状态', handler); });
-        if ($('gravity-verify-evidence')) $('gravity-verify-evidence').onclick = () => showReadinessReview('gravity_verification');
+        if ($('gravity-verify-evidence')) $('gravity-verify-evidence').onclick = () => showReadinessReview('gravity_verification', { fromVerification: true });
         document.querySelectorAll('[data-verify-scale-slider]').forEach(slider => slider.oninput = () => {
             const number = document.querySelector(`[data-verify-scale-index="${slider.dataset.verifyScaleSlider}"]`);
             if (number) number.value = slider.value;

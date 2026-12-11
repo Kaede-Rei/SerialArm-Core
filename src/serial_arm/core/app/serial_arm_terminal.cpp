@@ -82,6 +82,7 @@ namespace {
 using namespace serial_arm;
 
 constexpr std::size_t kInvalidIndex = std::numeric_limits<std::size_t>::max();
+constexpr double kGravityVerificationScaleTolerance = 1e-6;
 
 struct CliOptions {
     std::string config_path{ SERIAL_ARM_DEFAULT_CONFIG_PATH };
@@ -122,6 +123,11 @@ struct StreamState {
 struct FrictionCalibrationTrajectory {
     std::vector<JointVector> positions;
     double sample_dt{ 0.02 };
+};
+
+struct GravityVerificationSample {
+    JointVector position;
+    JointVector gravity_scale;
 };
 
 enum class ModelCalibrationPhase {
@@ -1710,7 +1716,8 @@ private:
         if(dynamics_.has_gravity_first_moment_override() || model_calibration_candidate_applied_ ||
            runtime_gravity_applied_ || runtime_gain_applied_ || runtime_dynamics_applied_)
             throw std::runtime_error("restore temporary calibration candidates before gravity verification");
-        const bool mit=robot_.get_control_path()==ControlPath::MIT;
+        const auto control_path = robot_.get_control_path();
+        const bool mit = control_path == ControlPath::MIT;
         const auto& gains = cfg_.ctrller.drag_gains;
         if(mit && (gains.kd.size() != cfg_.joint_names.size() ||
            !std::all_of(gains.kd.begin(), gains.kd.end(), [](double d) { return std::isfinite(d) && d > 0.0; }))
@@ -1734,6 +1741,7 @@ private:
         const auto context=robot_.set_gravity_verification_active(true);
         if(!context)throw machine_robot_error("gravity verification context",context.error());
         gravity_verify_target_scale_ = gravity_verify_original_scale_;
+        gravity_verify_control_path_ = control_path;
         gravity_verify_samples_.clear();
         gravity_verify_result_ = "prepared";
         gravity_verify_active_ = true;
@@ -1754,6 +1762,13 @@ private:
             throw std::runtime_error("gravity verification requires stationary joints");
     }
 
+    bool gravity_verify_scale_settled_locked() const {
+        const auto& target = gravity_verify_target_scale_;
+        const auto& applied = dynamics_.get_gravity_scale();
+        return !target.empty() && std::equal(target.begin(), target.end(), applied.begin(), applied.end(),
+            [](double expected, double actual) { return std::abs(expected - actual) <= kGravityVerificationScaleTolerance; });
+    }
+
     void machine_gravity_verify_drag() {
         std::lock_guard<std::mutex> lock(mutex_);
         if(!gravity_verify_active_ || gravity_verify_result_ != "prepared")
@@ -1769,12 +1784,13 @@ private:
         if(robot_.get_impedance_mode() != JointImpedanceMode::RIGID ||
            robot_.get_model_feedforward_mode() != ModelFeedforwardMode::GRAVITY)
             throw std::runtime_error("gravity verification requires RIGID with GRAVITY feedforward");
-        for(std::size_t i = 0; i < cfg_.joint_names.size(); ++i)
-            if(std::abs(cfg_.dynamics.gravity_scale[i] - gravity_verify_target_scale_[i]) > 0.005)
-                throw std::runtime_error("gravity compensation ramp has not settled");
+        if(!gravity_verify_scale_settled_locked())
+            throw std::runtime_error("gravity compensation ramp has not settled");
         clear_command_sources();
         const auto result = runtime_.set_impedance_mode(robot_, JointImpedanceMode::DRAG);
         if(!result) throw machine_robot_error("gravity verification drag", result.error());
+        last_output_.reset();
+        feedback_time_ns_ = 0;
         gravity_verify_drag_entered_ = true;
         gravity_verify_result_ = "dragging";
     }
@@ -1802,10 +1818,8 @@ private:
            gravity_verify_result_!="dragging" || robot_.get_impedance_mode()!=JointImpedanceMode::DRAG))
             throw std::runtime_error("gravity verification sampling requires its active verification mode");
         machine_gravity_verify_require_feedback_locked();
-        if(!gravity_verify_target_scale_.empty())
-            for(std::size_t i = 0; i < cfg_.joint_names.size(); ++i)
-                if(std::abs(gravity_verify_target_scale_[i] - cfg_.dynamics.gravity_scale[i]) > 0.005)
-                    throw std::runtime_error("wait until gravity scale is settled before sampling");
+        if(!gravity_verify_scale_settled_locked())
+            throw std::runtime_error("wait until gravity scale is settled before sampling");
         const auto& position = last_output_->joint_state.pos;
         if(position.size() != cfg_.joint_names.size() ||
            !std::all_of(position.begin(), position.end(), [](double x) { return std::isfinite(x); }))
@@ -1813,10 +1827,10 @@ private:
         for(const auto& prior : gravity_verify_samples_) {
             double max_shift = 0.0;
             for(std::size_t i = 0; i < position.size(); ++i)
-                max_shift = std::max(max_shift, std::abs(position[i] - prior[i]));
+                max_shift = std::max(max_shift, std::abs(position[i] - prior.position[i]));
             if(max_shift < 0.08) throw std::runtime_error("move to a distinct stable pose before the next sample");
         }
-        gravity_verify_samples_.push_back(position);
+        gravity_verify_samples_.push_back({position, csp ? JointVector{} : dynamics_.get_gravity_scale()});
     }
 
     void machine_gravity_verify_stop() {
@@ -1988,6 +2002,7 @@ private:
         else if(value=="CSP") path=ControlPath::CSP;
         else throw std::runtime_error("unknown control path");
         std::lock_guard<std::mutex> lock(mutex_);
+        if(gravity_verify_active_) throw std::runtime_error("control path is owned by gravity verification");
         const bool path_changed = robot_.get_control_path() != path;
         const auto result=robot_.set_control_path(path);
         if(!result) throw machine_robot_error("set_control_path",result.error());
@@ -8913,11 +8928,17 @@ private:
         out << ",\"gravity_verification\":{\"active\":" << (gravity_verify_active_ ? "true" : "false")
             << ",\"phase\":\"" << gravity_verify_result_ << "\""
             << ",\"sample_count\":" << gravity_verify_samples_.size()
-            << ",\"ramp_settled\":";
-        bool settled = gravity_verify_target_scale_.size() == cfg_.dynamics.gravity_scale.size();
-        if(settled) for(std::size_t i = 0; i < gravity_verify_target_scale_.size(); ++i)
-            if(std::abs(gravity_verify_target_scale_[i] - cfg_.dynamics.gravity_scale[i]) > 0.005) settled = false;
-        out << (settled ? "true" : "false") << ",\"target\":";
+            << ",\"control_path\":";
+        if(gravity_verify_control_path_) machine_json_string(out, control_path_name(*gravity_verify_control_path_));
+        else out << "null";
+        out << ",\"sample_gravity_scales\":[";
+        if(gravity_verify_control_path_ == ControlPath::MIT) {
+            for(std::size_t i = 0; i < gravity_verify_samples_.size(); ++i) {
+                if(i) out << ',';
+                machine_json_joint_vector(out, gravity_verify_samples_[i].gravity_scale);
+            }
+        }
+        out << "],\"ramp_settled\":" << (gravity_verify_scale_settled_locked() ? "true" : "false") << ",\"target\":";
         machine_json_joint_vector(out, gravity_verify_target_scale_);
         out << '}';
         out << ",\"motion\":" << motion_json_locked();
@@ -11839,7 +11860,8 @@ private:
     JointVector gravity_verify_original_scale_;
     JointVector gravity_verify_target_scale_;
     ModelFeedforwardMode gravity_verify_original_feed_{ ModelFeedforwardMode::NONE };
-    std::vector<JointVector> gravity_verify_samples_;
+    std::optional<ControlPath> gravity_verify_control_path_;
+    std::vector<GravityVerificationSample> gravity_verify_samples_;
     std::uint64_t cycle_counter_{ 0 };
     bool background_fault_reported_{ false };
     std::optional<DynamicsErr> last_dynamics_err_;

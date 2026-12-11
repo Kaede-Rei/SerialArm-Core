@@ -1260,6 +1260,7 @@ class ProfileLibrary:
         # Missing, stale or unrelated sessions never block saving a note and
         # must never transform self-reported checkboxes into a native proof
         accept_gravity = False
+        gravity_validation_issue = None
         if stage == 'gravity_verification' and native is not None:
             try:
                 sample = native.request('status', {}, timeout=8)
@@ -1267,11 +1268,16 @@ class ProfileLibrary:
                 core_runtime = (core.get('control') or {}).get('runtime') or {}
                 stored = (core.get('model') or {}).get('gravity_scale') or {}
                 names = (core.get('model') or {}).get('joint_names') or []
-                actual = sample.get('gravity_scale') or []
-                scales_restored = (len(names) == len(actual) and bool(names) and
-                    all(isinstance(stored.get(j), (int, float)) and
-                        isinstance(v, (int, float)) and math.isfinite(v) and
-                        abs(stored[j] - v) <= 1e-6 for j, v in zip(names, actual)))
+                saved_scales = [stored.get(name) for name in names]
+
+                def matches_profile_scale(values):
+                    return (isinstance(values, list) and bool(names) and len(values) == len(names) and
+                        all(isinstance(value, (int, float)) and not isinstance(value, bool) and
+                            isinstance(saved, (int, float)) and abs(saved - value) <= 1e-6
+                            for saved, value in zip(saved_scales, values)))
+
+                sampled_scales = proof.get('sample_gravity_scales')
+                sampled_path = proof.get('control_path')
                 native_completed = (
                     native_fingerprint is not None and info.get('fingerprint') == native_fingerprint and
                     sample.get('robot_state') == 'INACTIVE' and
@@ -1281,22 +1287,34 @@ class ProfileLibrary:
                     proof['sample_count'] >= 3 and
                     sample.get('joint_names') == names and
                     sample.get('model_feedforward_mode') == core_runtime.get('model_feedforward_mode') and
-                    scales_restored and (sample.get('fault') or {}).get('code') in (None, '', 'NONE', 'OK'))
+                    (sample.get('fault') or {}).get('code') in (None, '', 'NONE', 'OK'))
                 if native_completed:
+                    if sampled_path is None:
+                        gravity_validation_issue = 'sample_evidence_missing'
+                    elif sampled_path != selected_path or sample.get('control_path') != selected_path:
+                        gravity_validation_issue = 'sample_path_mismatch'
+                    elif selected_path == 'MIT':
+                        if not isinstance(sampled_scales, list) or len(sampled_scales) != proof['sample_count']:
+                            gravity_validation_issue = 'sample_evidence_missing'
+                        elif not all(matches_profile_scale(values) for values in sampled_scales):
+                            gravity_validation_issue = 'sample_scales_mismatch'
+
+                if (native_completed and gravity_validation_issue is None and
+                        matches_profile_scale(sample.get('gravity_scale'))):
+                    runtime = {'sample_count': proof['sample_count'], 'robot_state': 'INACTIVE', 'joint_names': names}
+                    if selected_path == 'MIT':
+                        runtime['sample_gravity_scales'] = sampled_scales
                     data['stages'][stage].update({
-                        'result': 'passed', 'kind': 'native_gravity_completed',
-                        'runtime': {'sample_count': proof['sample_count'],
-                                    'robot_state': 'INACTIVE', 'joint_names': names},
+                        'result': 'passed', 'kind': 'native_gravity_completed', 'runtime': runtime,
                     })
-                    if sample.get('control_path', 'MIT') == 'MIT':
+                    if selected_path == 'MIT':
                         data.setdefault('modes', {})['DRAG'] = {
                             'result': 'passed', 'scope': scopes['modes']['DRAG'],
                             'kind': 'native_gravity_completed',
                             'sample_count': proof['sample_count'],
                             'recorded_at': time.time(),
                         }
-                    accept_gravity = (all(checked.values()) and native_fingerprint is not None and
-                                      info.get('fingerprint') == native_fingerprint)
+                    accept_gravity = all(checked.values())
             except Exception:
                 # There is no usable live native proof; keep only the note
                 pass
@@ -1326,6 +1344,8 @@ class ProfileLibrary:
         readiness = self._readiness(config)
         if trust_saved: permission_changes['gravity_model_validated'] = True
         readiness.update(gravity_validation_saved=trust_saved, requires_reconnect=trust_saved or bool(permission_changes))
+        if gravity_validation_issue is not None:
+            readiness['gravity_validation_issue'] = gravity_validation_issue
         self._inspection_result(readiness, stage, permission_changes)
         return readiness
 
