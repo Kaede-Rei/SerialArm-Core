@@ -152,12 +152,18 @@ class TrajectoryLibrary:
     def compatibility(cls, scope, metadata):
         recorded = metadata.get('scope') or {}
         if recorded == cls._identity(scope):
-            return {'compatible': True, 'incompatibility_reason': ''}
+            return {'compatible': True, 'model_preview_available': True, 'incompatibility_reason': ''}
         fields = [('joints', '关节名称或顺序'), ('mapping_sha256', '执行器映射'),
                   ('base_frame', '基坐标系'), ('tool_frame', '工具坐标系'), ('urdf_sha256', '模型')]
         changed = [label for key, label in fields if recorded.get(key) != scope.get(key)]
-        return {'compatible': False, 'incompatibility_reason':
-                '、'.join(changed or ['配置来源']) + '已变化；可查看和导出，回放前需按当前配置重新采集'}
+        # Positions are already expressed in joint coordinates. A changed
+        # actuator mapping prevents execution but still permits FK on this model.
+        model_matches = all(recorded.get(key) == scope.get(key)
+                            for key in ('profile', 'joints', 'base_frame', 'tool_frame', 'urdf_sha256'))
+        changes = '、'.join(changed or ['配置来源'])
+        available = '可在模型中预览' if model_matches else '可查看和导出'
+        return {'compatible': False, 'model_preview_available': model_matches,
+                'incompatibility_reason': f'{changes}已变化，{available}。真机回放前需按当前配置重新采集'}
 
     def list(self, scope):
         found = []
@@ -224,7 +230,7 @@ class TrajectoryLibrary:
         compatible=self.compatibility(scope,meta)
         return {**record.summary(meta),**compatible,'joint_names':meta['scope']['joints'],'positions':positions[i],
                 'sample_index':i,'time_s':times[i] if times else None,'duration_s':times[-1] if times else None,
-                'sample_dt':interval,'model_preview_available':compatible['compatible']}
+                'sample_dt':interval}
 
     def events(self, scope, record_id, first=0, limit=100):
         _,meta=self.ensure(scope,record_id,require_compatible=False)

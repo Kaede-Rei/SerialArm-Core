@@ -4567,15 +4567,13 @@ function measurementFeedbackHtml(result,kind) {
 }
 // A persisted offline fit is a separate, explicitly selected gravity source
 // No live control command is sent when reading or displaying it
-function adoptGravityRecord(record) {
+function adoptGravityRecord(record, kind) {
     state.modelCalibrationOffline = record;
     if (record?.selected_candidate) {
         const candidate=record.selected_candidate,kind=candidate.kind || 'gravity';
         state.calibrationCandidateSelection[kind]={...candidate,directory:record.directory};
-    } else {
-        for(const kind of ['gravity','dynamics']) if(state.calibrationCandidateSelection[kind]?.directory!==record?.directory) {
-            state.calibrationCandidateSelection[kind]=null;state.calibrationCandidateRounds[kind]=[];
-        }
+    } else if (state.calibrationCandidateSelection[kind]?.directory !== record?.directory) {
+        state.calibrationCandidateSelection[kind]=null;state.calibrationCandidateRounds[kind]=[];
     }
     state.idimReport = record?.idim_candidate || null;
     state.idimAudit = null;
@@ -5670,7 +5668,10 @@ async function selectCalibrationToolRecord(kind,selection,candidate=null) {
         await refreshCalibrationCandidates(kind,selection.directory,candidate?.path);
         const selected=candidate || state.calibrationCandidateSelection[kind];
         const record=await api.request('calibration_tool_load',{kind,directory:selection.directory,...(selected?.path ? {candidate_path:selected.path} : {})});
-        adoptGravityRecord(record);state.modelCalibrationDirectory=record.directory;state.advancedReport=null;state.advancedAssessment=null;state.advancedLocked=advancedTrustedLinks(record);
+        if (state.calibrationToolSelected[kind] !== selection) return;
+        state.calibrationToolSelected[kind]=record;
+        if (state.page !== 'calibration' || state.calibrationEntry !== kind) return;
+        adoptGravityRecord(record,kind);state.modelCalibrationDirectory=record.directory;state.advancedReport=null;state.advancedAssessment=null;state.advancedLocked=advancedTrustedLinks(record);
         if(kind==='dynamics' && record.dynamic_candidates?.length)state.advancedReport={...record.dynamic_candidates[0],task_id:record.task_id};
         state.modelCalibrationSavePreview=null;state.modelCalibrationExport=null;
     }
@@ -7250,24 +7251,68 @@ function fillReplayEndpointDraft() {
     state.workbenchTab='control';render();queueWorkbenchTargetGhost();
 }
 
+function teachViewRoute() {
+    if (state.page === 'workbench' && state.workbenchTab === 'replay') return 'replay';
+    if (state.page === 'geometry' && state.geometryTab === 'repeat') return 'geometry-repeat';
+    if (state.page === 'calibration' && ['teaching','gain','gravity','dynamics'].includes(state.calibrationEntry))
+        return 'calibration-' + state.calibrationEntry;
+    return '';
+}
+function activeTrajectoryRecord() {
+    const route = teachViewRoute();
+    if (route === 'replay') return state.teachTrajectories.find(record => record.id === state.teachSelectedId);
+    if (route === 'geometry-repeat') return state.geometryTrajectories.find(record => record.id === state.geometrySelectedId && record.kind === 'contact_first');
+    if (!route) return null;
+    const phase = state.telemetry?.model_calibration?.phase;
+    if (workbenchConnected() && phase && !['idle','complete','cancelled','failed'].includes(phase)) return null;
+    const record = state.calibrationToolSelected[state.calibrationEntry];
+    return record?.trajectory?.valid ? record : null;
+}
+function previewRecordId(record) {
+    return record?.id || record?.directory || '';
+}
+function taskTrajectoryMatchesModel(directory, fingerprint, names) {
+    const current = state.modelData?.native?.config, alignment = state.modelCalibrationPreviewAlignment;
+    if (!current?.urdf_fingerprint || !fingerprint || !current.joint_names || !names ||
+        current.joint_names.length !== names.length || !names.every((name,index) => name === current.joint_names[index])) return false;
+    return fingerprint === current.urdf_fingerprint || (alignment?.comparable === true && alignment.directory === directory &&
+        alignment.expected === fingerprint && alignment.actual === current.urdf_fingerprint);
+}
+function modelCanPreview(record) {
+    if (!record) return false;
+    if (record.task_id) return taskTrajectoryMatchesModel(record.directory, record.metadata?.urdf_fingerprint, record.metadata?.joint_names);
+    return record.model_preview_available ?? record.compatible !== false;
+}
+function currentTrajectoryFrame() {
+    const frame = state.teachPosePreview;
+    return frame && frame.route === teachViewRoute() && frame.id === previewRecordId(activeTrajectoryRecord()) &&
+        frame.epoch === state.workbenchEpoch ? frame : null;
+}
 function teachTimelineHtml() {
-    const selected=state.teachTrajectories.find(item=>item.id===state.teachSelectedId);if(!selected)return '';
-    return `<section class="teach-timeline"><h4>${busyText('整段轨迹预览','Recorded trajectory preview')}</h4><p class="hint">${selected.compatible===false ? esc(selected.incompatibility_reason || busyText('历史模型轨迹，仅显示记录值','Historical model; recorded values only')) : busyText('拖动时间轴查看记录姿态，紫色参考叠影显示预览位置','Scrub through recorded poses; the purple reference overlay shows the preview')}</p><input id="teach-preview-time" type="range" min="0" max="1" step="any" value="${state.teachPreviewFraction}" aria-label="${busyText('轨迹预览时间','Trajectory preview time')}"><output id="teach-preview-clock"></output><div id="teach-preview-values"></div><p class="hint" id="teach-preview-error"></p></section>`;
+    const selected=activeTrajectoryRecord(); if(!selected)return '';
+    const hint = !modelCanPreview(selected) ? busyText('当前模型与记录不匹配，可拖动查看记录值','Model does not match. Scrub to inspect recorded values')
+        : busyText('拖动时间轴查看记录姿态，紫色叠影显示预览位置','Scrub through recorded poses in the purple overlay');
+    return `<section class="teach-timeline"><h4>${busyText('整段轨迹预览','Recorded trajectory preview')}</h4><p class="hint">${hint}</p><input id="teach-preview-time" type="range" min="0" max="1" step="any" value="${state.teachPreviewFraction}" aria-label="${busyText('轨迹预览时间','Trajectory preview time')}"><output id="teach-preview-clock"></output><div id="teach-preview-values"></div><p class="hint" id="teach-preview-error"></p></section>`;
 }
 let teachViewSource = 'recorded', teachReviewedPlan = null, teachSelectionRequest = 0;
 let teachPreviewError = '', teachPreparation = null, teachPass = null;
-function teachViewRoute() { return state.page === 'workbench' && state.workbenchTab === 'replay'; }
 function teachViewContext(direction = state.teachDirection) {
-    const record = state.teachTrajectories.find(item => item.id === state.teachSelectedId);
+    const route = teachViewRoute(), record = activeTrajectoryRecord(), id = previewRecordId(record);
+    const context = {route, id, record, config:structuredClone(state.config)};
+    if (route !== 'replay') return context;
     const {rate, cycles} = replayPlan(direction);
     const options = {direction, rate, cycles, ...replaySelection('teach')};
     if (record?.input_type === 'timed') options.retime = !teachStrictTiming();
-    const id = record?.id, revision = record?.content_revision;
-    const key = JSON.stringify([id, revision, options, teachArrivalDrafts.get(arrivalDraftKey()), state.workbenchEpoch, state.info?.fingerprint, workbenchConnected()]);
-    return {id, key, options, record, config: structuredClone(state.config)};
+    const key = JSON.stringify([route, id, record?.content_revision, options, teachArrivalDrafts.get(arrivalDraftKey()), state.workbenchEpoch, state.info?.fingerprint, workbenchConnected()]);
+    return {...context, key, options};
+}
+async function sampleRecordedTrajectory(context, fraction) {
+    if (!context.record.task_id) return api.request('trajectory_preview', {config:context.config, id:context.id, fraction});
+    const frame = await api.request('calibration_trajectory_preview', {directory:context.record.directory, task_id:context.record.task_id, fraction});
+    return {...frame, model_preview_available:taskTrajectoryMatchesModel(context.record.directory, frame.urdf_fingerprint, frame.joint_names)};
 }
 async function prepareTeachPlan(context, fresh = false) {
-    if (!context.id || context.record?.compatible === false)
+    if (context.route !== 'replay' || !context.id || context.record?.compatible === false)
         throw new Error(context.record?.incompatibility_reason || busyText('请选择兼容的轨迹', 'Select a compatible trajectory'));
     if (!fresh && teachReviewedPlan?.key === context.key) return teachReviewedPlan;
     if (!fresh && teachPreparation?.key === context.key) return teachPreparation.promise;
@@ -7284,13 +7329,14 @@ async function prepareTeachPlan(context, fresh = false) {
     return pending.promise;
 }
 function teachViewToolsHtml() {
-    if (!teachViewRoute()) return '';
+    const route = teachViewRoute();
+    if (!route || (route !== 'replay' && !activeTrajectoryRecord())) return '';
     const tx = busyText;
     return `<div class="teach-view-tools">
-      <div class="teach-view-source-row"><label for="teach-view-source">${tx('预览来源','Preview source')}</label><select id="teach-view-source"><option value="recorded">${tx('原始记录','Recorded')}</option><option value="generated" ${teachViewSource==='generated'?'selected':''}>${tx('生成轨迹','Generated')}</option></select></div>
+      ${route !== 'replay' ? '' : `<div class="teach-view-source-row"><label for="teach-view-source">${tx('预览来源','Preview source')}</label><select id="teach-view-source"><option value="recorded">${tx('原始记录','Recorded')}</option><option value="generated" ${teachViewSource==='generated'?'selected':''}>${tx('生成轨迹','Generated')}</option></select></div>`}
       <div class="teach-view-switches"><label><input type="checkbox" id="teach-view-play"> ${tx('回放轨迹','Play trajectory')}</label>
       <label><input type="checkbox" id="teach-view-repeat"> ${tx('重复回放','Repeat playback')}</label></div>
-      <output id="teach-view-summary"></output><div class="teach-view-disclosures"><details class="teach-camera-settings" id="teach-view-camera"><summary>${tx('相机视角与操作','Camera views and controls')}</summary></details>
+      ${route === 'replay' ? '<output id="teach-view-summary"></output>' : teachTimelineHtml()}<div class="teach-view-disclosures"><details class="teach-camera-settings" id="teach-view-camera"><summary>${tx('相机视角与操作','Camera views and controls')}</summary></details>
       <details id="teach-view-details" hidden><summary>${tx('生成校核数值','Plan diagnostics')}</summary><div id="teach-view-diagnostics"></div></details></div><span class="hint" id="teach-view-error"></span></div>`;
 }
 function teachSessionReviewHtml(status) {
@@ -7332,11 +7378,11 @@ function teachViewError(error) {
     for (const id of ['teach-preview-error','teach-view-error']) if ($(id)) $(id).textContent = teachPreviewError;
 }
 function refreshTeachViewControls() {
-    const selected = state.teachTrajectories.find(item => item.id === state.teachSelectedId);
+    const selected = activeTrajectoryRecord();
     const play = $('teach-view-play'), repeat = $('teach-view-repeat'), source = $('teach-view-source');
     const unclocked = teachViewSource==='recorded' && selected?.input_type==='waypoints';
-    if (play) { play.checked = teachClock.playing; play.disabled = !selected || selected.compatible === false || unclocked || !!state.teachPreviewDirection; }
-    if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = !selected || selected.compatible === false; }
+    if (play) { play.checked = teachClock.playing; play.disabled = !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection; }
+    if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = !modelCanPreview(selected) || unclocked; }
     if (source) { source.disabled = !selected; source.value = teachViewSource; source.options[1].disabled = selected?.compatible === false; }
     if ($('teach-preview-time')) $('teach-preview-time').value = state.teachPreviewFraction;
     if ($('teach-view-details')) $('teach-view-details').hidden = !(teachViewSource==='generated' && state.teachPosePreview?.plan);
@@ -7358,18 +7404,18 @@ function teachTimeSourceLabel(value) {
 }
 function refreshTeachTimeline() {
     refreshTeachViewControls();
-    const frame=state.teachPosePreview;
-    if (!frame || frame.id!==state.teachSelectedId || frame.epoch!==state.workbenchEpoch) {
+    const frame=currentTrajectoryFrame();
+    if (!frame) {
         if ($('teach-view-summary')) $('teach-view-summary').textContent='';
         return;
     }
     const seconds = value => Number.isFinite(value) ? Number(value).toFixed(3) + ' s' : '—';
-    const generated = frame.view_source === 'generated', plan = frame.plan, record = replayTrajectoryMetadata();
+    const generated = frame.view_source === 'generated', plan = frame.plan, record = activeTrajectoryRecord();
     const clock = [seconds(frame.time_s) + ' / ' + seconds(frame.duration_s)];
     if (Number.isInteger(frame.sample_index)) clock.push((frame.sample_index + 1) + ' / ' + frame.samples);
     if (frame.event_id) clock.push(busyText('事件','Event') + ' ' + frame.event_id);
     if ($('teach-preview-clock')) $('teach-preview-clock').textContent = clock.join('　');
-    if ($('teach-preview-values')) $('teach-preview-values').innerHTML = `<div class="chip-row">${frame.joint_names.map((name,i)=>`<span class="chip">${esc(name)}　${esc(frame.compatible===false ? Number(frame.positions[i]).toPrecision(6)+' SI' : jointDisplayValue(frame.positions[i],name))}</span>`).join('')}</div>`;
+    if ($('teach-preview-values')) $('teach-preview-values').innerHTML = `<div class="chip-row">${frame.joint_names.map((name,i)=>`<span class="chip">${esc(name)}　${esc(!frame.model_preview_available ? Number(frame.positions[i]).toPrecision(6)+' SI' : jointDisplayValue(frame.positions[i],name))}</span>`).join('')}</div>`;
     const timing = teachTimeSourceLabel(frame.time_source || record.time_source || 'nominal');
     const summary = [busyText('录制','Recorded') + ' ' + seconds(generated ? record.duration_s : frame.duration_s) + ' · ' + timing];
     if (generated && plan) {
@@ -7406,10 +7452,10 @@ const teachClock = new TeachPreviewClock({
             if (frame.plan_id !== plan.plan_id) throw new Error(busyText('预览计划已变更', 'Preview plan changed'));
             frame = {...frame, joint_names:plan.joint_names, model_preview_available:true, duration_s:plan.duration_s};
         } else {
-            frame = await api.request('trajectory_preview', {config:context.config, id:context.id, fraction});
+            frame = await sampleRecordedTrajectory(context, fraction);
         }
-        if (!valid() || !teachViewRoute() || context.id !== state.teachSelectedId || epoch !== state.workbenchEpoch) return null;
-        return {...frame, id:context.id, epoch, view_source:source, plan};
+        if (!valid() || context.route !== teachViewRoute() || context.id !== previewRecordId(activeTrajectoryRecord()) || epoch !== state.workbenchEpoch) return null;
+        return {...frame, id:context.id, route:context.route, epoch, view_source:source, plan};
     },
     draw: async (frame, fraction, valid) => {
         state.teachPosePreview = frame;
@@ -7442,12 +7488,47 @@ function scrubTeachPosePreview(event) {
     teachClock.scrub(state.teachPreviewFraction);
 }
 function dockTeachCameraControls(view) {
-    const slot = $('teach-view-camera');
-    if (slot && view?.container === $('workbench-viewport') && view.cameraTools && !slot.contains(view.cameraTools))
-        slot.append(view.cameraTools, view.cameraHint);
+    if (!view?.cameraTools || view.container !== $('workbench-viewport')) return;
+    const slot = $('teach-view-camera') || view.container;
+    if (!slot.contains(view.cameraTools)) slot.append(view.cameraTools, view.cameraHint);
+}
+function restoreCalibrationRecordForRoute() {
+    const kind = state.calibrationEntry;
+    if (state.page !== 'calibration' || !['gravity','dynamics'].includes(kind)) return;
+    const record = state.calibrationToolSelected[kind], offline = state.modelCalibrationOffline;
+    const live = state.telemetry?.model_calibration;
+    if (workbenchConnected() && live?.phase && !['idle','complete','cancelled','failed'].includes(live.phase)) return;
+    const other = state.calibrationToolSelected[kind === 'gravity' ? 'dynamics' : 'gravity'];
+    if (record?.result && record !== offline || !record && offline && other?.directory === offline.directory) {
+        adoptGravityRecord(record || null,kind);
+        state.modelCalibrationDirectory = record?.directory || live?.directory || '';
+        state.advancedAssessment = null;
+        state.advancedReport = kind === 'dynamics' && record?.dynamic_candidates?.length
+            ? {...record.dynamic_candidates[0], task_id:record.task_id} : null;
+    }
+}
+let teachPreviewSelection = null;
+function syncTeachPreviewSelection(resume = teachClock.playing, reselect = false) {
+    const route = teachViewRoute(), record = activeTrajectoryRecord(), id = previewRecordId(record);
+    const epoch = state.workbenchEpoch, previous = teachPreviewSelection;
+    if (!reselect && previous?.route === route && previous.id === id && previous.epoch === epoch) return;
+    if (previous?.route !== route) restoreCalibrationRecordForRoute();
+    const selection = {route, id, epoch};
+    teachPreviewSelection = selection;
+    invalidateTeachPlayback();
+    teachPreparation = null; teachReviewedPlan = null; state.teachPosePreview = null;
+    state.teachPreviewDirection = null; state.teachPreviewFraction = 0; teachViewError('');
+    if (route !== 'replay' || record?.compatible === false) teachViewSource = 'recorded';
+    if (record) queueMicrotask(() => {
+        if (teachPreviewSelection !== selection) return;
+        teachClock.seek(0, resume && previous?.route === route && modelCanPreview(record) && workspacePreviewVisible());
+    });
 }
 function bindTeachViewControls() {
+    syncTeachPreviewSelection();
     dockTeachCameraControls(modelView);
+    if (!teachViewRoute()) return;
+    if ($('teach-preview-time')) $('teach-preview-time').oninput = scrubTeachPosePreview;
     const play = $('teach-view-play'), repeat = $('teach-view-repeat'), source = $('teach-view-source');
     if (play) play.onchange = () => {
         if (play.checked) teachClock.play();
@@ -7460,10 +7541,10 @@ function bindTeachViewControls() {
         state.teachPosePreview = null; teachViewError('');
         loadTeachPosePreview(0);
     };
-    refreshTeachViewControls();
+    refreshTeachTimeline();
 }
 document.addEventListener('teach-trajectory-changed', event => {
-    if (event.detail?.id !== state.teachSelectedId) return;
+    if (event.detail?.id !== activeTrajectoryRecord()?.id) return;
     invalidateTeachPlayback(); teachPreparation = null; teachReviewedPlan = null;
     loadTeachPosePreview(state.teachPreviewFraction);
 });
@@ -7476,7 +7557,7 @@ function teachReplayPanelHtml() {
     const recording = status.phase === 'recording', playing = status.phase === 'playing', busy = recording || playing;
     const phases = { idle: tx('未开始', 'Idle'), recording: tx('正在记录', 'Recording'), ready: tx('轨迹已就绪', 'Ready'), playing: tx('正在回放', 'Playing'), failed: tx('任务失败', 'Failed') };
     const actions = items => items.map(([id, label, disabled, variant]) => `<button type="button" class="button ${variant || ''}" id="${id}" ${disabled ? 'disabled' : ''}>${label}</button>`).join('');
-    const itemRows = state.teachTrajectories.map(x => `<button type="button" class="teach-trajectory-item ${state.teachSelectedId === x.id ? 'selected' : ''}" data-teach-select="${esc(x.id)}" ${busy ? 'disabled' : ''}><b>${esc(x.name)}</b>${x.compatible===false ? `<span class="warning-text">${tx('历史模型　仅供查看','Historical model　view only')}</span>` : ''}<small>${x.samples} ${tx('点', 'samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('当前机械臂尚无已保存的示教轨迹', 'No saved trajectories for this robot')}</p>`;
+    const itemRows = state.teachTrajectories.map(x => `<button type="button" class="teach-trajectory-item ${state.teachSelectedId === x.id ? 'selected' : ''}" data-teach-select="${esc(x.id)}" ${busy ? 'disabled' : ''}><b>${esc(x.name)}</b>${x.compatible===false ? `<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>` : ''}<small>${x.samples} ${tx('点', 'samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('当前机械臂尚无已保存的示教轨迹', 'No saved trajectories for this robot')}</p>`;
     return `<div class="workspace-panel teach-replay-panel">
       <section class="workspace-section studio-teach-recording"><div class="workspace-section-head"><div><h3>${tx('轨迹示教', 'Trajectory teaching')}</h3><p class="hint">${tx('使能后开始示教，使用拖拽增益记录关节轨迹', 'Activate and start teaching with drag gains to record joint motion')}</p></div><span class="result-badge neutral" id="teach-replay-phase">${esc(phases[status.phase] || phases.idle)}</span></div>
         <div class="workspace-actions">${actions([['teach-record', tx('开始示教', 'Start teaching'), !active || busy, ''], ['teach-event-live',tx('标记当前访问','Mark current visit'),!recording,''], ['teach-record-stop', tx('结束记录', 'Stop recording'), !recording, ''], ['teach-save', tx('命名并保存', 'Name and save'), !online || busy || status.phase !== 'ready', '']])}</div>
@@ -7538,9 +7619,9 @@ async function teachSafetyConfirm(direction) {
     const previous = teachReviewedPlan, cursor = state.teachPreviewFraction, context = teachViewContext(direction);
     const reviewed = await prepareTeachPlan(context, true);
     let submitted = false;
-    if (dialog.open || !teachViewRoute() || !workspacePreviewVisible() || context.key !== teachViewContext(direction).key) return;
+    if (dialog.open || teachViewRoute() !== 'replay' || !workspacePreviewVisible() || context.key !== teachViewContext(direction).key) return;
     state.teachPreviewDirection=direction;await updateStartGhost(true);
-    if (!teachViewRoute() || context.key !== teachViewContext(direction).key) {
+    if (teachViewRoute() !== 'replay' || context.key !== teachViewContext(direction).key) {
         state.teachPreviewDirection=null;
         return;
     }
@@ -7556,7 +7637,7 @@ async function teachSafetyConfirm(direction) {
         '<label class="confirmation"><input type="checkbox" id="teach-released"> '+busyText('已确认空间安全，人员离开运动范围且手已松开','The workspace is clear, people are outside the motion area and the robot is released')+'</label>'+
         '<div class="actions"><button class="button" id="teach-confirm-cancel">'+t('cancel')+'</button><button class="button danger" id="teach-confirm-start" disabled>'+busyText('开始执行','Start playback')+'</button></div>';
     showWorkspaceDialog(dialog);
-    dialog.addEventListener('close',()=>{state.teachPreviewDirection=null;if(!submitted && teachViewRoute() && state.teachSelectedId===context.id)loadTeachPosePreview(cursor);},{once:true});
+    dialog.addEventListener('close',()=>{state.teachPreviewDirection=null;if(!submitted && teachViewRoute() === 'replay' && state.teachSelectedId===context.id)loadTeachPosePreview(cursor);},{once:true});
     $('teach-confirm-cancel').onclick=()=>dialog.close();
     $('teach-released').onchange=()=>{ $('teach-confirm-start').disabled=!$('teach-released').checked||!replayMayStart(direction); };
     $('teach-confirm-start').onclick=()=>{
@@ -7673,12 +7754,12 @@ function wireTeachReplay() {
         const id=button.dataset.teachSelect, epoch=state.workbenchEpoch, revision=++teachSelectionRequest;
         const resume = teachClock.playing; invalidateTeachPlayback(); teachPreparation=null;
         const metadata=await api.request('trajectory_select',{config:state.config,id});
-        if(epoch!==state.workbenchEpoch || revision!==teachSelectionRequest || !teachViewRoute())return;
+        if(epoch!==state.workbenchEpoch || revision!==teachSelectionRequest || teachViewRoute()!=='replay')return;
         state.teachTrajectories=state.teachTrajectories.map(item=>item.id===id?{...item,...metadata,id}:item);
         state.teachLoadedId='';
         state.teachSelectedId=id;state.teachPosePreview=null;state.teachPreviewFraction=0;
         if(metadata.compatible===false)teachViewSource='recorded';
-        refreshTeachReplayPanel();await teachClock.seek(0,resume && metadata.compatible!==false && workspacePreviewVisible());
+        syncTeachPreviewSelection(resume, true); refreshTeachReplayPanel();
     }));
     call('teach-load',()=>blockingOperation(busyText('正在载入轨迹到当前会话','Loading trajectory into session'),async()=>{
         if(!workbenchConnected())throw new Error(busyText('请先连接工作台','Connect the workspace first'));
@@ -7715,7 +7796,6 @@ function wireTeachReplay() {
     if (repeats) { repeats.oninput = () => { state.teachRepeats = repeats.value; refreshTeachEndpointState(); }; repeats.onchange = () => { repeats.oninput(); if (teachViewSource==='generated') loadTeachPosePreview(0); }; }
     call('teach-play', () => operation(() => teachSafetyConfirm(state.teachDirection)));
     call('teach-return', () => operation(() => teachSafetyConfirm('return')));
-    if($('teach-preview-time'))$('teach-preview-time').oninput=scrubTeachPosePreview;
     refreshTeachTimeline();
     refreshTeachEndpointState();
 }
@@ -7811,12 +7891,11 @@ async function updateStartGhost(force = false) {
         q = liveReference.q; probeContext = liveReference.context;
     } else if (state.page === 'workbench' && state.workbenchTab === 'control') {
         q = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem() ? state.workbenchTargets.slice() : null;
-    } else if (state.page === 'workbench' && state.workbenchTab === 'replay') {
-        const selected=state.teachTrajectories.find(item=>item.id===state.teachSelectedId), frame=state.teachPosePreview;
-        const currentFrame=frame?.id===state.teachSelectedId && frame?.epoch===state.workbenchEpoch;
-        q = selected?.compatible===false || currentFrame && frame.model_preview_available===false ? null : !state.teachPreviewDirection && currentFrame && frame?.model_preview_available ? frame.positions : replayStartPose(state.teachPreviewDirection || state.teachDirection);
-    } else if (state.page === 'calibration') {
-        q = calibrationStartGhostSource();
+    } else {
+        const route = teachViewRoute(), frame = currentTrajectoryFrame();
+        if (frame && !state.teachPreviewDirection) q = frame.model_preview_available ? frame.positions : null;
+        else if (route === 'replay' && activeTrajectoryRecord()?.compatible !== false) q = replayStartPose(state.teachPreviewDirection || state.teachDirection);
+        else if (state.page === 'calibration') q = calibrationStartGhostSource();
     }
     const note = document.querySelector('.workbench-model-note');
     if (note) { const html = workspaceModelNoteHtml(); if (note.innerHTML !== html) note.innerHTML = html; }
@@ -8054,10 +8133,10 @@ function workspaceModelNoteHtml() {
     if (liveReference) {
         return base + (liveReference.q ? `<span class="teach-ghost-legend">${liveReference.probe ? busyText('当前探测目标　紫色参考叠影', 'Current probe target　purple reference overlay') : busyText('当前参考位姿　紫色参考叠影', 'Current reference pose　purple reference overlay')}</span>` : '');
     }
-    if (teachViewRoute() && !state.teachPreviewDirection && state.teachPosePreview?.id === state.teachSelectedId)
+    if (!state.teachPreviewDirection && currentTrajectoryFrame()?.model_preview_available)
         return base + '<span class="teach-ghost-legend">' + (teachViewSource==='generated' ? busyText('生成轨迹 · 紫色叠影','Generated overlay') : busyText('原始记录 · 紫色叠影','Recorded overlay')) + '</span>';
     const target = state.page === 'workbench' && state.workbenchTab === 'control';
-    const start = (state.page === 'workbench' && state.workbenchTab === 'replay') || (state.page === 'calibration' && !!calibrationStartGhostSource());
+    const start = (teachViewRoute() === 'replay' && activeTrajectoryRecord()?.compatible !== false && !!replayStartPose(state.teachDirection)) || (state.page === 'calibration' && !!calibrationStartGhostSource());
     return base + (target ? `<span class="teach-ghost-legend">${busyText('目标草稿　紫色参考叠影', 'Target draft　purple reference overlay')}</span>` : start ? `<span class="teach-ghost-legend">${busyText('起始位姿　紫色参考叠影', 'Start pose　purple reference overlay')}</span>` : '');
 }
 function workbenchPage() {
@@ -8079,7 +8158,7 @@ function workspaceLayoutHtml(content, {overlay='', note=workspaceModelNoteHtml()
                         <div id="workbench-viewport">${state.modelData ? '' : `<div class="empty-state">${t('modelNotLoaded')}</div>`}</div>
                         <div class="workbench-model-note" ${usesStationPreview() ? 'hidden' : ''}>${note}</div>
                     </section>
-                    <div class="workspace-preview-tools">${usesStationPreview() ? stationResultsHtml() : teachViewRoute() ? teachViewToolsHtml() : overlay}</div>
+                    <div class="workspace-preview-tools">${usesStationPreview() ? stationResultsHtml() : teachViewToolsHtml() + overlay}</div>
                 </div>
             </details>
             <section class="workbench-task studio-workspace-task" aria-label="${esc(busyText('当前任务', 'Current task'))}">${content}</section>
@@ -8279,13 +8358,13 @@ function wireGeometry() {
     btn('geometry-repeat-drag', async () => { await workbenchRequest('set_impedance_mode', { mode: 'DRAG' }); refreshGeometryPanel(); });
     btn('geometry-repeat-record', async () => {
         const response = await geometryRepeatRequest('record_begin');
-        state.teachRuntime = response; if (state.telemetry) state.telemetry.teach_replay = response; state.geometryLoadedId = ''; state.geometrySelectedId = ''; state.geometryContactReady = false; refreshGeometryPanel();
+        state.teachRuntime = response; if (state.telemetry) state.telemetry.teach_replay = response; state.geometryLoadedId = ''; state.geometrySelectedId = ''; state.geometryContactReady = false; render();
     });
     btn('geometry-repeat-mark', async () => {
         const response = await geometryRepeatRequest('record_stop');
         state.teachRuntime = response; if (state.telemetry) state.telemetry.teach_replay = response; state.geometryLoadedId = ''; state.geometryContactReady = response.phase === 'ready'; refreshGeometryPanel();
     });
-    if ($('geometry-traj')) $('geometry-traj').onchange = () => { state.geometrySelectedId = $('geometry-traj').value; };
+    if ($('geometry-traj')) $('geometry-traj').onchange = () => { state.geometrySelectedId = $('geometry-traj').value; render(); };
     btn('geometry-load-traj', async () => {
         if (!state.geometrySelectedId) throw new Error(tr('请选择已保存轨迹', 'Select a saved trajectory'));
         await geometryRepeatRequest('load', { id: state.geometrySelectedId });
@@ -8296,7 +8375,7 @@ function wireGeometry() {
             if (!state.geometryContactReady) throw new Error(tr('请先完成触点到安全点的示教', 'Record a contact-to-safe trajectory first'));
             const saved = await geometryRepeatRequest('save', { name });
             const listing = await api.request('trajectory_list', { config: state.config });
-            state.geometryTrajectories = listing.items || []; state.geometrySelectedId = saved.id; state.geometryLoadedId = saved.id; refreshGeometryPanel();
+            state.geometryTrajectories = listing.items || []; state.geometrySelectedId = saved.id; state.geometryLoadedId = saved.id; render();
         });
     });
     const limits = [['geometry-cycles', 'geometryCycles', 1, 100], ['geometry-dwell', 'geometryDwell', 0, 30], ['geometry-rate', 'geometryRate', 0.05, 1]];
@@ -8365,7 +8444,7 @@ function geometryPanelHtml(includeControls = true) {
     const optionsTraj = state.geometryTrajectories.filter(item => item.kind === 'contact_first').map(item => `<option value="${esc(item.id)}" ${item.id === state.geometrySelectedId ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
     const replayStatus = { idle: tr('尚无轨迹', 'No trajectory'), recording: tr('正在示教', 'Recording'), ready: tr('轨迹已就绪', 'Trajectory ready'), playing: tr('正在循环', 'Playing'), failed: tr('任务失败', 'Failed') }[replay.phase] || tr('等待连接', 'Waiting for connection');
     const repeatContent = `${workbenchConnected() && state.geometryRepeatSupported === false ? `<div class="geometry-note" role="alert">${esc(state.geometryRepeatError || tr('当前 C++ Terminal 不支持本实验，请重新编译安装后重新连接', 'Running C++ terminal does not support this experiment; rebuild and reconnect'))}</div>` : ''}`+studioTaskStagesHtml('geometry-repeat',state.geometryLoadedId||state.geometrySelectedId,{
-        setup: `<div class="geometry-step"><b>${tr('轨迹管理（可选）', 'Saved trajectory (optional)')}</b><label>${tr('载入现有轨迹', 'Load saved trajectory')}<select id="geometry-traj"><option value="">${tr('本次新录制轨迹', 'Current unsaved trajectory')}</option>${optionsTraj}</select></label><div class="workspace-actions"><button id="geometry-load-traj" class="button" ${!workbenchConnected() || running || !state.geometrySelectedId || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('载入所选轨迹', 'Load selected')}</button><button id="geometry-save-traj" class="button" ${!workbenchConnected() || replay.phase !== 'ready' || !state.geometryContactReady || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('保存轨迹', 'Save trajectory')}</button></div></div>`,
+        setup: `<div class="geometry-step"><b>${tr('轨迹管理（可选）', 'Saved trajectory (optional)')}</b><label>${tr('载入现有轨迹', 'Load saved trajectory')}<select id="geometry-traj"><option value="">${tr('本次新录制轨迹', 'Current unsaved trajectory')}</option>${optionsTraj}</select></label><div class="workspace-actions"><button id="geometry-load-traj" class="button" ${!workbenchConnected() || running || !activeTrajectoryRecord() || activeTrajectoryRecord().compatible === false || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('载入所选轨迹', 'Load selected')}</button><button id="geometry-save-traj" class="button" ${!workbenchConnected() || replay.phase !== 'ready' || !state.geometryContactReady || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('保存轨迹', 'Save trajectory')}</button></div></div>`,
         capture: `<div class="workspace-section-head"><div><h3>${tr('从触点示教撤离轨迹', 'Teach withdrawal from contact')}</h3><p class="hint">${tr('拖拽定位触点 B，稳定后开始记录；拖至安全点 A 后结束记录', 'First align and stabilize at contact B, then start recording and drag away to safe point A before finishing')}</p></div></div>
       <div class="geometry-result" id="geometry-repeat-status">${replayStatus}</div><p id="geometry-record-context" class="hint">${esc(recordingContextText(replay.phase))}</p>
       <div class="workspace-actions"><button id="geometry-repeat-drag" class="button" ${!active || running ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button><button id="geometry-repeat-record" class="button primary" ${!active || running || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('从触点开始记录', 'Confirm contact and record')}</button><button id="geometry-repeat-mark" class="button" ${replay.phase !== 'recording' || state.geometryRepeatSupported !== true ? 'disabled' : ''}>${tr('到达安全点并结束记录', 'Finish at safe point')}</button></div>
@@ -8605,7 +8684,7 @@ function updateWorkbenchLive() {
         update('geometry-repeat-drag', active && !running);
         update('geometry-repeat-record', active && !running && state.geometryRepeatSupported === true);
         update('geometry-repeat-mark', phase === 'recording' && state.geometryRepeatSupported === true);
-        update('geometry-load-traj', connected && !running && !!state.geometrySelectedId && state.geometryRepeatSupported === true);
+        update('geometry-load-traj', connected && !running && !!activeTrajectoryRecord() && activeTrajectoryRecord().compatible !== false && state.geometryRepeatSupported === true);
         update('geometry-save-traj', connected && phase === 'ready' && state.geometryContactReady && state.geometryRepeatSupported === true);
         update('geometry-repeat-return', active && !graphicsAvailabilityProblem() && replayTrajectoryAvailable(x.teach_replay) && state.geometryContactReady && state.geometryRepeatSupported === true);
         update('geometry-repeat-play', active && !graphicsAvailabilityProblem() && replayTrajectoryAvailable(x.teach_replay) && state.geometryContactReady && state.geometryRepeatSupported === true);
@@ -9558,7 +9637,7 @@ function refreshWorkspacePanel(resetScroll = false) {
     refreshWorkbenchStatus();
     const recovery = $('workspace-recovery-notice'); if (recovery) recovery.innerHTML = workbenchRecoveryNotice();
     const left = document.querySelector('.workbench-model'), tools = document.querySelector('.workspace-preview-tools');
-    const overlayHtml = teachViewRoute() ? teachViewToolsHtml() : state.page === 'calibration' ? calibrationComOverlayHtml() : '';
+    const overlayHtml = teachViewToolsHtml() + calibrationComOverlayHtml();
     if (tools && !usesStationPreview()) tools.innerHTML = overlayHtml;
     else if (tools && !tools.querySelector('#station-interference-results')) tools.innerHTML = stationResultsHtml();
     const note = left?.querySelector('.workbench-model-note');
@@ -9601,7 +9680,7 @@ function syncRuntimePanel() {
     placeRuntimePanel(visible ? host : page.parentElement);
 }
 function render(options = {}) {
-    if (!teachViewRoute() && (teachClock.playing || teachClock.running || teachPreparation)) { invalidateTeachPlayback(); teachPreparation=null; }
+    syncTeachPreviewSelection();
     if (renderedPage === state.page && refreshWorkspacePanel(options.resetScroll===true)) { syncRuntimePanel(); return; }
     const sameView=renderedPageViewKey===pageViewKey()&&!options.resetScroll&&!state.setupFocus;
     const view=sameView?capturePageView():null;
@@ -9878,6 +9957,7 @@ async function completeNavigation(request) {
     }
 }
 function bindPage() {
+    if (teachViewRoute() !== 'replay') bindTeachViewControls();
     const configure = $('control-operation-configure');
     if (configure) configure.onclick = () => {
         const field = configure.dataset.field;
@@ -10299,6 +10379,8 @@ function bindPage() {
             if (!record?.directory) throw new Error('请先选择示教轨迹任务');
             const result = await workbenchRequest('model_calibration_import_trajectory', { directory: record.directory, ...captureModelCalibrationOptions({ validate: false }) });
             if (state.telemetry) state.telemetry.model_calibration = result;
+            state.modelCalibrationOffline = null;
+            state.modelCalibrationCandidateSource = 'online';
             state.modelCalibrationDirectory = result.directory;
             render();
             toast('轨迹已导入，但尚未执行任何自动运动；请先检查并对齐起点');
@@ -10324,7 +10406,7 @@ function bindPage() {
         if ($('advanced-temp-restore-unconditional')) $('advanced-temp-restore-unconditional').onclick = () => temporaryCandidateAction('restore', 'dynamics');
         if ($('advanced-target')) $('advanced-target').onchange = () => { state.advancedTarget = $('advanced-target').value; state.advancedReport = null; render(); };
         document.querySelectorAll('[data-advanced-locked]').forEach(input => input.onchange = () => { const name = input.dataset.advancedLocked; const names = new Set(state.advancedLocked); if (input.checked) names.add(name); else names.delete(name); state.advancedLocked = Array.from(names); state.advancedReport = null; const run = $('advanced-run'); if (run) run.disabled = state.advancedLocked.length >= calibrationSelectableLinks().length; });
-        if ($('advanced-load-record')) $('advanced-load-record').onclick = () => blockingOperation(busyText('正在读取历史标定', 'Loading calibration'), async () => { const directory = await api.selectResources(); if (!directory) return; const loaded = await api.request('model_calibration_load', { directory }); state.modelCalibrationOffline = loaded; state.modelCalibrationDirectory = loaded.directory || directory; state.advancedAssessment = null; state.advancedReport = null; state.advancedLocked = advancedTrustedLinks(loaded); render(); await alignHistoricalCalibrationPreview(loaded); await assessLoadedCalibrationRecord(loaded); });
+        if ($('advanced-load-record')) $('advanced-load-record').onclick = () => blockingOperation(busyText('正在读取历史标定', 'Loading calibration'), async () => { const directory = await api.selectResources(); if (!directory) return; const loaded = await api.request('model_calibration_load', { directory }); state.calibrationToolSelected.dynamics = loaded; adoptGravityRecord(loaded,'dynamics'); state.modelCalibrationDirectory = loaded.directory || directory; state.advancedAssessment = null; state.advancedReport = null; state.advancedLocked = advancedTrustedLinks(loaded); render(); await alignHistoricalCalibrationPreview(loaded); await assessLoadedCalibrationRecord(loaded); });
         if ($('idim-scope')) $('idim-scope').onchange = event => { state.idimScope = event.target.value; document.querySelectorAll('[data-idim-locked]').forEach(x => x.disabled = state.idimScope !== 'local'); idimDraftChanged(); };
         document.querySelectorAll('[data-idim-locked]').forEach(input => input.onchange = () => { const locks = new Set(state.idimLocked || []); if (input.checked) locks.add(input.dataset.idimLocked); else locks.delete(input.dataset.idimLocked); state.idimLocked = [...locks]; idimDraftChanged(); });
         if ($('idim-preview')) $('idim-preview').onchange = event => { state.idimPreview=event.target.checked; updateModelCalibrationComparison(); };
@@ -10405,6 +10487,7 @@ function bindPage() {
             if(epoch!==state.workbenchEpoch || !result)return;
             state.modelCalibrationCandidateSource='online';
             state.modelCalibrationOffline=null;
+            state.calibrationToolSelected[state.calibrationEntry]=null;
             state.modelCalibrationSavePreview=null;
             state.modelCalibrationExport=null;
             state.modelCalibrationSaved=null;
@@ -10430,7 +10513,7 @@ function bindPage() {
             const button = $(`model-calibration-record-${index}`);
             if (button) button.onclick = () => blockingOperation(busyText('正在读取任务记录', 'Reading task'), async () => { await selectCalibrationToolRecord('gravity',{directory:saved.directory}); const fresh=state.modelCalibrationOffline; state.advancedAssessment = null; state.advancedReport = null; state.advancedLocked = advancedTrustedLinks(fresh); state.modelCalibrationDirectory = fresh.directory; render(); await alignHistoricalCalibrationPreview(fresh); await assessLoadedCalibrationRecord(fresh); });
         });
-        if ($('model-calibration-back-live')) $('model-calibration-back-live').onclick = () => { state.modelCalibrationOffline = null; state.modelCalibrationCandidateSource = 'online'; state.calibrationCandidateSelection.gravity=null;state.calibrationCandidateRounds.gravity=[]; state.modelCalibrationPreviewAlignment = null; state.modelCalibrationDirectory = state.telemetry?.model_calibration?.directory || ''; render(); };
+        if ($('model-calibration-back-live')) $('model-calibration-back-live').onclick = () => { state.modelCalibrationOffline = null; state.modelCalibrationCandidateSource = 'online'; state.calibrationToolSelected.gravity=null; state.calibrationCandidateSelection.gravity=null;state.calibrationCandidateRounds.gravity=[]; state.modelCalibrationPreviewAlignment = null; state.modelCalibrationDirectory = state.telemetry?.model_calibration?.directory || ''; render(); };
         if ($('model-calibration-alignment-begin')) $('model-calibration-alignment-begin').onclick = () => {
             const dialog = $('confirm-dialog');
             dialog.innerHTML = `<h3>${state.language === 'en' ? 'Supervised manual alignment' : '人工引导返回回放起点'}</h3><p>${state.language === 'en' ? 'The arm will enter manual drag and may sag under gravity. Support it, check the load and cables, and keep the motion area clear' : '即将进入人工拖拽，请支撑机械臂，检查负载、线缆并清空运动范围；重力可能使关节下垂'}</p><label class="confirmation"><input type="checkbox" id="model-cal-alignment-supported"><span>${state.language === 'en' ? 'Arm is supported and manual dragging is safe in this area' : '机械臂已被支撑，周围允许安全地人工拖拽'}</span></label><div class="actions"><button id="model-cal-alignment-cancel" class="button">${t('cancel')}</button><button id="model-cal-alignment-accept" class="button danger" disabled>${state.language === 'en' ? 'Enter manual drag' : '确认拖拽定位'}</button></div>`;
@@ -10456,6 +10539,7 @@ function bindPage() {
             // No motor movement: this only stages a checked copy of the trajectory.
             const restored = await workbenchRequest('model_calibration_import_trajectory', { directory: record.directory, ...captureModelCalibrationOptions() });
             if (state.telemetry) state.telemetry.model_calibration = restored;
+            state.calibrationToolSelected.gravity = null;
             state.modelCalibrationOffline = null;
             state.modelCalibrationCandidateSource = 'online';
             state.modelCalibrationDirectory = restored.directory || '';

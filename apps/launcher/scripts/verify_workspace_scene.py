@@ -390,6 +390,31 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertNotIn('legacy-left', library._library_data()['profiles'])
         self.assertEqual(inspector.inspect(merged['config'])['model_identity']['joint_names'], chains[0]['joint_names'])
 
+    def test_calibration_preview_reads_selected_task_checkpoint_and_completed_file(self):
+        from persistence import CalibrationTrajectoryPreview, load_model_calibration_summary
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            metadata = {'task_id':'saved-task', 'joint_names':['a','b'], 'urdf_fingerprint':'source-model'}
+            (folder/'metadata.json').write_text(json.dumps(metadata))
+            header = 'sample_dt,0.02\nindex,a,b\n'
+            def write(filename, offset):
+                (folder/filename).write_text(header + ''.join(f'{i},{offset+i},-{i}\n' for i in range(21)))
+            write('trajectory.checkpoint.csv', 0)
+            summary = load_model_calibration_summary(folder)['trajectory']
+            self.assertEqual(summary['source'], 'trajectory.checkpoint.csv')
+            preview = CalibrationTrajectoryPreview()
+            frame = preview.sample(folder, 'saved-task', .5)
+            self.assertEqual((frame['sample_index'], frame['positions'], frame['time_s']), (10, [10,-10], .2))
+            self.assertEqual(frame['duration_s'], summary['duration_s'])
+            self.assertEqual(frame['joint_names'], ['a','b'])
+            write('trajectory.csv', 100)
+            self.assertEqual(preview.sample(folder, 'saved-task', 1)['positions'], [120,-20])
+            with self.assertRaises(ValueError):
+                preview.sample(folder, 'different-task', 1)
+            (folder/'trajectory.csv').write_text(header+'1,0,0\n')
+            with self.assertRaises(ValueError):
+                preview.sample(folder, 'saved-task', 0)
+
     def test_read_only_preview_reloads_changed_model_scope_and_record(self):
         inspector = Inspector(ROOT)
         library = TrajectoryLibrary(ROOT)

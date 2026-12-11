@@ -1,6 +1,7 @@
 """Narrow runtime-parameter persistence with conflict checks and atomic replacement"""
 from __future__ import annotations
 
+from array import array
 from datetime import datetime
 import hashlib
 import csv
@@ -722,6 +723,81 @@ def _identifiable_links_from_snapshot(directory, metadata):
     return found
 
 
+def _read_task_trajectory(folder, joint_names, frames=None):
+    complete_path = folder / 'trajectory.csv'
+    checkpoint_path = folder / 'trajectory.checkpoint.csv'
+    trajectory_path = complete_path if complete_path.is_file() else checkpoint_path
+    trajectory = {'valid': False, 'samples': 0, 'duration_s': None, 'sample_dt_s': None,
+                  'source': 'trajectory.csv' if complete_path.is_file() else
+                            'trajectory.checkpoint.csv' if checkpoint_path.is_file() else ''}
+    if trajectory_path.is_file():
+        with trajectory_path.open(encoding='utf-8', newline='') as stream:
+            reader = csv.reader(stream)
+            header = next(reader, [])
+            if len(header) != 2 or header[0] != 'sample_dt':
+                raise ValueError('示教轨迹格式错误：sample_dt')
+            dt = float(header[1])
+            if not math.isfinite(dt) or not 0 < dt <= 0.5:
+                raise ValueError('示教轨迹采样周期无效')
+            if next(reader, []) != ['index', *joint_names]:
+                raise ValueError('示教轨迹关节列与任务元数据不一致')
+            count = 0
+            for row in reader:
+                if len(row) != len(joint_names) + 1 or row[0] != str(count):
+                    raise ValueError(f'示教轨迹第 {count} 帧编号或列数无效')
+                positions = [float(value) for value in row[1:]]
+                if not all(math.isfinite(value) for value in positions):
+                    raise ValueError(f'示教轨迹第 {count} 帧存在非有限关节位置')
+                if frames is not None:
+                    frames.extend(positions)
+                count += 1
+                if count > 300000:
+                    raise ValueError('轨迹帧数超过安全读取上限')
+            if count >= 20:
+                trajectory = {'valid': True, 'samples': count, 'duration_s': (count - 1) * dt, 'sample_dt_s': dt, 'source': trajectory['source']}
+    return trajectory
+
+
+class CalibrationTrajectoryPreview:
+    def __init__(self):
+        self.key = None
+
+    def sample(self, directory, task_id, fraction):
+        if type(fraction) not in (int, float) or not math.isfinite(fraction) or not 0 <= fraction <= 1:
+            raise ValueError('预览时间比例必须在 0 到 1 之间')
+        if not directory or not task_id:
+            raise ValueError('请选择标定任务轨迹')
+        folder = Path(directory).expanduser().resolve()
+        metadata_path = folder / 'metadata.json'
+        path = folder / 'trajectory.csv'
+        if not path.is_file():
+            path = folder / 'trajectory.checkpoint.csv'
+        def signature(file):
+            stat = file.stat()
+            return (file, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        key = (task_id, signature(metadata_path), signature(path))
+        if self.key != key:
+            metadata = json.loads(metadata_path.read_text(encoding='utf-8'))
+            names = metadata.get('joint_names')
+            if (metadata.get('task_id') != task_id or not isinstance(names, list) or not names
+                    or not all(isinstance(name, str) and name for name in names) or len(set(names)) != len(names)):
+                raise ValueError('所选任务编号或关节列表与记录不一致')
+            frames = array('d')
+            trajectory = _read_task_trajectory(folder, names, frames)
+            if not trajectory['valid']:
+                raise ValueError('所选任务缺少可预览的示教轨迹')
+            self.frames, self.names, self.trajectory = frames, names, trajectory
+            self.urdf_fingerprint = metadata.get('urdf_fingerprint')
+            self.key = key
+        trajectory = self.trajectory
+        index = round(fraction * (trajectory['samples'] - 1))
+        start = index * len(self.names)
+        return {'joint_names': self.names, 'urdf_fingerprint': self.urdf_fingerprint,
+                'positions': self.frames[start:start + len(self.names)].tolist(),
+                'sample_index': index, 'samples': trajectory['samples'], 'time_source': 'nominal',
+                'time_s': index * trajectory['sample_dt_s'], 'duration_s': trajectory['duration_s']}
+
+
 def load_model_calibration_summary(directory):
     """Inspect a task without changing native state or opening any hardware
 
@@ -747,32 +823,7 @@ def load_model_calibration_summary(directory):
             raise ValueError('标定结果与任务记录编号不匹配')
     complete_path = folder / 'trajectory.csv'
     checkpoint_path = folder / 'trajectory.checkpoint.csv'
-    trajectory_path = complete_path if complete_path.is_file() else checkpoint_path
-    trajectory = {'valid': False, 'samples': 0, 'duration_s': None, 'sample_dt_s': None,
-                  'source': 'trajectory.csv' if complete_path.is_file() else
-                            'trajectory.checkpoint.csv' if checkpoint_path.is_file() else ''}
-    if trajectory_path.is_file():
-        with trajectory_path.open(encoding='utf-8', newline='') as stream:
-            reader = csv.reader(stream)
-            header = next(reader, [])
-            if len(header) != 2 or header[0] != 'sample_dt':
-                raise ValueError('示教轨迹格式错误：sample_dt')
-            dt = float(header[1])
-            if not math.isfinite(dt) or not 0 < dt <= 0.5:
-                raise ValueError('示教轨迹采样周期无效')
-            if next(reader, []) != ['index', *joint_names]:
-                raise ValueError('示教轨迹关节列与任务元数据不一致')
-            count = 0
-            for row in reader:
-                if len(row) != len(joint_names) + 1 or row[0] != str(count):
-                    raise ValueError(f'示教轨迹第 {count} 帧编号或列数无效')
-                if not all(math.isfinite(float(v)) for v in row[1:]):
-                    raise ValueError(f'示教轨迹第 {count} 帧存在非有限关节位置')
-                count += 1
-                if count > 300000:
-                    raise ValueError('轨迹帧数超过安全读取上限')
-            if count >= 20:
-                trajectory = {'valid': True, 'samples': count, 'duration_s': (count - 1) * dt, 'sample_dt_s': dt, 'source': trajectory['source']}
+    trajectory = _read_task_trajectory(folder, joint_names)
     phase = str(result.get('phase', '')) if result else ''
     if result and phase == 'complete':
         record_kind = 'completed'

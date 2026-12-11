@@ -25,7 +25,7 @@ from runtime import Supervisor
 from machine import NativeSession
 from model_runtime import ModelRuntime
 from workspace_scene import SceneRuntime
-from persistence import (export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
+from persistence import (CalibrationTrajectoryPreview, export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
 from profile_library import ProfileLibrary
 from profile_storage import profile_home, category_directory, scoped_profile
 from model_calibration_alignment import compare_calibration_urdfs
@@ -442,6 +442,7 @@ def main():
     from concurrent.futures import ThreadPoolExecutor
     from teach_preview import TeachPreview
     teach_preview = TeachPreview()
+    calibration_preview = CalibrationTrajectoryPreview()
     preview_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='teach-preview')
 
     def preview_result(request, action):
@@ -744,6 +745,11 @@ def main():
                         action = lambda rid=record_id, pid=params.get('plan_id'), at=params.get('time_s'), sid=session: teach_preview.sample(
                             native, rid, pid, at, sid)
                     preview_worker.submit(preview_result, request, action)
+                    continue
+                elif method == 'calibration_trajectory_preview':
+                    def task_frame(directory=params.get('directory'), task_id=params.get('task_id'), fraction=params.get('fraction', 0)):
+                        return calibration_preview.sample(directory, task_id, fraction)
+                    preview_worker.submit(preview_result, request, task_frame)
                     continue
                 elif method == 'trajectory_preview':
                     config = active_workbench_config or config_values(params.get('config', {}))
