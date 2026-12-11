@@ -41,6 +41,7 @@
 #include "serial_arm/runtime/joint_motion.hpp"
 #include "serial_arm/runtime/taught_path.hpp"
 #include "serial_arm/trajectory/teach_record.hpp"
+#include "serial_arm/trajectory/plan.hpp"
 
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Cholesky>
@@ -988,6 +989,9 @@ public:
             protocol << "}\n" << std::flush;
             };
 
+        // The read-only planner can outlive one request timeout. Keep the
+        // command loop available for hold, deactivate and session shutdown.
+        std::future<void> preview_task;
         std::thread telemetry([&]() {
             while(telemetry_running.load()) {
                 try {
@@ -1089,11 +1093,12 @@ public:
                     if(parking_running.load() && method != "status" && method != "get_admittance" &&
                        method != "candidate_overrides" && method != "model_calibration_status" && method != "model_calibration_gain_plan" &&
                        method != "calibration_status" && method != "calibration_samples" && method != "teach_replay_status" &&
-                       method != "deactivate" && method != "hold")
+                       method != "teach_replay_prepare" && method != "teach_replay_sample" && method != "deactivate" && method != "hold")
                         throw std::runtime_error("stop the active park operation before other commands");
                     if((teach_replay_phase_.load()==1 || teach_replay_phase_.load()==3) &&
                        method != "status" && method != "teach_replay_status" && method != "model_calibration_gain_plan" &&
                        method != "teach_replay_record_stop" && method != "teach_replay_record_mark" && method != "teach_replay_stop" &&
+                       method != "teach_replay_prepare" && method != "teach_replay_sample" &&
                        method != "deactivate" && method != "hold" && method != "shutdown")
                         throw std::runtime_error("stop the independent teaching or replay task before other commands");
 
@@ -1253,6 +1258,26 @@ public:
                         emit_reply(id, machine_calibration_status_json());
                     }
                     else if(method == "teach_replay_status") { emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_prepare") {
+                        if(preview_task.valid() && preview_task.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
+                            throw std::runtime_error("a read-only trajectory preparation is still running");
+                        const auto directory=params["directory"].as<std::string>();
+                        RobotCfg cfg;
+                        {std::lock_guard<std::mutex> guard(mutex_);cfg=robot_.get_config();}
+                        preview_task=std::async(std::launch::async,[this,&emit_reply,id,directory,cfg=std::move(cfg),options=YAML::Clone(params)](){
+                            try {
+                                auto plan=serial_arm::trajectory::prepare_directory(directory,cfg,options);
+                                std::atomic_store(&prepared_plan_,plan);
+                                emit_reply(id,serial_arm::trajectory::summary_json(*plan));
+                            } catch(const std::exception& e){emit_reply(id,"null",e.what());}
+                        });
+                    }
+                    else if(method == "teach_replay_sample") {
+                        auto preview=std::atomic_load(&prepared_plan_);
+                        if(!preview || preview->id!=params["plan_id"].as<std::string>())
+                            throw std::runtime_error("prepared trajectory has changed");
+                        emit_reply(id,serial_arm::trajectory::sample_json(*preview,params["time_s"].as<double>()));
+                    }
                     else if(method == "teach_replay_record_begin") { machine_teach_record_begin(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_stop") { machine_teach_record_stop(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_mark") { machine_teach_record_mark(params); emit_reply(id,machine_teach_replay_json()); }
@@ -11923,6 +11948,7 @@ private:
     std::thread teach_replay_worker_;
     std::optional<FrictionCalibrationTrajectory> teach_replay_trajectory_;
     std::shared_ptr<teach_record::Record> teach_record_;
+    std::shared_ptr<const serial_arm::trajectory::ReplayPlan> prepared_plan_;
     std::uint64_t teach_record_origin_{},teach_record_first_cycle_{};
     std::string teach_record_session_;
     std::string teach_replay_error_;

@@ -179,6 +179,8 @@ class NativeSession:
                 # The transport timeout does not cancel a native hardware call
                 # Treat its result and the current actuator state as unknown
                 self.pending.pop(number, None)
+                if method in ('teach_replay_prepare', 'teach_replay_sample'):
+                    raise TimeoutError('read-only trajectory preview timed out')
                 if self.state.get('state') == 'running':
                     self.state['recovery_required'] = True
                     self.state['recovery_reason'] = method

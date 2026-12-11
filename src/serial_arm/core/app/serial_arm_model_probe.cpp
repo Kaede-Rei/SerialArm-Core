@@ -1,4 +1,5 @@
 #include "serial_arm/config/config.hpp"
+#include "serial_arm/trajectory/plan.hpp"
 #include "serial_arm/dynamics/dynamics.hpp"
 #include "serial_arm/dynamics/gravity_calibration.hpp"
 #include "serial_arm/dynamics/adaptive_gain_tuning.hpp"
@@ -398,21 +399,35 @@ int main(int argc, char** argv) {
         std::string positions_text;
         std::string gain_limits_json;
         std::string gain_path_csv;
+        std::string teach_directory,teach_options="{}";
         bool server_mode = false;
         for(int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             if(arg == "--config" && i + 1 < argc) config_path = argv[++i];
             else if(arg == "--positions" && i + 1 < argc) positions_text = argv[++i];
             else if(arg == "--server") server_mode = true;
+            else if(arg == "--teach-preview" && i+1<argc) teach_directory=argv[++i];
+            else if(arg == "--teach-options" && i+1<argc) teach_options=argv[++i];
             else if(arg == "--gain-limits-json" && i+1<argc) gain_limits_json=argv[++i];
             else if(arg == "--gain-path-csv" && i+1<argc) gain_path_csv=argv[++i];
             else if(arg == "--help" || arg == "-h") {
-                std::cout << "Usage: serial_arm_model_probe --config <core.yaml> [--positions q1,q2,...] [--server] [--gain-limits-json JSON] [--gain-path-csv trajectory.csv]\n";
+                std::cout << "Usage: serial_arm_model_probe --config <core.yaml> [--positions q1,q2,...] [--server] [--gain-limits-json JSON] [--gain-path-csv trajectory.csv] [--teach-preview DIRECTORY --teach-options JSON]\n";
                 return 0;
             }
             else throw std::runtime_error("unknown or incomplete argument: " + arg);
         }
         if(config_path.empty()) throw std::runtime_error("--config is required");
+        if(!teach_directory.empty()) {
+            using namespace serial_arm::trajectory;
+            const auto p=prepare_directory(teach_directory,preview_config(config_path),YAML::Load(teach_options));
+            std::cout<<summary_json(*p)<<'\n'<<std::flush;
+            std::string line;
+            while(std::getline(std::cin,line)&&line!="quit") {
+                try {std::cout<<sample_json(*p,serial_arm::teach_record::number(line,"preview time"))<<'\n'<<std::flush;}
+                catch(const std::exception& e){print_error(e.what());}
+            }
+            return 0;
+        }
         if(server_mode && !gain_limits_json.empty()) throw std::runtime_error("gain initialization is a one-shot read-only model operation");
         if(!gain_path_csv.empty() && (server_mode || gain_limits_json.empty()))throw std::runtime_error("gain design trajectory requires one-shot gain limits");
         if(server_mode && !positions_text.empty()) throw std::runtime_error("--positions cannot be combined with --server");
