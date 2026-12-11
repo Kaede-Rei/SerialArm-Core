@@ -7,7 +7,9 @@ import select
 import subprocess
 import xml.etree.ElementTree as ET
 
-from profiles import config_values
+import yaml
+
+from profiles import config_values, read_yaml
 
 
 def workspace_id(value):
@@ -126,17 +128,70 @@ class SceneRuntime:
             raise ValueError('collision exclusion names an invalid URDF link pair')
         return pairs
 
-    def _approved_pairs(self, info, roots, model):
-        # URDF-only Profiles can describe intentional contacts without a MoveIt package.
-        sidecar = Path(info['model_identity']['urdf_path']).with_suffix('.srdf')
-        if sidecar.exists():
+    def _setup_srdf(self, setup, description, roots, urdf):
+        """Match the Setup Assistant's source URDF, including a transparent xacro include."""
+        metadata = read_yaml(setup)['moveit_setup_assistant_config']
+        source = metadata['urdf']
+        if source['package'] == description:
+            folder = self.inspector.share(description, roots)
+        elif source['package'] == ET.parse(setup.parent / 'package.xml').findtext('name'):
+            folder = setup.parent
+        else:
+            return None
+        path = (folder / source['relative_path']).resolve()
+        if path != urdf:
+            if path.suffix != '.xacro':
+                return None
+            wrapper = ET.parse(path).getroot()
+            if (wrapper.tag != 'robot' or len(wrapper) != 1
+                    or wrapper[0].tag != '{http://www.ros.org/wiki/xacro}include'
+                    or set(wrapper[0].attrib) != {'filename'}):
+                return None
+            filename = wrapper[0].attrib['filename']
+            package_ref = re.fullmatch(r'\$\(find ([\w-]+)\)/(.+)', filename)
+            if package_ref:
+                if package_ref[1] != description:
+                    return None
+                path = self.inspector.share(description, roots) / package_ref[2]
+            else:
+                path = path.parent / filename
+            if path.resolve() != urdf:
+                return None
+        return (setup.parent / metadata['srdf']['relative_path']).resolve()
+
+    def _standalone_srdf(self, info, roots, urdf):
+        # Look for a unique MoveIt configuration alongside the standalone Profile
+        # or in its installed resource roots. A shared robot name is insufficient.
+        description = (info['profile_entry'].get('description') or {}).get('package')
+        setups = set()
+        for value in roots:
+            folder = Path(value)
+            for pattern in ('.setup_assistant', '*/.setup_assistant', 'share/*/.setup_assistant'):
+                setups.update(path.resolve() for path in folder.glob(pattern))
+        matches = set()
+        for setup in setups:
             try:
-                return self._read_collision_pairs(sidecar, model)
-            except (OSError, ET.ParseError, ValueError) as error:
-                raise ValueError(f'模型碰撞配置无效 / Invalid collision SRDF {sidecar.name}: {error}') from error
+                path = self._setup_srdf(setup, description, roots, urdf)
+            except (OSError, ValueError, KeyError, TypeError, ET.ParseError, yaml.YAMLError):
+                continue
+            if path:
+                matches.add(path)
+        return matches.pop() if len(matches) == 1 else None
+
+    def _approved_pairs(self, info, roots, model):
+        urdf = Path(info['model_identity']['urdf_path']).resolve()
+        sidecar = urdf.with_suffix('.srdf')
         package = info.get('moveit_package')
-        if not package:
-            return []
+        path = sidecar if sidecar.is_file() else None
+        if path is None and not package:
+            path = self._standalone_srdf(info, roots, urdf)
+            if path is None:
+                return []
+        if path is not None:
+            try:
+                return self._read_collision_pairs(path, model)
+            except (OSError, ET.ParseError, ValueError) as error:
+                raise ValueError(f'模型碰撞配置无效 / Invalid collision SRDF {path}: {error}') from error
         try:
             config = self.inspector.share(package, roots) / 'config'
         except ValueError:

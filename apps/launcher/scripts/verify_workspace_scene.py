@@ -160,6 +160,51 @@ class WorkspaceSceneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid URDF link pair'):
             self.configure(instances, groups)
 
+    def test_standalone_profile_loads_moveit_matrix_for_matching_urdf(self):
+        root = Path(self.folder.name)
+        urdf = root / 'fixture/split.urdf'
+        tree = ET.parse(urdf)
+        for name in ('link5', 'link6'):
+            tree.find(f"link[@name='{name}']").append(tree.find("link[@name='link7']/collision"))
+        tree.write(urdf)
+        other = urdf.with_name('other.urdf')
+        other.write_text(urdf.read_text())
+        package = root / 'planning'
+        package.mkdir()
+        (package / 'package.xml').write_text('<package><name>fixture_planning</name></package>')
+        (package / '.setup_assistant').write_text(yaml.safe_dump({'moveit_setup_assistant_config': {
+            'urdf': {'package': 'fixture_planning', 'relative_path': 'model.urdf.xacro'},
+            'srdf': {'relative_path': 'arm.srdf'}}}))
+        (package / 'arm.srdf').write_text('<robot name="independent">'
+            '<disable_collisions link1="link6" link2="link7" reason="Adjacent"/></robot>')
+        wrapper = package / 'model.urdf.xacro'
+        include = ('<robot name="independent" xmlns:xacro="http://www.ros.org/wiki/xacro">'
+                   '<xacro:include filename="$(find fixture)/split.urdf"/></robot>')
+
+        def contacts():
+            revision = self.configure([('A', 'split'), ('B', 'split')], [('a', 'A', 'split'), ('b', 'B', 'split')])
+            return self.probe.sample({'revision': revision, 'models': {'A': placement(0), 'B': placement(0)},
+                                      'groups': {'a': sample(), 'b': sample()}})['current']['contacts']
+
+        wrapper.write_text(include)
+        pairs = contacts()
+        self.assertNotIn(['A:link6', 'A:link7'], pairs)
+        self.assertIn(['A:link5', 'A:link7'], pairs)
+        self.assertIn(['A:link6', 'B:link7'], pairs)
+        # Even an identically named robot with identical links is a different source.
+        wrapper.write_text(include.replace('split.urdf', 'other.urdf'))
+        self.assertIn(['A:link6', 'A:link7'], contacts())
+        wrapper.write_text(include.replace('</robot>', '<link name="extra"/></robot>'))
+        self.assertIn(['A:link6', 'A:link7'], contacts())
+        wrapper.write_text(include)
+        other_package = root / 'other_planning'
+        other_package.mkdir()
+        (other_package / '.setup_assistant').write_text(yaml.safe_dump({'moveit_setup_assistant_config': {
+            'urdf': {'package': 'fixture', 'relative_path': 'split.urdf'},
+            'srdf': {'relative_path': 'arm.srdf'}}}))
+        (other_package / 'arm.srdf').write_text('<robot name="independent"/>')
+        self.assertIn(['A:link6', 'A:link7'], contacts())
+
     def test_description_import_creates_one_profile_with_named_chains(self):
         root = Path(self.folder.name)
         inspector = Inspector(ROOT)
