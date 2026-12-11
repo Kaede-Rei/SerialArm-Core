@@ -39,7 +39,8 @@
 #include "serial_arm/robot.hpp"
 #include "serial_arm/runtime/control_runtime.hpp"
 #include "serial_arm/runtime/joint_motion.hpp"
-#include "serial_arm/runtime/taught_path.hpp"
+#include "serial_arm/runtime/replay_session.hpp"
+#include "serial_arm/trajectory/teach_replay_log.hpp"
 #include "serial_arm/trajectory/teach_record.hpp"
 #include "serial_arm/trajectory/plan.hpp"
 
@@ -965,6 +966,17 @@ public:
         return 0;
     }
 
+    struct PreparedReplay {
+        std::shared_ptr<const teach_record::Record> source;
+        RobotCfg config;
+        std::vector<std::string> joint_types;
+        std::unique_ptr<trajectory::ReplaySession> session;
+        TeachReplayPlan route;
+        JointImpedanceMode mode;
+        bool contact;
+        std::optional<std::array<double,3>> tcp;
+    };
+
     int run_machine() {
         std::streambuf* protocol_buffer = std::cout.rdbuf();
         struct StreamRestore {
@@ -992,6 +1004,16 @@ public:
         // The read-only planner can outlive one request timeout. Keep the
         // command loop available for hold, deactivate and session shutdown.
         std::future<void> preview_task;
+        std::future<PreparedReplay> play_task;
+        long long play_request=0;
+        bool play_cancelled=false;
+        auto finish_preparation=[&] {
+            if(!play_task.valid() || play_task.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+            try {
+                auto candidate=play_task.get();
+                if(!play_cancelled){admit_teach_play(std::move(candidate));emit_reply(play_request,machine_teach_replay_json());}
+            } catch(const std::exception& e){if(!play_cancelled)emit_reply(play_request,"null",e.what());}
+        };
         std::thread telemetry([&]() {
             while(telemetry_running.load()) {
                 try {
@@ -1061,7 +1083,7 @@ public:
                     if(errno == EINTR) continue;
                     throw std::runtime_error("native request pipe polling failed");
                 }
-                if(!ready) continue;
+                if(!ready) {finish_preparation();continue;}
                 char chunk[8192];
                 const auto count = ::read(STDIN_FILENO, chunk, sizeof(chunk));
                 if(count < 0) {
@@ -1088,6 +1110,19 @@ public:
                     if(request["id"]) id = request["id"].as<long long>();
                     if(!request["method"] || !request["method"].IsScalar()) throw std::runtime_error("method is required");
                     const std::string method = request["method"].as<std::string>();
+                    if(play_task.valid() && !play_cancelled) {
+                        if(method=="hold" || method=="deactivate" || method=="shutdown" || method=="teach_replay_stop" ||
+                           method=="teach_replay_load" || method=="teach_replay_record_begin") {
+                            play_cancelled=true;
+                            emit_reply(play_request,"null","replay preparation cancelled before motion");
+                            if(method=="teach_replay_stop"){
+                                emit_reply(id,machine_teach_replay_json());
+                                continue;
+                            }
+                        } else if(method!="status" && method!="teach_replay_status" && method!="teach_replay_prepare" &&
+                                  method!="teach_replay_sample" && method!="model_calibration_gain_plan")
+                            throw std::runtime_error("a replay is already being prepared");
+                    }
                     const YAML::Node params = request["params"];
                     machine_calibration_poll();
                     if(parking_running.load() && method != "status" && method != "get_admittance" &&
@@ -1283,7 +1318,11 @@ public:
                     else if(method == "teach_replay_record_mark") { machine_teach_record_mark(params); emit_reply(id,machine_teach_replay_json()); }
                     else if(method == "teach_replay_save") { machine_teach_save(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_load") { machine_teach_load(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
-                    else if(method == "teach_replay_play") { machine_teach_play(params["direction"].as<std::string>(), params["rate"].as<double>(), params["cycles"].as<int>(), params["confirmed"].as<bool>(), params["mode"].as<std::string>(), params["endpoint_dwell_s"] ? params["endpoint_dwell_s"].as<double>() : 0.0); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_play") {
+                        finish_preparation();
+                        if(play_task.valid())throw std::runtime_error("the previous replay preparation is finishing");
+                        play_request=id;play_cancelled=false;play_task=prepare_teach_play(params);
+                    }
                     else if(method == "teach_replay_stop") { machine_teach_replay_stop(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "model_calibration_teach_begin") {
                         machine_model_calibration_teach_begin(params);
@@ -1391,6 +1430,7 @@ public:
                 catch(const std::exception& error) {
                     emit_reply(id, "null", error.what());
                 }
+                if(buffered_input.empty())finish_preparation();
             }
         }
         catch(...) {
@@ -2312,6 +2352,10 @@ private:
     // General-purpose teaching and replay is independent from the calibration task state
     std::string machine_teach_replay_json() const {
         std::lock_guard<std::mutex> lock(mutex_);
+        return machine_teach_replay_json_locked();
+    }
+
+    std::string machine_teach_replay_json_locked() const {
         std::ostringstream out;
         out << "{\"phase\":\"" << (teach_replay_phase_ == 1 ? "recording" : teach_replay_phase_ == 2 ? "ready" : teach_replay_phase_ == 3 ? "playing" : teach_replay_phase_ == 4 ? "failed" : "idle") << '"';
         out << ",\"error\":\"" << machine_json_escape(teach_replay_error_) << '"';
@@ -2341,7 +2385,60 @@ private:
             out << ",\"start\":";machine_json_joint_vector(out,t.positions.front());
             out << ",\"end\":";machine_json_joint_vector(out,t.positions.back());
         }
+        if(replay_session_)append_replay_review(out);
         out << '}';return out.str();
+    }
+
+    void append_replay_review(std::ostream& out) const {
+        const auto& r=*replay_session_;
+        const auto log=replay_log_->status();
+        const auto nullable=[&](const auto& v){if(v && std::isfinite(*v))out<<*v;else out<<"null";};
+        out<<",\"session_id\":";machine_json_string(out,r.session_id);
+        out<<",\"plan_id\":";machine_json_string(out,r.plan->id);
+        out<<",\"substate\":";machine_json_string(out,r.substate);
+        out<<",\"wall_s\":"<<r.wall_s<<",\"source_time_s\":"<<r.source_time
+           <<",\"source_index\":"<<r.requested.source_index<<",\"event_id\":";machine_json_string(out,r.requested.event_id);
+        std::size_t good=0,missing=0;for(const auto& p:r.reviews){good+=p.samples;missing+=p.missing;}
+        out<<",\"review\":{\"samples\":"<<good<<",\"missing_frames\":"<<missing
+           <<",\"dropped_frames\":"<<log.dropped<<",\"coverage\":"<<(good+missing?double(good)/(good+missing):0)
+           <<",\"reference_end_s\":";nullable(r.reference_end);
+        out<<",\"arrived_s\":";nullable(r.arrived);out<<",\"dwell_end_s\":";nullable(r.dwell_end);
+        out<<",\"record_path\":";machine_json_string(out,log.path);
+        out<<",\"record_error\":";machine_json_string(out,log.error);
+        out<<",\"detail\":";machine_json_string(out,r.detail);
+        out<<",\"record_ready\":"<<(log.ready?"true":"false");
+        out<<",\"position_tolerance\":";machine_json_joint_vector(out,r.arrival.position);
+        out<<",\"velocity_tolerance\":";machine_json_joint_vector(out,r.arrival.velocity);
+        out<<",\"settle_s\":"<<r.arrival.stable_s<<",\"timeout_s\":"<<r.arrival.timeout_s;
+        const std::array<const char*,4> fields{"position_tolerance","velocity_tolerance","settle_s","timeout_s"};
+        out<<",\"arrival_sources\":{";
+        for(std::size_t j=0;j<fields.size();++j){
+            if(j)out<<',';
+            machine_json_string(out,fields[j]);out<<':';
+            machine_json_string(out,r.arrival.supplied[j]?"operator":"default");
+        }
+        out<<'}';
+        out<<",\"completed_passes\":"<<r.completed<<",\"reason\":";machine_json_string(out,r.reason);
+        out<<",\"passes\":[";
+        for(std::size_t i=0;i<r.reviews.size();++i){
+            const auto& p=r.reviews[i];if(i)out<<',';
+            out<<"{\"pass\":"<<i<<",\"direction\":\""<<((r.first_reverse!=(i%2!=0))?"reverse":"forward")
+                <<"\",\"samples\":"<<p.samples<<",\"missing_frames\":"<<p.missing;
+            out<<",\"request_nominal_max\":";machine_json_joint_vector(out,p.request_nominal);
+            out<<",\"nominal_accepted_max\":";machine_json_joint_vector(out,p.nominal_accepted);
+            out<<",\"same_cycle_accepted_feedback_max\":";machine_json_joint_vector(out,p.accepted_feedback);
+            const auto it=log.passes.find(static_cast<int>(i));
+            out<<",\"accepted_feedback_max\":";
+            if(it!=log.passes.end() && it->second.joint_comparable)machine_json_joint_vector(out,it->second.accepted_feedback_max);
+            else out<<"null";
+            out<<",\"tcp_comparable\":"<<(it==log.passes.end()?0:it->second.comparable)
+               <<",\"tcp_missing_frames\":"<<(it==log.passes.end()?0:it->second.missing)
+               <<",\"logger_dropped\":"<<(it==log.passes.end()?0:it->second.dropped);
+            out<<",\"tcp_tracking_peak_m\":";if(it!=log.passes.end())nullable(it->second.tcp_tracking_peak_m);else out<<"null";
+            out<<",\"tcp_contour_peak_m\":";if(it!=log.passes.end())nullable(it->second.tcp_contour_peak_m);else out<<"null";
+            out<<'}';
+        }
+        out<<"]}";
     }
 
     void teach_restore_controls_locked() {
@@ -2441,7 +2538,7 @@ private:
             const auto result=runtime_.set_impedance_mode(robot_, JointImpedanceMode::DRAG);
             if(!result){teach_restore_controls_locked();throw machine_robot_error("teach drag",result.error());}
             clear_command_sources();teach_replay_fault_interrupted_=false;
-            teach_replay_plan_.reset();teach_replay_trajectory_.reset();teach_replay_error_.clear();
+            replay_session_.reset();teach_replay_plan_.reset();teach_replay_trajectory_.reset();teach_replay_error_.clear();
             teach_record_=std::make_shared<teach_record::Record>();
             teach_record_->sample_dt=4.0/cfg_.runtime.ctrl_frequency_hz;
             teach_record_->time_source="observed";teach_record_->pause_policy="preserve";
@@ -2524,7 +2621,7 @@ private:
         FrictionCalibrationTrajectory trajectory{parsed->positions,parsed->sample_dt};
         if(!friction_trajectory_inside_safe_replay_range(trajectory,false))throw std::runtime_error(friction_trajectory_range_error(trajectory,false));
         std::lock_guard<std::mutex> lock(mutex_);
-        teach_record_=std::move(parsed);teach_replay_plan_.reset();teach_replay_completed_.store(0);
+        teach_record_=std::move(parsed);replay_session_.reset();teach_replay_plan_.reset();teach_replay_completed_.store(0);
         teach_replay_trajectory_=std::move(trajectory);teach_replay_phase_.store(2);teach_replay_error_.clear();teach_replay_fault_interrupted_=false;
     }
 
@@ -2542,124 +2639,158 @@ private:
         model_calibration_active_tracking_gains_.reset();model_calibration_cancel_.store(false);
     }
 
-    void machine_teach_play(const std::string& direction,double rate,int cycles,bool released,const std::string& interaction_mode,double endpoint_dwell_s=0.0) {
-        const auto replay_mode=machine_parse_impedance_mode(interaction_mode);
-        const auto profile=replay_mode==JointImpedanceMode::COMPLIANT ? JointGainProfile::COMPLIANT :
-            replay_mode==JointImpedanceMode::DRAG ? JointGainProfile::DRAG : JointGainProfile::RIGID;
-        if(!released)throw std::runtime_error("workspace and released-hand confirmation required");
-        if(direction!="forward"&&direction!="reverse"&&direction!="cycle"&&direction!="return"&&direction!="contact_cycle")
-            throw std::runtime_error("unknown replay direction");
-        if(!std::isfinite(rate)||rate<0.05||rate>1.0||cycles<1||cycles>100||
-           !std::isfinite(endpoint_dwell_s)||endpoint_dwell_s<0.0||endpoint_dwell_s>30.0)
-            throw std::runtime_error("invalid replay speed or repeat count");
-        if((teach_replay_phase_.load()!=2 && teach_replay_phase_.load()!=4) || !teach_replay_trajectory_)
-            throw std::runtime_error("load or record a trajectory before replay");
-        machine_require_no_calibration("teach replay");
-        if(teach_replay_worker_.joinable())teach_replay_worker_.join();
-        FrictionCalibrationTrajectory planned;
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if(robot_.get_state()!=RobotState::ACTIVE || !last_output_ || !last_output_->joint_state.pos.size())
-                throw std::runtime_error("replay requires valid ACTIVE feedback");
-            const auto now_ns=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Robot::Clock::now().time_since_epoch()).count());
-            if(!feedback_time_ns_ || now_ns<feedback_time_ns_ || now_ns-feedback_time_ns_>150000000)
-                throw std::runtime_error("replay requires fresh control feedback");
-            if(teach_record_ && teach_record_->input_type=="timed")
-                throw std::runtime_error("timed trajectories require execution on their declared source clock");
-            planned=*teach_replay_trajectory_;
+    void finish_replay_locked() {
+        if(!replay_session_ || teach_replay_phase_.load()!=3)return;
+        auto& session=*replay_session_;
+        if(session.active())return;
+        const bool failed=session.substate=="failed";
+        if(failed)teach_replay_error_=session.detail.empty()?session.reason:session.reason+" "+session.detail;
+        teach_replay_completed_.store(static_cast<int>(session.completed));
+        teach_replay_phase_.store(failed?4:2);
+        clear_command_sources();
+        if(session.substate!="completed" && robot_.get_state()==RobotState::ACTIVE)
+            static_cast<void>(runtime_.set_impedance_mode(robot_,JointImpedanceMode::RIGID,Robot::Clock::now(),HoldTargetPolicy::CAPTURE_MEASURED));
+        teach_restore_controls_locked();
+        replay_log_->finish();
+        cycle_cv_.notify_all();
+    }
+
+    void tick_teach_replay_locked(Robot::TimePoint now) {
+        if(teach_replay_phase_.load()!=3 || !replay_session_)return;
+        auto& session=*replay_session_;
+        if(teach_replay_stop_.load())session.cancel();
+        if(session.tick(now)) {
+            const auto& state=session.requested.state;
+            auto sent=runtime_.submit_reference(robot_,JointPosVelCmd{state.q,state.v},now,MotionSource::REPLAY,state.a);
+            if(!sent)session.fail("replay_reference_rejected");
         }
-        auto reference=serial_arm::taught_path::plan(planned.positions,cfg_.safety.limits.max_vel,
-            cfg_.safety.limits.max_acc, serial_arm::taught_path::default_tolerances(
-                dynamics_.get_info().joint_types,cfg_.safety.limits.max_vel,cfg_.runtime.ctrl_frequency_hz));
-        // Each axis uses a monotone cubic between its two checked knot values.
-        // Exact knot evaluation preserves a reversal even on a short movement.
-        planned.positions=reference.positions;
-        if(!friction_trajectory_inside_safe_replay_range(planned))
-            throw std::runtime_error(friction_trajectory_range_error(planned));
-        const bool reverse=(direction=="reverse"||direction=="return");
+        finish_replay_locked();
+    }
+
+    void observe_teach_replay_locked(const RobotCycleOutput& output,Robot::TimePoint now) {
+        if(teach_replay_phase_.load()!=3 || !replay_session_)return;
+        auto& session=*replay_session_;
+        session.observe(output,now);
+        if(session.sent) {
+            const auto& f=session.requested;
+            replay_log_->push(static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count()),
+                cycle_counter_,session.source_time,static_cast<int>(f.pass),session.first_reverse!=(f.pass%2!=0),
+                f.source_index,f.event_id,session.substate,f.state.q,f.state.v,f.state.a,output);
+        }
+        teach_replay_completed_.store(static_cast<int>(session.completed));
+        finish_replay_locked();
+    }
+
+    std::future<PreparedReplay> prepare_teach_play(const YAML::Node& params) {
+        const auto direction=params["direction"].as<std::string>();
+        const auto replay_mode=machine_parse_impedance_mode(params["mode"].as<std::string>());
+        const int cycles=params["cycles"].as<int>();
+        if(!params["confirmed"].as<bool>(false))throw std::runtime_error("workspace and released-hand confirmation required");
+        machine_require_no_calibration("teach replay");
+        if(teach_replay_phase_.load()!=2 && teach_replay_phase_.load()!=4)
+            throw std::runtime_error("load or record a trajectory before replay");
+        if(teach_replay_worker_.joinable())teach_replay_worker_.join();
+        std::shared_ptr<const teach_record::Record> source;
+        RobotCfg config;
+        std::vector<std::string> types;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            const auto& expected=(reverse || direction=="contact_cycle")?planned.positions.back():planned.positions.front();
-            const auto& state=last_output_->joint_state;
-            if(state.pos.size()!=expected.size())throw std::runtime_error("joint feedback size mismatch");
-            const auto& types=dynamics_.get_info().joint_types;
-            for(std::size_t i=0;i<expected.size();++i) {
-                const bool linear=i<types.size()&&types[i]=="prismatic";
-                const double position_limit=linear?(direction=="contact_cycle"?0.0005:0.001):(direction=="contact_cycle"?0.03:0.08);
-                const double speed_limit=linear?0.001:(direction=="contact_cycle"?0.03:0.05);
-                if(!std::isfinite(state.pos[i])||!std::isfinite(state.vel[i])||
-                    std::abs(state.pos[i]-expected[i])>position_limit||std::abs(state.vel[i])>speed_limit)
-                    throw std::runtime_error("robot is not aligned with the selected trajectory endpoint at "+cfg_.joint_names[i]+
-                        "; return to the corresponding safe start pose before playback");
+            source=teach_record_; config=robot_.get_config();types=dynamics_.get_info().joint_types;
+            if(!source || robot_.get_state()!=RobotState::ACTIVE || !last_output_)
+                throw std::runtime_error("replay requires an active robot, recording and feedback");
+        }
+        return std::async(std::launch::async,[params=YAML::Clone(params),source,config=std::move(config),
+                types=std::move(types),direction,replay_mode,cycles]() mutable -> PreparedReplay {
+            auto plan=trajectory::build_plan(*source,config,params);
+            for(const auto& event:source->events) if(event.type=="dwell" && event.origin!="pause_candidate" &&
+                (!plan->operator_position || !plan->operator_velocity || !plan->operator_settle || !plan->operator_timeout))
+                throw std::runtime_error("process dwell requires explicit arrival tolerances, settle_s and timeout_s");
+            if(params["plan_id"] && params["plan_id"].as<std::string>()!=plan->id)
+                throw std::runtime_error("replay plan identity changed; review the current generated plan");
+            const auto route=teach_replay_plan(direction,cycles);
+            trajectory::ArrivalLimits arrival;
+            arrival.position=plan->arrival_position;
+            arrival.velocity=plan->arrival_velocity;
+            arrival.stable_s=plan->settle_s;
+            arrival.timeout_s=plan->arrival_timeout_s;
+            arrival.feedback_timeout_s=std::min(config.safety.state_timeout_s,.065);
+            arrival.max_dt_s=config.safety.max_dt_s;
+            arrival.supplied={plan->operator_position,plan->operator_velocity,plan->operator_settle,plan->operator_timeout};
+            const auto ns=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+            auto session=std::make_unique<trajectory::ReplaySession>(plan,std::move(arrival),config.safety.limits.max_vel,
+                config.safety.limits.max_acc,"teach-replay-"+std::to_string(ns),replay_mode==JointImpedanceMode::COMPLIANT,route.first_reverse);
+            std::optional<std::array<double,3>> tcp;
+            if(params["tcp_offset_m"]) {
+                const auto xyz=params["tcp_offset_m"].as<JointVector>();
+                tcp=std::array<double,3>{xyz.at(0),xyz.at(1),xyz.at(2)};
             }
-            const auto mode=runtime_.set_impedance_mode(robot_, replay_mode);
+            return {source,std::move(config),std::move(types),std::move(session),route,replay_mode,
+                    direction=="contact_cycle",tcp};
+        });
+    }
+
+    // Invoked only on the machine request loop. The read-only preparation
+    // can finish after a stop, load, disable or EOF without starting motion.
+    void admit_teach_play(PreparedReplay prepared) {
+        auto& session=prepared.session;
+        const auto& types=prepared.joint_types;
+        const auto start=session->plan->at(0).state;
+        const auto* storage=std::getenv("SERIAL_ARM_PROFILE_STORAGE");
+        auto directory=(storage && *storage?std::filesystem::path(storage):std::filesystem::current_path()/".install")/
+            "teach-replay-sessions"/session->session_id;
+        auto logger=std::make_unique<teach_record::ReplayLogger>();
+        logger->start(directory,session->plan->id,session->session_id,prepared.config,prepared.tcp);
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            const auto now=Robot::Clock::now();
+            const auto stamp=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
+            if(prepared.source!=teach_record_ || (teach_replay_phase_!=2 && teach_replay_phase_!=4) ||
+               robot_.get_state()!=RobotState::ACTIVE || !last_output_ || !feedback_time_ns_ ||
+               stamp<feedback_time_ns_ || (stamp-feedback_time_ns_)*1e-9>session->arrival.feedback_timeout_s ||
+               runtime_.source()!=MotionSource::NONE)
+                throw std::runtime_error("replay requires the reviewed record, fresh ACTIVE feedback and free command ownership");
+            const auto& timing=last_output_->actuator_state.feedback_timing_valid;
+            if(timing.size()!=types.size() || std::find(timing.begin(),timing.end(),0)!=timing.end())
+                throw std::runtime_error("replay start requires valid timing on every axis");
+            const auto& measured=last_output_->joint_state;
+            if(start.q.size()!=types.size() || measured.pos.size()!=types.size() || measured.vel.size()!=types.size())
+                throw std::runtime_error("replay endpoint feedback dimension mismatch");
+            for(std::size_t j=0;j<types.size();++j) {
+                const bool linear=types[j]=="prismatic",contact=prepared.contact;
+                const double dp=linear?(contact?.0005:.001):(contact?.03:.08),dv=linear?.001:(contact?.03:.05);
+                if(!std::isfinite(measured.pos[j])||!std::isfinite(measured.vel[j])||
+                    std::abs(measured.pos[j]-start.q[j])>dp||std::abs(measured.vel[j])>dv)
+                    throw std::runtime_error("robot is not aligned with the selected trajectory endpoint at "+cfg_.joint_names[j]);
+            }
+            const auto guard=calibration_replay_supervisor::evaluate(start.q,measured.pos,measured.vel,prepared.config.safety.limits.max_vel);
+            if(!guard.valid || guard.hard_violation)
+                throw std::runtime_error("replay start following tolerance exceeded at "+cfg_.joint_names.at(guard.worst_joint));
+            const auto mode=runtime_.set_impedance_mode(robot_,prepared.mode);
             if(!mode)throw machine_robot_error("teach replay mode",mode.error());
             clear_command_sources();
-            model_calibration_cancel_.store(false);teach_replay_stop_.store(false);
-            model_calibration_error_.clear();
-            model_calibration_active_tracking_gains_=profile==JointGainProfile::SERVO_TRACKING ? robot_.get_config().ctrller.rigid_gains :
-                profile==JointGainProfile::COMPLIANT ? cfg_.ctrller.compliant_gains : cfg_.ctrller.rigid_gains;
-            teach_replay_plan_=teach_replay_plan(direction,cycles);
-            teach_replay_phase_.store(3);teach_replay_error_.clear();teach_replay_completed_.store(0);teach_replay_fault_interrupted_=false;
+            teach_replay_stop_.store(false);teach_replay_completed_.store(0);teach_replay_error_.clear();
+            teach_replay_fault_interrupted_=false;teach_replay_plan_=prepared.route;
+            replay_log_.swap(logger);
+            replay_session_=std::move(session);teach_replay_phase_.store(3);
         }
-        teach_replay_worker_=std::thread([this,path=std::move(reference),direction,rate,cycles,profile,endpoint_dwell_s]() {
-            bool failed=false;
-            const auto plan=teach_replay_plan(direction,cycles);
-            const int passes=plan.total_passes;
-            const bool first_reverse=plan.first_reverse;
-            for(int pass=0;pass<passes && !teach_replay_stop_.load();++pass){
-                const bool reverse=first_reverse ? pass%2==0 : pass%2!=0;
-                const double step=rate/cfg_.runtime.ctrl_frequency_hz;
-                const double duration=path.times.back();
-                double elapsed=0;
-                std::size_t next=reverse ? path.times.size()-1 : 0;
-                while(!teach_replay_stop_.load()){
-                    const auto sample=serial_arm::taught_path::sample(path,elapsed,reverse,rate);
-                    if(!model_calibration_send_reference(sample.position,sample.velocity,
-                            false,nullptr,nullptr,true,profile==JointGainProfile::COMPLIANT)){
-                        failed=!teach_replay_stop_.load();break;
-                    }
-                    if(elapsed>=duration)break;
-                    // Emit visits even if a nominal control step straddles one.
-                    if(reverse) {
-                        while(next>0 && duration-path.times[next]<=elapsed) --next;
-                    } else {
-                        while(next+1<path.times.size() && path.times[next]<=elapsed) ++next;
-                    }
-                    const double next_visit=reverse ? duration-path.times[next] : path.times[next];
-                    elapsed=std::min(elapsed+step,next_visit);
-                }
-                if(failed)break;
-                // The dedicated contact-cycle starts at the safe recorded endpoint, plays
-                // backward to the recorded contact start, dwells, then withdraws forward
-                // Legacy forward-first playback keeps its original endpoint dwell behavior
-                const bool at_contact=(direction=="contact_cycle") ? reverse : !reverse;
-                if(at_contact && endpoint_dwell_s>0.0 && !teach_replay_stop_.load()) {
-                    const auto hold_end=std::chrono::steady_clock::now()+std::chrono::duration<double>(endpoint_dwell_s);
-                    const JointVector& target=reverse ? path.positions.front() : path.positions.back();
-                    const JointVector zero_velocity(target.size(),0.0);
-                    while(std::chrono::steady_clock::now()<hold_end && !teach_replay_stop_.load()) {
-                        if(!model_calibration_send_reference(target,zero_velocity,
-                                false,nullptr,nullptr,true,profile==JointGainProfile::COMPLIANT)) {
-                            failed=!teach_replay_stop_.load();break;
-                        }
-                    }
-                }
-                if(failed)break;
-                teach_replay_completed_.store(pass+1);
+        // A previous session may still be computing its contour report.
+        // Its writer is joined only after completion or terminal teardown.
+        if(logger)retired_replay_logs_.push_back(std::move(logger));
+        retired_replay_logs_.erase(std::remove_if(retired_replay_logs_.begin(),retired_replay_logs_.end(),
+            [](const auto& old){return old->status().ready;}),retired_replay_logs_.end());
+        // Only this watchdog waits. Sampling and feedback assessment stay in
+        // the periodic executor, including while the source clock is paused.
+        teach_replay_worker_=std::thread([this]{
+            std::unique_lock<std::mutex> lock(mutex_);
+            while(teach_replay_phase_.load()==3) {
+                const auto before=cycle_counter_;
+                const bool woke=cycle_cv_.wait_for(lock,calibration_reference_watchdog::Heartbeat::feedback_deadline,
+                    [&]{return before!=cycle_counter_ || teach_replay_phase_.load()!=3 || teach_replay_stop_.load();});
+                if(teach_replay_phase_.load()!=3)break;
+                if(teach_replay_stop_.load())replay_session_->cancel();
+                else if(!woke || robot_.get_state()!=RobotState::ACTIVE)replay_session_->fail("replay_control_feedback_stalled");
+                finish_replay_locked();
             }
-            std::lock_guard<std::mutex> lock(mutex_);
-            failed=failed || robot_.get_state()!=RobotState::ACTIVE || teach_replay_fault_interrupted_;
-            if(robot_.get_state()==RobotState::ACTIVE){
-                clear_command_sources();
-                // Keep the accepted reference and interaction mode after replay.
-            }
-            teach_restore_controls_locked();
-            if(failed){
-                if(teach_replay_error_.empty())teach_replay_error_="trajectory replay stopped before completion";
-                teach_replay_phase_.store(4);
-            }else {teach_replay_phase_.store(2);teach_replay_fault_interrupted_=false;}
-            model_calibration_active_tracking_gains_.reset();
         });
     }
 
@@ -8999,30 +9130,7 @@ private:
         out << ",\"motion\":" << motion_json_locked();
         out << ",\"calibration\":" << machine_calibration_status_json();
         out << ",\"model_calibration\":" << machine_model_calibration_status_json();
-        out << ",\"teach_replay\":{\"phase\":\"" << (teach_replay_phase_ == 1 ? "recording" : teach_replay_phase_ == 2 ? "ready" : teach_replay_phase_ == 3 ? "playing" : teach_replay_phase_ == 4 ? "failed" : "idle") << '"';
-        out << ",\"completed\":" << teach_replay_completed_.load();
-        if(teach_replay_plan_) {
-            const auto& plan=*teach_replay_plan_;
-            out << ",\"plan\":{\"direction\":\"" << plan.direction << "\",\"cycles\":" << plan.cycles
-                << ",\"total_passes\":" << plan.total_passes;
-            if(teach_replay_trajectory_&&!teach_replay_trajectory_->positions.empty()) {
-                const auto& positions=teach_replay_trajectory_->positions;
-                out << ",\"start\":";machine_json_joint_vector(out,plan.first_reverse?positions.back():positions.front());
-                const bool final_reverse=plan.first_reverse?plan.total_passes%2!=0:plan.total_passes%2==0;
-                out << ",\"end\":";machine_json_joint_vector(out,final_reverse?positions.front():positions.back());
-            }
-            out << '}';
-        }
-        out << ",\"interaction_mode\":\"" << to_string(robot_.get_impedance_mode()) << "\",\"control_path\":\"" << (robot_.get_control_path()==ControlPath::MIT ? "MIT" : "CSP") << '\"';
-        if(teach_replay_phase_.load()==1){out<<",\"record_session\":";machine_json_string(out,teach_record_session_);}
-        out << ",\"has_trajectory\":" << (teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()?"true":"false")
-            << ",\"fault_interrupted\":" << (teach_replay_fault_interrupted_?"true":"false");
-        if(teach_replay_trajectory_ && !teach_replay_trajectory_->positions.empty()) {
-            out << ",\"start\":";machine_json_joint_vector(out,teach_replay_trajectory_->positions.front());
-            out << ",\"end\":";machine_json_joint_vector(out,teach_replay_trajectory_->positions.back());
-        }
-        if(!teach_replay_error_.empty())out << ",\"error\":\"" << machine_json_escape(teach_replay_error_) << '"';
-        out << '}';
+        out << ",\"teach_replay\":" << machine_teach_replay_json_locked();
 
         out << ",\"joint_names\":[";
         for(std::size_t i = 0; i < cfg_.joint_names.size(); ++i) {
@@ -9255,6 +9363,7 @@ private:
         hooks.running=[this]{return worker_running_.load();};
         hooks.serialization_mutex=&mutex_;
         hooks.before_cycle=[this](Robot::TimePoint now,double){
+            tick_teach_replay_locked(now);
             gravity_verify_cycle_update();
             gain_update_cycle_reference(now);
             if(stream_.enabled) {
@@ -9264,6 +9373,10 @@ private:
             return true;
         };
         hooks.after_step=[this](const RuntimeSnapshot& step){
+            if(step.state!=RobotState::ACTIVE && teach_replay_phase_.load()==3 && replay_session_) {
+                if(step.fault)teach_replay_fault_interrupted_=true;
+                replay_session_->fail("replay robot left ACTIVE");finish_replay_locked();
+            }
             if(step.observation)store_observation_locked(*step.observation);
             else if(step.state==RobotState::INACTIVE && step.fault) {
                 last_output_.reset();feedback_time_ns_=0;
@@ -9288,6 +9401,7 @@ private:
                     *std::min_element(stamps.begin(),stamps.end()) : 0;
                 ++cycle_counter_;
                 if(teach_replay_phase_.load()==1 && (cycle_counter_-teach_record_first_cycle_)%4==0)capture_teach_sample_locked(2);
+                observe_teach_replay_locked(*last_output_,Robot::TimePoint(std::chrono::nanoseconds(step.monotonic_ns)));
                 motion_.update(*last_output_,cfg_.safety.state_timeout_s*1000.0);
                 record_model_calibration_cycle(*last_output_,Robot::TimePoint(std::chrono::nanoseconds(step.monotonic_ns)));
                 cycle_cv_.notify_all();
@@ -9383,6 +9497,10 @@ private:
 
     void report_background_fault(const RobotFault& fault) {
         motion_.finish("failed",machine_robot_error("motion",fault).what());
+        if(teach_replay_phase_.load()==3 && replay_session_){
+            teach_replay_fault_interrupted_=true;replay_session_->fail("replay interrupted by robot fault");
+            finish_replay_locked();
+        }
         clear_command_sources();
         if(background_fault_reported_) return;
         background_fault_reported_ = true;
@@ -11940,6 +12058,9 @@ private:
     double machine_friction_replay_rate_{ 0.0 };
     std::string machine_calibration_error_;
 
+    std::unique_ptr<trajectory::ReplaySession> replay_session_;
+    std::unique_ptr<teach_record::ReplayLogger> replay_log_;
+    std::vector<std::unique_ptr<teach_record::ReplayLogger>> retired_replay_logs_;
     std::optional<TeachReplayPlan> teach_replay_plan_;
     std::atomic<int> teach_replay_phase_{0};
     std::atomic<bool> teach_replay_record_stop_{false};

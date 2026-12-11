@@ -218,8 +218,8 @@ public:
      * @param now 当前时间点
      * @return 成功返回空 expected，失败返回 RobotFault
      */
-    tl::expected<void, RobotFault> set_cmd(const JointCmd& cmd, TimePoint now = Clock::now(), bool continuous = false);
-    void finish_continuous_reference() noexcept { if(!full_command_active_) continuous_cmd_=false; }
+    tl::expected<void, RobotFault> set_cmd(const JointCmd& cmd, TimePoint now = Clock::now(), bool continuous = false, std::optional<JointVector> acceleration = std::nullopt);
+    void finish_continuous_reference() noexcept { analytic_reference_.reset(); if(!full_command_active_) continuous_cmd_=false; }
     /**
      * @brief 设置需要持续刷新的完整 Joint 控制命令
      * @param cmd 完整关节控制命令
@@ -563,6 +563,8 @@ private:
     bool connected_{ false };
     JointState joint_state_;                        ///< 最近一次合法 JointState
     JointVector joint_acc_;                         ///< 最近一次关节加速度估计
+    struct AnalyticReference { JointVector q, v, a; };
+    std::optional<AnalyticReference> analytic_reference_;
     JointVector joint_ref_acc_;                     ///< 最近一次关节参考加速度
     JointVector model_feedforward_cache_;           ///< 最近一次模型前馈力矩
     JointCtrlCmd last_joint_cmd_;                   ///< 最近一次合法关节控制命令

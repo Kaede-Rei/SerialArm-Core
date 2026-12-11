@@ -18,7 +18,7 @@ bool finite(const JointVector& values, std::size_t size) {
 }
 
 tl::expected<void, RobotFault> ControlRuntime::submit_reference(
-    Robot& robot, JointCmd command, Robot::TimePoint received_at, MotionSource source) {
+    Robot& robot, JointCmd command, Robot::TimePoint received_at, MotionSource source, std::optional<JointVector> acceleration) {
     if(robot.get_state()!=RobotState::ACTIVE)
         return tl::make_unexpected(rejected(robot.get_state()==RobotState::FAULT ? RobotErr::FAULTED : RobotErr::NOT_ACTIVE));
     const auto n=robot.get_joint_state().pos.size();
@@ -29,13 +29,14 @@ tl::expected<void, RobotFault> ControlRuntime::submit_reference(
         if constexpr(std::is_same_v<T,JointPosVelTorCmd>) { if(!finite(cmd.tor,n))return false; }
         return true;
     },command);
-    if(!valid || source==MotionSource::NONE)
+    if(!valid || source==MotionSource::NONE || (acceleration &&
+       (!finite(*acceleration,n) || std::holds_alternative<JointPosCmd>(command))))
         return tl::make_unexpected(rejected(RobotErr::CTRLLER_FAILED,JointCtrllerErr::INVALID_CMD_VALUE));
     std::lock_guard<std::mutex> lock(command_mutex_);
     if(source_!=MotionSource::NONE && source_!=source)
         return tl::make_unexpected(rejected(RobotErr::MOTION_SOURCE_BUSY));
     source_=source;
-    pending_=PendingReference{std::move(command),received_at};
+    pending_=PendingReference{std::move(command),received_at,std::move(acceleration)};
     return {};
 }
 
@@ -76,7 +77,7 @@ RuntimeSnapshot ControlRuntime::step_impl(Robot& robot, Robot::TimePoint now) {
         {std::lock_guard<std::mutex> lock(command_mutex_);pending=std::move(pending_);pending_.reset();result.source=source_;}
         if(result.source==MotionSource::NONE) robot.finish_continuous_reference();
         if(pending) {
-            auto sent=robot.set_cmd(pending->command,pending->received_at,result.source!=MotionSource::POINT);
+            auto sent=robot.set_cmd(pending->command,pending->received_at,result.source!=MotionSource::POINT,std::move(pending->acceleration));
             if(!sent)result.fault=sent.error();
             if(result.source==MotionSource::POINT) {
                 std::lock_guard<std::mutex> lock(command_mutex_);

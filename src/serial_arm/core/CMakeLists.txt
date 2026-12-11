@@ -357,6 +357,7 @@ if(SERIAL_ARM_BUILD_TERMINAL)
 
     add_executable(serial_arm_terminal
         app/serial_arm_terminal.cpp
+        src/trajectory/teach_replay_log.cpp
     )
 
     target_link_libraries(serial_arm_terminal

@@ -41,7 +41,7 @@ public:
 
     tl::expected<void, RobotFault> submit_reference(
         Robot& robot, JointCmd command, Robot::TimePoint received_at,
-        MotionSource source = MotionSource::POINT);
+        MotionSource source = MotionSource::POINT, std::optional<JointVector> acceleration = std::nullopt);
     tl::expected<void, RobotFault> set_impedance_mode(
         Robot& robot, JointImpedanceMode mode, Robot::TimePoint now = Robot::Clock::now(), HoldTargetPolicy target_policy=HoldTargetPolicy::PRESERVE_NOMINAL);
     void clear_commands();
@@ -49,7 +49,7 @@ public:
 
 private:
     RuntimeSnapshot step_impl(Robot& robot, Robot::TimePoint now);
-    struct PendingReference { JointCmd command; Robot::TimePoint received_at; };
+    struct PendingReference { JointCmd command; Robot::TimePoint received_at; std::optional<JointVector> acceleration; };
     mutable std::mutex command_mutex_;
     std::optional<PendingReference> pending_;
     MotionSource source_{MotionSource::NONE};

@@ -907,6 +907,15 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
                             "specified motion violates rest endpoint");
             }
         }
+        // Mirroring reverses velocity at the pass junction. A specified
+        // nonzero endpoint velocity cannot reverse instantaneously.
+        if(plan->strict && passes.total_passes>1) {
+            for(auto endpoint:{std::make_pair(first,0.),std::make_pair(last,block->duration())}) {
+                if(endpoint.first!=0 && endpoint.first!=count-1)continue;
+                const auto st=block->at(endpoint.second).state;
+                for(double v:st.v)require(std::abs(v)<1e-7,"nonzero endpoint velocity at specified reversal");
+            }
+        }
         parts.push_back({block, {}, first, 0});
     }
     require(!feed || feed_used, "constant-feed interval must lie within one moving visit");

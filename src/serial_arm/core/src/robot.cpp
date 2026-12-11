@@ -434,6 +434,7 @@ tl::expected<void, RobotFault> Robot::activate() {
     nominal_hold_target_=joint_state_.pos;
     hold_integral_torque_.assign(cfg_.joint_names.size(),0.0);
     joint_acc_.assign(cfg_.joint_names.size(), 0.0);
+    analytic_reference_.reset();
     joint_ref_acc_.assign(cfg_.joint_names.size(), 0.0);
     model_feedforward_cache_.assign(cfg_.joint_names.size(), 0.0);
 
@@ -467,7 +468,7 @@ tl::expected<void, RobotFault> Robot::activate() {
 /**
  * @brief 设置跟踪参考命令
  */
-tl::expected<void, RobotFault> Robot::set_cmd(const JointCmd& cmd, TimePoint now, bool continuous) {
+tl::expected<void, RobotFault> Robot::set_cmd(const JointCmd& cmd, TimePoint now, bool continuous, std::optional<JointVector> acceleration) {
     if(state_ == RobotState::FAULT) return tl::make_unexpected(make_fault(RobotErr::FAULTED));
     if(state_ != RobotState::ACTIVE) return tl::make_unexpected(make_fault(RobotErr::NOT_ACTIVE));
     if(now < last_cycle_time_ || (has_external_cmd_ && now < last_cmd_time_)) {
@@ -496,6 +497,8 @@ tl::expected<void, RobotFault> Robot::set_cmd(const JointCmd& cmd, TimePoint now
     if(violation) return tl::make_unexpected(make_safety_fault(*violation));
     if(cfg_.runtime.control_path==ControlPath::CSP && std::holds_alternative<JointPosVelTorCmd>(cmd))
         return tl::make_unexpected(make_ctrller_fault(JointCtrllerErr::CMD_NOT_ALLOWED_IN_MODE));
+    if(acceleration && (std::holds_alternative<JointPosCmd>(cmd) || acceleration->size()!=cfg_.joint_names.size() || !finite_vector(*acceleration)))
+        return tl::make_unexpected(make_ctrller_fault(JointCtrllerErr::INVALID_CMD_VALUE));
     const auto result = ctrller_.set_cmd(cmd);
     if(!result) return tl::make_unexpected(make_ctrller_fault(result.error()));
     full_command_active_=false;
@@ -503,6 +506,11 @@ tl::expected<void, RobotFault> Robot::set_cmd(const JointCmd& cmd, TimePoint now
     last_cmd_time_ = now;
     has_external_cmd_ = true;
     continuous_cmd_ = continuous;
+    analytic_reference_.reset();
+    if(acceleration) std::visit([&](const auto& frame) {
+        if constexpr(!std::is_same_v<std::decay_t<decltype(frame)>,JointPosCmd>)
+            analytic_reference_=AnalyticReference{frame.pos,frame.vel,std::move(*acceleration)};
+    },cmd);
     return {};
 }
 
@@ -701,6 +709,7 @@ tl::expected<void, RobotFault> Robot::set_full_cmd(const JointCtrlCmd& cmd, Time
     const auto result = ctrller_.set_full_cmd(cmd);
     if(!result) return tl::make_unexpected(make_ctrller_fault(result.error()));
 
+    analytic_reference_.reset();
     full_command_active_=true;
     continuous_cmd_=true;
 
@@ -870,6 +879,7 @@ tl::expected<void, RobotFault> Robot::set_impedance_mode(JointImpedanceMode mode
     clear_calibration_disturbance();
     const auto original_nominal=(accepted_nominal_cmd_.pos.size()==cfg_.joint_names.size())?accepted_nominal_cmd_.pos:joint_state_.pos;
     const auto previous_mode=ctrller_.get_impedance_mode();
+    analytic_reference_.reset();
     const auto mode_result=ctrller_.set_impedance_mode(mode,joint_state_);
     if(!mode_result) return tl::make_unexpected(make_ctrller_fault(mode_result.error()));
     full_command_active_=false;
@@ -1151,6 +1161,7 @@ tl::expected<RobotCycleOutput, RobotFault> Robot::cycle(TimePoint now) {
         return tl::make_unexpected(fault);
     }
 
+    auto analytic=std::exchange(analytic_reference_,std::nullopt);
     JointCtrlCmd joint_cmd = ctrl_output->cmd;
     const auto count=cfg_.joint_names.size();
     const bool position_path=cfg_.runtime.control_path==ControlPath::CSP;
@@ -1210,6 +1221,9 @@ tl::expected<RobotCycleOutput, RobotFault> Robot::cycle(TimePoint now) {
         nominal_acc=shaped->acceleration;
         nominal_limited=shaped->reference_limited;
         joint_cmd.pos=nominal_cmd.pos;joint_cmd.vel=nominal_cmd.vel;
+    } else if(analytic && continuous_cmd_ && selected_mode!=JointImpedanceMode::DRAG &&
+              nominal_cmd.pos==analytic->q && nominal_cmd.vel==analytic->v) {
+        nominal_acc=analytic->a;
     } else if(last_nominal_velocity_.size()==count) {
         for(std::size_t i=0;i<count;++i) nominal_acc[i]=std::clamp(
             (nominal_cmd.vel[i]-last_nominal_velocity_[i])/controller_dt,
@@ -1242,6 +1256,8 @@ tl::expected<RobotCycleOutput, RobotFault> Robot::cycle(TimePoint now) {
         joint_cmd.pos=std::move(q);joint_cmd.vel=std::move(v);
     }
     JointVector joint_ref_acc=estimate_joint_ref_acc(joint_cmd,controller_dt);
+    if(!position_path && analytic && continuous_cmd_ && selected_mode!=JointImpedanceMode::DRAG &&
+       joint_cmd.pos==analytic->q && joint_cmd.vel==analytic->v) joint_ref_acc=analytic->a;
     if(admittance_active && interaction_telemetry.delta_q_ddot.size()==count)
         for(std::size_t i=0;i<count;++i) joint_ref_acc[i]=nominal_acc[i]+interaction_telemetry.delta_q_ddot[i];
     const JointVector virtual_pos=joint_cmd.pos,virtual_vel=joint_cmd.vel,virtual_acc=joint_ref_acc;
@@ -1332,6 +1348,8 @@ tl::expected<RobotCycleOutput, RobotFault> Robot::cycle(TimePoint now) {
         }
         ReferenceGovernorOutput direct;
         direct.accepted=*admitted;direct.acceleration=joint_ref_acc;
+        if(analytic && (admitted->pos!=joint_cmd.pos || admitted->vel!=joint_cmd.vel))
+            direct.acceleration=estimate_joint_ref_acc(*admitted,controller_dt);
         direct.reference_limited.assign(count,0);direct.torque_limited.assign(count,0);
         direct.predicted_total_torque.resize(count);
         bool feasible=true;
@@ -1490,6 +1508,7 @@ tl::expected<void, RobotFault> Robot::deactivate() {
     ctrller_.reset();
     interaction_controller_.reset();
     interaction_state_={};
+    analytic_reference_.reset();
     safety_.clear_cmd_history();
     clear_runtime_state();
     last_fault_.reset();
@@ -1519,6 +1538,7 @@ tl::expected<void, RobotFault> Robot::force_deactivate() {
     ctrller_.reset();
     interaction_controller_.reset();
     interaction_state_={};
+    analytic_reference_.reset();
     safety_.clear_cmd_history();
     clear_runtime_state();
     state_ = RobotState::INACTIVE;
@@ -1914,6 +1934,7 @@ void Robot::enter_fault(const RobotFault& fault, SafetyAction action) noexcept {
     ctrller_.reset();
     interaction_controller_.reset();
     interaction_state_={};
+    analytic_reference_.reset();
     safety_.clear_cmd_history();
     has_external_cmd_ = false;
     state_ = RobotState::FAULT;
@@ -1942,6 +1963,7 @@ bool Robot::start_fault_hold_noexcept() noexcept {
     const double nominal_dt = 1.0 / cfg_.runtime.ctrl_frequency_hz;
     const auto hold_cmd = build_fault_joint_cmd(joint_state_, FaultHoldMode::RIGID_HOLD, nominal_dt);
     if(!hold_cmd) return false;
+    analytic_reference_.reset();
     safety_.clear_cmd_history();
     const auto safe_hold = safety_.check_joint_cmd_for_position_recovery(joint_state_, hold_cmd.value(), nominal_dt);
     if(!safe_hold) return false;
@@ -2118,6 +2140,7 @@ accepted_nominal_cmd_.pos=state.pos;accepted_nominal_cmd_.vel.assign(cfg_.joint_
     if(!history) return tl::make_unexpected(make_safety_fault(history.error()));
 
     joint_acc_.assign(cfg_.joint_names.size(), 0.0);
+    analytic_reference_.reset();
     joint_ref_acc_.assign(cfg_.joint_names.size(), 0.0);
     model_feedforward_cache_.assign(cfg_.joint_names.size(), 0.0);
     last_joint_cmd_.pos = state.pos;
@@ -2202,6 +2225,7 @@ void Robot::clear_runtime_state() noexcept {
     interaction_state_={};
     joint_state_ = JointState{};
     joint_acc_.clear();
+    analytic_reference_.reset();
     joint_ref_acc_.clear();
     model_feedforward_cache_.clear();
     last_joint_cmd_ = JointCtrlCmd{};
