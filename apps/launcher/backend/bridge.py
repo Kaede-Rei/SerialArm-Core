@@ -439,6 +439,17 @@ def main():
     profile_library = ProfileLibrary(ROOT, inspector)
     from trajectory_library import TrajectoryLibrary
     trajectories = TrajectoryLibrary(ROOT)
+    from concurrent.futures import ThreadPoolExecutor
+    from teach_preview import TeachPreview
+    teach_preview = TeachPreview()
+    preview_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='teach-preview')
+
+    def preview_result(request, action):
+        try:
+            emit({'id': request['id'], 'result': action()})
+        except Exception as error:
+            emit({'id': request['id'], 'error': describe(error, request['method'], request.get('params'))})
+
     geometry = TcpCalibration(profile_library)
     active_workbench_config = None
     active_workbench_fingerprint = None
@@ -721,15 +732,32 @@ def main():
                             destination=params.get('destination') or None, expected_hashes=params.get('expected_hashes'))
                     else:
                         raise ValueError('未知几何标定操作')
-                elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_preview','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
+                elif method in ('trajectory_plan_prepare', 'trajectory_plan_sample'):
+                    session_status = native.status()
+                    session = session_status.get('session_id') if active_workbench_config and session_status.get('state') == 'running' else None
+                    config = active_workbench_config or config_values(params.get('config', {}))
+                    record_id = params.get('id', '')
+                    if method == 'trajectory_plan_prepare':
+                        action = lambda config=config, rid=record_id, opt=params.get('options', {}), sid=session: teach_preview.prepare(
+                            inspector, trajectories, native, config, rid, opt, sid, ROOT)
+                    else:
+                        action = lambda rid=record_id, pid=params.get('plan_id'), at=params.get('time_s'), sid=session: teach_preview.sample(
+                            native, rid, pid, at, sid)
+                    preview_worker.submit(preview_result, request, action)
+                    continue
+                elif method == 'trajectory_preview':
+                    config = active_workbench_config or config_values(params.get('config', {}))
+                    def sample_record(config=config, rid=params.get('id', ''), fraction=params.get('fraction', 0)):
+                        scope = trajectories.scope(inspector.inspect(config), ROOT)
+                        return trajectories.preview(scope, rid, fraction)
+                    preview_worker.submit(preview_result, request, sample_record)
+                    continue
+                elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
                     config = active_workbench_config or config_values(params.get('config', {}))
                     info = inspector.inspect(config)
                     scope = trajectories.scope(info, ROOT)
                     record_id = params.get('id', '')
                     if method == 'trajectory_list': result = {'items': trajectories.list(scope), 'directory': str(trajectories.folder(scope))}
-                    elif method == 'trajectory_preview':
-                        start_export_job(request, lambda scope=scope, record_id=record_id, fraction=params.get('fraction', 0): trajectories.preview(scope, record_id, fraction))
-                        continue
                     elif method == 'trajectory_events':
                         result=trajectories.events(scope,record_id,params.get('first',0),params.get('limit',100))
                     elif method == 'trajectory_edit_events':
@@ -1102,6 +1130,8 @@ def main():
     except KeyboardInterrupt: pass
     finally:
         if control_job: control_job.join()
+        preview_worker.shutdown(wait=True, cancel_futures=True)
+        teach_preview.close()
         scene.close()
         model_runtime.close()
         native.close()

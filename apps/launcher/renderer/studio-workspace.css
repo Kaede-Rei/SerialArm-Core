@@ -206,3 +206,18 @@
 .robot-operation-dot.idle { background:var(--dim); }
 .robot-operation-dot.fault { background:var(--error-indicator); }
 .studio-workspace-controls .robot-operation-bar [data-workbench-action="activate"]:disabled { background:var(--primary); color:var(--primary-on); border-color:transparent; opacity:.65; }
+
+.teach-view-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border-top: 1px solid var(--line);
+}
+.teach-view-tools label { display: inline-flex; align-items: center; gap: 5px; }
+.teach-view-tools output, .teach-view-tools .hint { flex-basis: 100%; overflow-wrap: anywhere; }
+.teach-view-tools output:empty, .teach-view-tools .hint:empty { display: none; }
+.teach-session-review { max-width: 100%; overflow-x: auto; overflow-wrap: anywhere; }
+.teach-session-review table { width: 100%; font-variant-numeric: tabular-nums; }
+.teach-session-review th, .teach-session-review td { padding: 4px 8px; text-align: start; }
