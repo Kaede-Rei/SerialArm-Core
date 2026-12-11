@@ -116,6 +116,7 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 .studio-workspace [data-layout-ready] .workspace-preview-body { position:absolute; inset:var(--layout-preview-header,44px) 0 0; display:flex; flex-direction:column; min-height:0; overflow:auto; }
 .studio-workspace [data-layout-ready] .studio-workspace-preview { position:relative; top:auto; flex:1; align-self:stretch; width:100%; height:auto; min-height:180px; border:0; border-radius:0; }
 .studio-workspace [data-layout-ready] #workbench-viewport { height:100%; min-height:0; }
+.studio-workspace [data-layout-ready] .workspace-preview-tools { min-height:0; overflow:auto; }
 .studio-workspace [data-layout-ready] .workspace-preview-tools:empty { display:none; }
 .studio-workspace [data-layout-ready][data-layout-dock="bottom"] { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 8px var(--layout-reference-height); row-gap:12px; }
 .studio-workspace [data-layout-ready][data-layout-dock="bottom"] > .studio-workspace-task { grid-column:1; grid-row:1; padding-inline:12px; }

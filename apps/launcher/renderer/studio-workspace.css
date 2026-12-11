@@ -188,7 +188,11 @@
 .workspace-preview-body { min-width:0; }
 .studio-workspace-layout .studio-workspace-preview { position:relative; top:auto; height:clamp(310px,calc(100dvh - 350px),520px); min-height:0; border:0; border-radius:0 0 11px 11px; }
 .workspace-preview-tools:empty { display:none; }
-.workspace-preview-tools .calibration-com-overlay { position:static; width:auto; max-width:none; margin:0; padding:14px; border:0; border-top:1px solid var(--line); border-radius:0 0 11px 11px; box-shadow:none; background:var(--card); }
+.workspace-preview-tools .calibration-com-overlay {
+  position:static; width:auto; max-width:none; max-height:none; overflow:visible;
+  margin:0; padding:14px; border:0; border-top:1px solid var(--line); border-radius:0 0 11px 11px;
+  box-shadow:none; background:var(--card);
+}
 .studio-workspace-layout .studio-workspace-task { padding:0 20px 20px; }
 .studio-workspace-task > .workspace-preview-disclosure,
 .studio-workspace-task .workspace-preview-disclosure { grid-column:1/-1; margin:12px 0 20px; }

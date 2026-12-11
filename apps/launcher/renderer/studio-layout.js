@@ -267,7 +267,12 @@
         const frameHeight = parseFloat(previewStyle.borderTopWidth) + parseFloat(previewStyle.borderBottomWidth);
         preview.style.setProperty('--layout-preview-header',`${headerHeight}px`);
         prefs.widths.referenceHeight=setting.referenceHeight ?? defaults.referenceHeight;
-        const referenceHeight=setRange('referenceHeight',180 + headerHeight + frameHeight,480);
+        const modelMinHeight = 180;
+        const modelAndHeader = modelMinHeight + headerHeight + frameHeight;
+        const footer = preview.querySelector('.workspace-preview-tools');
+        const footerRoom = Math.max(0, available - paddingTop - paddingBottom - modelAndHeader);
+        const footerMinHeight = Math.min(footer.scrollHeight, modelMinHeight, footerRoom);
+        const referenceHeight=setRange('referenceHeight',modelAndHeader + footerMinHeight,480);
         layout.style.setProperty('--layout-reference-height',`${referenceHeight}px`);
         const split = layout.querySelector(':scope > .studio-layout-divider');
         split.dataset.layoutSplit = dock === 'bottom' ? 'referenceHeight' : 'reference';
