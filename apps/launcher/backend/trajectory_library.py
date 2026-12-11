@@ -15,6 +15,7 @@ import uuid
 from xml.etree import ElementTree
 import teach_record as record
 import zipfile
+from profiles import file_versions
 
 
 def safe_profile(name):
@@ -26,6 +27,7 @@ class TrajectoryLibrary:
         self.root = Path(root).resolve()
         self.legacy_root = self.root / '.install' / 'teach-replay'
         self._preview_cache = None
+        self._preview_scope = None
 
     @staticmethod
     def _identity(scope):
@@ -140,6 +142,12 @@ class TrajectoryLibrary:
             return [self.folder(scope)]
         return [self.folder(scope), self.legacy_root / safe_profile(scope['profile'])]
 
+    def preview_scope(self, info):
+        # inspect_preview returns the same inspection until one of its inputs changes.
+        if self._preview_scope is None or self._preview_scope[0] is not info:
+            self._preview_scope = (info, self.scope(info, self.root))
+        return self._preview_scope[1]
+
     @classmethod
     def compatibility(cls, scope, metadata):
         recorded = metadata.get('scope') or {}
@@ -199,12 +207,16 @@ class TrajectoryLibrary:
     def preview(self, scope, record_id, fraction=0.0):
         if type(fraction) not in (int,float) or not math.isfinite(fraction) or not 0<=fraction<=1:
             raise ValueError('预览时间比例必须在 0 到 1 之间')
-        folder,meta=self.ensure(scope,record_id,require_compatible=False)
-        files=record.members(meta)
-        key=(str(folder),tuple((n,(folder/n).stat().st_mtime_ns,(folder/n).stat().st_size) for n in sorted(files)))
-        if not self._preview_cache or self._preview_cache[0]!=key:
-            self._preview_cache=(key,*record.data_rows(folder,meta))
-        _,positions,times,interval,_valid=self._preview_cache
+        key = (scope['_storage_home'], scope.get('_scoped'), scope['profile'], record_id)
+        cached = self._preview_cache
+        if cached is None or cached[0] != key or file_versions(cached[1]) != cached[2]:
+            folder, meta = self.ensure(scope, record_id, require_compatible=False)
+            paths = (*self._roots(scope), *(folder / name for name in record.members(meta)))
+            versions = file_versions(paths)
+            cached = (key, paths, versions, meta, record.data_rows(folder, meta))
+            self._preview_cache = cached
+        meta = cached[3]
+        positions, times, interval, _valid = cached[4]
         if times:
             target=fraction*times[-1]; right=min(len(times)-1,bisect_left(times,target))
             i=right-1 if right and target-times[right-1]<times[right]-target else right

@@ -7413,7 +7413,7 @@ const teachClock = new TeachPreviewClock({
     },
     draw: async (frame, fraction, valid) => {
         state.teachPosePreview = frame;
-        state.teachPreviewFraction = fraction;
+        state.teachPreviewFraction = teachClock.playing ? fraction : teachClock.fraction;
         refreshTeachTimeline(); teachViewError('');
         if (workspacePreviewVisible()) {
             await updateStartGhost(true);
@@ -7436,6 +7436,10 @@ function loadTeachPosePreview(fraction = 0) {
     invalidateTeachPlayback();
     state.teachPreviewFraction = Math.max(0, Math.min(1, Number(fraction) || 0));
     return teachClock.seek(state.teachPreviewFraction);
+}
+function scrubTeachPosePreview(event) {
+    state.teachPreviewFraction = event.currentTarget.valueAsNumber;
+    teachClock.scrub(state.teachPreviewFraction);
 }
 function dockTeachCameraControls(view) {
     const slot = $('teach-view-camera');
@@ -7711,7 +7715,7 @@ function wireTeachReplay() {
     if (repeats) { repeats.oninput = () => { state.teachRepeats = repeats.value; refreshTeachEndpointState(); }; repeats.onchange = () => { repeats.oninput(); if (teachViewSource==='generated') loadTeachPosePreview(0); }; }
     call('teach-play', () => operation(() => teachSafetyConfirm(state.teachDirection)));
     call('teach-return', () => operation(() => teachSafetyConfirm('return')));
-    if($('teach-preview-time'))$('teach-preview-time').oninput=event=>loadTeachPosePreview(event.target.value);
+    if($('teach-preview-time'))$('teach-preview-time').oninput=scrubTeachPosePreview;
     refreshTeachTimeline();
     refreshTeachEndpointState();
 }

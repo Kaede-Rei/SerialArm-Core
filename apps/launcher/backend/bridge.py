@@ -748,7 +748,7 @@ def main():
                 elif method == 'trajectory_preview':
                     config = active_workbench_config or config_values(params.get('config', {}))
                     def sample_record(config=config, rid=params.get('id', ''), fraction=params.get('fraction', 0)):
-                        scope = trajectories.scope(inspector.inspect(config), ROOT)
+                        scope = trajectories.preview_scope(inspector.inspect_preview(config))
                         return trajectories.preview(scope, rid, fraction)
                     preview_worker.submit(preview_result, request, sample_record)
                     continue

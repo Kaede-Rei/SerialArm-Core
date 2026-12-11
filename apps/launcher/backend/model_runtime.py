@@ -47,7 +47,7 @@ class ModelRuntime:
 
     def _ensure_locked(self, inspector, config, force_restart=False):
         c = config_values(config)
-        info = inspector.inspect(c)
+        info = inspector.inspect_preview(c, refresh=force_restart)
         core = info['resources'].get('core')
         if not core or not Path(core).is_file():
             raise ValueError('Core model configuration is unavailable')

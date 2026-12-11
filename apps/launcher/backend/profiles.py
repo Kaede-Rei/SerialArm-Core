@@ -10,6 +10,8 @@ import re
 import sysconfig
 import subprocess
 import tempfile
+import threading
+import time
 import xml.etree.ElementTree as ET
 from urllib.parse import unquote, urlparse
 import yaml
@@ -137,6 +139,17 @@ def read_yaml(path):
     return data
 
 
+def file_versions(paths):
+    versions = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            versions.append((stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+        except FileNotFoundError:
+            versions.append(None)
+    return tuple(versions)
+
+
 def command_for(mode, config):
     if mode not in MODES: raise ValueError('unknown run mode')
     c = config_values(config)
@@ -160,6 +173,29 @@ class Inspector:
     def __init__(self, root):
         self.root = Path(root).resolve()
         self._model_checks = {}
+        self._preview_inspection = None
+        self._preview_lock = threading.Lock()
+
+    def inspect_preview(self, config, *, refresh=False):
+        """Reuse only read-only preview inputs. Device operations always inspect afresh."""
+        config = config_values(config)
+        with self._preview_lock:
+            cached = self._preview_inspection
+            if not refresh and cached:
+                previous, paths, versions, info = cached
+                if previous == config and file_versions(paths) == versions:
+                    return info
+            started = time.time_ns()
+            paths = set()
+            info = self.inspect(config, preview_files=paths)
+            paths = tuple(paths)
+            versions = file_versions(paths)
+            # Retry on the next frame if an editor replaced a file during inspection.
+            if all(version is None or version[-1] < started for version in versions):
+                self._preview_inspection = (config, paths, versions, info)
+            else:
+                self._preview_inspection = None
+            return info
 
     def hardware_driver(self, plugin):
         """Locate a driver without loading its code or opening a device"""
@@ -566,7 +602,7 @@ class Inspector:
         if result.returncode != 0 or not native.get('ok'): raise ValueError(native.get('error') or result.stderr.strip() or 'model probe failed')
         return self.model_payload(c, native, info)
 
-    def inspect(self, config):
+    def inspect(self, config, *, preview_files=None):
         c = config_values(config)
         listing = self.profiles(c)
         if not c['profile']:
@@ -591,7 +627,10 @@ class Inspector:
                 if not isinstance(data, dict): raise ValueError(f'invalid {section} mapping')
                 relative = text(data.get(filekey))
                 if not relative: raise ValueError(f'missing {section}.{filekey}')
-                path = (self.share(data.get(pkgkey), roots) / relative).resolve()
+                path = self.share(data.get(pkgkey), roots) / relative
+                if preview_files is not None:
+                    preview_files.add(path)
+                path = path.resolve()
                 resources[key] = str(path)
                 if not path.is_file(): raise ValueError('file not found: ' + str(path))
                 checks.append({'name': key, 'ok': True, 'detail': str(path)})
@@ -693,6 +732,14 @@ class Inspector:
         correction = (core.get('model') or {}).get('gravity_correction_path')
         correction_path = (Path(resources['core']).parent / correction).resolve() if correction else None
         correction_digest = hashlib.sha256(correction_path.read_bytes()).hexdigest() if correction_path and correction_path.is_file() else ''
+        if preview_files is not None:
+            preview_files.update(Path(value) for value in (c['profile_file'], listing['profile_file'], config_entry,
+                                 *resources.values()) if value)
+            preview_files.add(self.root / '.install/manifest.json')
+            if core.get('model'):
+                preview_files.add(Path(resources['core']).parent / core['model']['urdf_path'])
+            if correction:
+                preview_files.add(Path(resources['core']).parent / correction)
         identity_config = {key: value for key, value in c.items() if key not in ('chain_id', 'device_id', 'legacy_default')}
         if canonical: identity_config['chain_id'] = chain['id']
         if c['device_id']: identity_config['device_id'] = c['device_id']

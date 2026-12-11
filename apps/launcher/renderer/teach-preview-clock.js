@@ -27,6 +27,13 @@ class TeachPreviewClock {
         this.onChange();
         return this.request(this.fraction);
     }
+    scrub(fraction) {
+        if (this.playing) this.pause();
+        this.fraction = Math.min(1, Math.max(0, Number(fraction) || 0));
+        // Finish the current sample and draw it while the pointer is moving.
+        // Only the newest waiting position needs another sample.
+        return this.request(this.fraction);
+    }
     play() {
         return this.seek(this.fraction >= 1 ? 0 : this.fraction, true);
     }
@@ -46,7 +53,7 @@ class TeachPreviewClock {
                     if (!valid() || !frame) continue;
                     await this.draw(frame, job.fraction, valid);
                     if (!valid()) continue;
-                    this.fraction = job.fraction;
+                    if (this.playing) this.fraction = job.fraction;
                     this.onChange();
                     if (!this.playing) continue;
                     const duration = Number(frame.duration_s);

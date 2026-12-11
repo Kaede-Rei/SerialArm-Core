@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify mixed workcell geometry and per-device storage without real hardware."""
+import json
 import math
 import os
 from pathlib import Path
@@ -388,6 +389,47 @@ class WorkspaceSceneTests(unittest.TestCase):
         self.assertEqual(set(yaml.safe_load(manifest.read_text())['profiles']), {*split, 'merged'})
         self.assertNotIn('legacy-left', library._library_data()['profiles'])
         self.assertEqual(inspector.inspect(merged['config'])['model_identity']['joint_names'], chains[0]['joint_names'])
+
+    def test_read_only_preview_reloads_changed_model_scope_and_record(self):
+        inspector = Inspector(ROOT)
+        library = TrajectoryLibrary(ROOT)
+        config = self.config['split']
+        info = inspector.inspect_preview(config)
+        scope = library.preview_scope(info)
+        self.assertIs(inspector.inspect_preview(config), info)
+        self.assertIs(library.preview_scope(info), scope)
+        self.assertIsNot(inspector.inspect(config), info)
+
+        urdf = Path(info['model_identity']['urdf_path'])
+        urdf.write_text(urdf.read_text().replace('0.5 0 0', '0.4 0 0'))
+        changed = inspector.inspect_preview(config)
+        self.assertNotEqual(scope['urdf_sha256'], library.preview_scope(changed)['urdf_sha256'])
+        core = Path(info['resources']['core'])
+        data = yaml.safe_load(core.read_text())
+        data['model']['tool_frame'] = 'link6'
+        core.write_text(yaml.safe_dump(data))
+        scope = library.preview_scope(inspector.inspect_preview(config))
+        self.assertEqual(scope['tool_frame'], 'link6')
+        self.assertEqual(inspector.inspect_preview(self.config['right'])['profile'], 'right')
+
+        folder = library.folder(scope) / 'record'
+        folder.mkdir(parents=True)
+        record_id = '1' * 32
+        (folder / 'metadata.json').write_text(json.dumps({'id': record_id, 'scope': library._identity(scope)}))
+        csv = folder / 'trajectory.csv'
+        samples = 'sample_dt,0.02\n' + ','.join(scope['joints']) + '\n' + ('0,0,0,0,0,0,0\n' * 20)
+        csv.write_text(samples)
+        self.assertEqual(library.preview(scope, record_id, 0.5)['positions'][0], 0)
+        replacement = folder / 'new.csv'
+        replacement.write_text(samples.replace('0,0,0,0,0,0,0', '1,0,0,0,0,0,0'))
+        os.utime(replacement, ns=(csv.stat().st_atime_ns, csv.stat().st_mtime_ns))
+        replacement.replace(csv)
+        self.assertEqual(library.preview(scope, record_id, 0.5)['positions'][0], 1)
+        moved = folder.rename(folder.parent / 'renamed')
+        self.assertEqual(library.preview(scope, record_id, 1)['positions'][0], 1)
+        (moved / 'metadata.json').unlink()
+        with self.assertRaisesRegex(ValueError, '轨迹不存在'):
+            library.preview(scope, record_id, 1)
 
     def test_repeated_profile_instances_have_separate_artifacts(self):
         inspector = Inspector(ROOT)
