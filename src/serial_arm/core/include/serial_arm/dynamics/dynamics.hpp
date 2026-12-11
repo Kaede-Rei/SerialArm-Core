@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include <tl/expected.hpp>
 
@@ -84,6 +85,7 @@ struct DynamicsInfo {
     int nv{ 0 };                                ///< Pinocchio 模型速度空间维数
     double total_mass{ 0.0 };                   ///< 原始 URDF 模型总质量
     double reduced_total_mass{ 0.0 };           ///< 约简模型总质量
+    std::optional<double> fixed_base_tool_reach_m; ///< Sum of fixed translation lengths, before prismatic travel and TCP offset
     double effective_moving_mass{ 0.0 };        ///< 受控关节有效惯性质量之和
     std::string base_frame;                     ///< 配置 base_frame
     std::string tool_frame;                     ///< 配置 tool_frame

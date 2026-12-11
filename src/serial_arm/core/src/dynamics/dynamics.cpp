@@ -462,6 +462,14 @@ tl::expected<void, DynamicsErr> Dynamics::configure(const DynamicsCfg& cfg) {
     impl_->info.effective_moving_mass = 0.0;
     impl_->info.base_frame = cfg.base_frame;
     impl_->info.tool_frame = cfg.tool_frame;
+    impl_->info.fixed_base_tool_reach_m.reset();
+    if(impl_->model.frames[base_frame_id].parentJoint == 0) {
+        const auto& tool = impl_->model.frames[tool_frame_id];
+        double reach = tool.placement.translation().norm();
+        for(auto j = tool.parentJoint; j != 0; j = impl_->model.parents[j])
+            reach += impl_->model.jointPlacements[j].translation().norm();
+        impl_->info.fixed_base_tool_reach_m = reach;
+    }
     impl_->info.joint_names = cfg.joint_names;
     impl_->info.joint_types.clear();
     for(const auto& name:cfg.joint_names) {

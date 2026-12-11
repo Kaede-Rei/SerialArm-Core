@@ -183,6 +183,7 @@ list(APPEND SERIAL_ARM_INSTALL_TARGETS serial_arm_robot)
 find_package(Eigen3 REQUIRED NO_MODULE)
 
 add_library(serial_arm_dynamics
+    src/trajectory/geometry.cpp
     src/dynamics/dynamics.cpp
     src/dynamics/gain_offline_optimization.cpp
     src/dynamics/gravity_calibration.cpp
