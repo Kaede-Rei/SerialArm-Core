@@ -210,7 +210,9 @@ class TrajectoryLibrary:
         record.update_summary(folder,metadata,check_hashes=True)
         return {**record.summary(metadata), **self.compatibility(scope,metadata), 'directory':str(folder)}
 
-    def preview(self, scope, record_id, fraction=0.0):
+    def preview(self, scope, record_id, fraction=0.0, *, sample_limit=None):
+        if sample_limit is not None and (type(sample_limit) is not int or not 2 <= sample_limit <= 512):
+            raise ValueError('曲线采样上限必须为 2 到 512 之间的整数')
         if type(fraction) not in (int,float) or not math.isfinite(fraction) or not 0<=fraction<=1:
             raise ValueError('预览时间比例必须在 0 到 1 之间')
         key = (scope['_storage_home'], scope.get('_scoped'), scope['profile'], record_id)
@@ -228,9 +230,17 @@ class TrajectoryLibrary:
             i=right-1 if right and target-times[right-1]<times[right]-target else right
         else:i=round(fraction*(len(positions)-1))
         compatible=self.compatibility(scope,meta)
-        return {**record.summary(meta),**compatible,'joint_names':meta['scope']['joints'],'positions':positions[i],
+        result = {**record.summary(meta),**compatible,'joint_names':meta['scope']['joints'],'positions':positions[i],
                 'sample_index':i,'time_s':times[i] if times else None,'duration_s':times[-1] if times else None,
                 'sample_dt':interval}
+        if sample_limit is not None:
+            # Preserve endpoints and original time stamps, including irregular sampling
+            count = min(len(positions), sample_limit)
+            indices = [i * (len(positions) - 1) // (count - 1) for i in range(count)]
+            result['series'] = [{'index': i, 'time': times[i] if times else None,
+                                 'positions': positions[i]} for i in indices]
+            result['samples'] = len(positions)
+        return result
 
     def events(self, scope, record_id, first=0, limit=100):
         _,meta=self.ensure(scope,record_id,require_compatible=False)

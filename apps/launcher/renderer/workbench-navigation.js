@@ -8,7 +8,7 @@ const workbenchNavigation = (() => {
         'geometry:fixed':'scan-line','geometry:repeat':'repeat','geometry:record':'archive',
         'calibration:teaching':'spline','calibration:gravity':'scale','calibration:dynamics':'chart-no-axes-combined',
         'calibration:gravity_consistency':'list-checks', motion:'move-3d','workbench:control':'move-3d',
-        'workbench:replay':'spline','workbench:tuning':'audio-waveform','calibration:gain':'sliders-horizontal',
+        'workbench:replay':'spline',resources:'folder',curves:'chart-spline','workbench:tuning':'audio-waveform','calibration:gain':'sliders-horizontal',
         'calibration:gravity_verify':'scale','calibration:response':'activity',parking:'park',
         observation:'activity','workbench:monitor':'activity','calibration:observation':'gauge',events:'list',
         hardware:'cpu','hardware:driver':'cable','hardware:mapping':'workflow',diagnostics:'activity',

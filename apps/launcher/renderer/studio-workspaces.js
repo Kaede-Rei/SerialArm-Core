@@ -25,6 +25,7 @@ const studioPages = {
     diagnostics: {label:['通信与反馈检查','Communication & feedback'], parent:'hardware', layout:'monitor'},
     'workbench:control': {label:['关节运动','Joint motion'], parent:'motion', layout:'task'},
     'workbench:replay': {label:['示教与回放','Teach & replay'], parent:'motion', layout:'task'},
+    resources: {label:['轨迹库','Trajectory library'], parent:'workbench:replay', layout:'directory'},
     'workbench:tuning': {label:['响应与交互','Response & interaction'], parent:'motion', layout:'task'},
     'calibration:gain': {label:['MIT 增益整定','MIT gain tuning'], parent:'motion', layout:'task'},
     'calibration:response': {label:['CSP 导纳响应验证','CSP admittance response validation'], parent:'motion', layout:'task'},
@@ -32,6 +33,7 @@ const studioPages = {
     parking: {label:['停放与退出','Parking & exit'], parent:'motion', layout:'directory'},
     'workbench:monitor': {label:['实时状态','Live state'], parent:'observation', layout:'monitor'},
     'calibration:observation': {label:['外力估计校准与验证','External-force estimation calibration & validation'], parent:'observation', layout:'task'},
+    curves: {label:['轨迹曲线','Trajectory curves'], parent:'observation', layout:'directory'},
     events: {label:['事件与故障','Events & faults'], parent:'observation', layout:'monitor'},
     native: {label:['原生调用','Native interfaces'], parent:'integration', layout:'directory'},
     'run:hardware': {label:['ROS2 接入','ROS2 integration'], parent:'integration', layout:'task'},
@@ -170,6 +172,7 @@ function studioSyncNavigation() {
 }
 function studioDirectoryPage() {
     const route=studioRouteKey();
+    if(route==='resources'||route==='curves')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(workbenchTracks.html(route),route);
     if(route==='integration')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(studioIntegrationOverview(),'directory');
     if(route==='collision')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(stationInspectionHtml(),route);
     if(route==='kinematics')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml('<div class="wb-matrix"></div>',route);
@@ -218,6 +221,7 @@ function bindStudioWorkspaces(){
     document.querySelectorAll('[data-studio-review-scope]').forEach(button=>button.onclick=()=>operation(async()=>{const scope=JSON.parse(button.dataset.studioReviewScope);await studioReviewScope(scope);}));
     studioSyncNavigation();
     if($('wb-scene-sample'))bindStationInspection();
+    if(['resources','curves'].includes(studioRouteKey()))workbenchTracks.bind(studioRouteKey());
     document.querySelectorAll('button[data-studio-route]:not(.tree-label,.crumb)').forEach(node=>node.onclick=()=>operation(async()=>{
         const from=studioRouteKey(),to=node.dataset.studioRoute;
         const crosslink=node.closest('.studio-page-body')&&!studioAncestors(from).includes(to)&&!studioAncestors(to).includes(from)&&from!==to;

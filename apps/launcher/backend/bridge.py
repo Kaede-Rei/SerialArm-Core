@@ -834,9 +834,10 @@ def main():
                     continue
                 elif method == 'trajectory_preview':
                     config = active_workbench_config or config_values(params.get('config', {}))
-                    def sample_record(config=config, rid=params.get('id', ''), fraction=params.get('fraction', 0)):
+                    def sample_record(config=config, rid=params.get('id', ''), fraction=params.get('fraction', 0),
+                                      sample_limit=params.get('sample_limit')):
                         scope = trajectories.preview_scope(inspector.inspect_preview(config))
-                        return trajectories.preview(scope, rid, fraction)
+                        return trajectories.preview(scope, rid, fraction, sample_limit=sample_limit)
                     preview_worker.submit(preview_result, request, sample_record)
                     continue
                 elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
