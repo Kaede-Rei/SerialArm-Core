@@ -508,6 +508,11 @@ class Inspector:
     def _parse_urdf(self, urdf, roots):
         root = ET.parse(urdf).getroot()
         if root.tag != 'robot': raise ValueError('URDF root must be robot')
+        material_colors = {}
+        for material in root.findall('material'):
+            color = material.find('color')
+            if material.get('name') and color is not None and color.get('rgba'):
+                material_colors[material.get('name')] = color.get('rgba')
         links, joints, mesh_files = [], [], set()
         for link in root.findall('link'):
             item = {'name': text(link.get('name')), 'visuals': [], 'collisions': [], 'inertial': None}
@@ -532,8 +537,11 @@ class Inspector:
                                  'geometry': self._geometry(node.find('geometry'), urdf, roots, mesh_files)}
                         material = node.find('material')
                         color = material.find('color') if material is not None else None
-                        if color is not None and color.get('rgba'):
-                            entry['rgba'] = self._numbers(color.get('rgba'), 4, (0.7, 0.7, 0.7, 1))
+                        rgba = color.get('rgba') if color is not None else None
+                        if not rgba and kind == 'visual' and material is not None:
+                            rgba = material_colors.get(material.get('name'))
+                        if rgba:
+                            entry['rgba'] = self._numbers(rgba, 4, (0.7, 0.7, 0.7, 1))
                         target.append(entry)
                     except ValueError as error:
                         target.append({'name': node.get('name') or f'{kind}-{index}', 'origin': self._origin(node),

@@ -1745,9 +1745,42 @@ class ProfileLibrary:
             m=matrices.get(link['name'],[[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]])
             frames.append({'name':link['name'],'position':[m[0][3],m[1][3],m[2][3]],'quaternion':_quat_from_matrix(m)})
         leaves=[l['name'] for l in raw['links'] if l['name'] not in by_parent]
-        tool=next((name for name in leaves if name.lower() in ('tool0','tool','tcp')), leaves[0] if leaves else (raw['links'][-1]['name'] if raw['links'] else ''))
+        def usable_chain(base, tool):
+            current, visited = tool, set()
+            controlled = False
+            while current != base and current in parent_joint and current not in visited:
+                visited.add(current)
+                joint = parent_joint[current]
+                if joint['type'] in ('revolute', 'continuous', 'prismatic') and not joint.get('mimic'):
+                    controlled = True
+                current = joint['parent']
+            return current == base and controlled
+
+        declared = set()
+        for config in [*package_root.glob('config/core/*.yaml'), *package_root.glob('config/serialarm/**/core.yaml')]:
+            try:
+                model = read_yaml(config).get('model')
+            except (OSError, ValueError, yaml.YAMLError):
+                continue
+            if not isinstance(model, dict) or not isinstance(model.get('urdf_path'), str):
+                continue
+            if (config.parent / model['urdf_path']).resolve() != urdf.resolve():
+                continue
+            base, tip = model.get('base_frame'), model.get('tool_frame')
+            if isinstance(base, str) and isinstance(tip, str) and base in matrices and tip in matrices and usable_chain(base, tip):
+                declared.add((base, tip))
+        base = roots[0] if len(roots) == 1 else ''
+        tool = ''
+        if len(declared) == 1:
+            base, tool = next(iter(declared))
+        elif not declared and base:
+            tools = [name for name in matrices if name.lower() in ('tool0', 'tool', 'tcp') and usable_chain(base, name)]
+            if not tools:
+                tools = [name for name in leaves if usable_chain(base, name)]
+            if len(tools) == 1:
+                tool = tools[0]
         xacros=sorted(package_root.glob('**/*.xacro'))
-        preview={'profile':'description-preview','core_config':'','urdf':str(urdf),'description_urdf':str(urdf),'description_mismatch':False,'native':{'config':{'urdf_path':str(urdf),'base_frame':roots[0] if roots else '','tool_frame':tool,'gravity':[0,0,-9.81],'gravity_scale':[],'joint_names':[]},'info':{},'state':{'positions':[],'frames':frames,'center_of_mass':None}},'model':raw,'mesh_files':raw['mesh_files'],'offline':True}
+        preview={'profile':'description-preview','core_config':'','urdf':str(urdf),'description_urdf':str(urdf),'description_mismatch':False,'native':{'config':{'urdf_path':str(urdf),'base_frame':base,'tool_frame':tool,'gravity':[0,0,-9.81],'gravity_scale':[],'joint_names':[]},'info':{},'state':{'positions':[],'frames':frames,'center_of_mass':None}},'model':raw,'mesh_files':raw['mesh_files'],'offline':True}
         model_issues = []
         try: Inspector.validate_urdf(urdf)
         except ValueError as error: model_issues.append(self._field_issue(str(error)))

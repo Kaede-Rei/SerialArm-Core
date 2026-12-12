@@ -822,6 +822,12 @@ function confirmLibraryRemoval(id) {
 }
 function readinessStageText(value) { const keys = { description: 'descriptionStage', profile_setup: 'profileSetupStage', model_check: 'modelCheckStage', bringup: 'bringupStage', mapping_calibration: 'mappingStage', geometry_calibration: 'geometryStage', gravity_verification: 'gravityStage', dynamics_calibration: 'dynamicsStage', validation: 'validationStage', ready: 'readyStage' }; return t(keys[value] || 'unknown'); }
 function computeChain(base, tool, joints) { const byChild = new Map(joints.map(j => [j.child, j])); const reverse = []; let node = tool; const seen = new Set(); while (node && node !== base && !seen.has(node)) { seen.add(node); const j = byChild.get(node); if (!j) return []; reverse.push(j); node = j.parent; } if (node !== base) return []; return reverse.reverse(); }
+function descriptionControlledJoints(base, tool, joints) {
+    if (!base || !tool) return [];
+    return computeChain(base, tool, joints)
+        .filter(joint => ['revolute','continuous','prismatic'].includes(joint.type) && !joint.mimic)
+        .map(joint => joint.name);
+}
 function descriptionChainIssue(chains) {
     const names = chains.map(chain => chain.name.trim().toLocaleLowerCase());
     if (names.some(name => !name))
@@ -847,7 +853,7 @@ function descriptionChainFields(chain, index, count, analysis) {
         </select></div>`;
     };
     const path = computeChain(chain.base_frame, chain.tool_frame, analysis.joints);
-    const joints = path.map(joint => `<span class="chain-joint ${joint.type === 'fixed' ? 'fixed' : ''}">${esc(joint.name)}<small>${esc(joint.type)}</small></span>`).join('');
+    const joints = path.map(joint => `<span class="chain-joint ${chain.joint_names.includes(joint.name) ? '' : 'fixed'}">${esc(joint.name)}<small>${esc(joint.mimic ? 'mimic' : joint.type)}</small></span>`).join('');
     const incomplete = chain.base_frame && chain.tool_frame
         ? busyText('Base 与 Tool 之间没有可控关节', 'There are no controllable joints between Base and Tool')
         : busyText('选择 Base 与 Tool 后查看关节', 'Select Base and Tool to see the joints');
@@ -862,7 +868,7 @@ function descriptionChainFields(chain, index, count, analysis) {
         <div class="row">${field('baseFrame', 'base', chain.base_frame, busyText('选择 Base', 'Select Base'))}
             ${field('toolFrame', 'tool', chain.tool_frame, busyText('选择 Tool', 'Select Tool'))}</div>
         <div class="field description-chain-joints">
-            <span>${busyText(`沿途关节 · ${chain.joint_names.length} 个受控`, `Chain joints · ${chain.joint_names.length} controlled`)}</span>
+            <span>${busyText(`沿途关节　${chain.joint_names.length} 个受控`, `Chain joints　${chain.joint_names.length} controlled`)}</span>
             <div class="chain-preview">${joints || `<span class="hint">${incomplete}</span>`}</div>
         </div>
     </section>`;
@@ -893,15 +899,15 @@ function descriptionPage() {
     if (a.model_choices) return wizard(1, upload +
         `<section class="card description-model-choice"><div class="card-body field"><label for="description-model">${busyText('选择机器人模型','Choose the robot model')}</label><select id="description-model"><option value="">${busyText('请选择模型','Select a model')}</option>${a.model_choices.map(name => `<option value="${esc(name)}">${esc(name)}</option>`).join('')}</select></div></section>`);
     const chains = d.chains;
-    const movable = a.joints.filter(j => j.type !== 'fixed' && !j.mimic);
-    const basicOk = !!(a.links.length && a.roots?.length && movable.length && a.model_valid !== false);
+    const movable = a.joints.filter(j => j.type !== 'fixed');
+    const basicOk = !!(a.links.length && a.roots?.length && movable.some(j => !j.mimic) && a.model_valid !== false);
     const issues = a.model_issues || [];
     const modelIssues = issues.length ? `<div class="parameter-error description-model-issues" role="alert"><ul>${issues.map(issue => `<li>${esc(issue.message)}</li>`).join('')}</ul></div>` : '';
-    const stats = `<div class="description-facts"><span>${a.links.length} Links</span><span>${a.joints.length} Joints</span><span>${movable.length} ${state.language === 'en' ? 'Movable' : '可动关节'}</span></div>`;
+    const stats = `<div class="description-facts"><span>${a.links.length} Links</span><span>${a.joints.length} Joints</span><span>${movable.length} ${state.language === 'en' ? 'Movable in model' : '模型可动关节'}</span></div>`;
     const preview = `<section class="card description-preview studio-shell-description-preview"><div class="card-head">${icon('model')}<div><h2 class="section-title">${esc(a.package_name || busyText('模型预览','Model preview'))}</h2>${studioFilePathHtml(a.urdf,t('description'))}</div></div><div id="description-viewport"></div>${stats}</section>`;
     let form = '';
     if (step === 1) {
-        form = `<h2 class="section-title">${t('newModelCheck')}</h2><p class="parameter-guidance">${t('newModelHint')}</p><div class="wizard-check ${basicOk ? 'passed' : 'warning'}"><span>${basicOk ? '✓' : '!'}</span><div><b>${basicOk ? (state.language === 'en' ? 'Basic model check passed' : '模型基础检查通过') : (state.language === 'en' ? 'Resolve the model issues below' : '请修正下方模型问题')}</b><small>${state.language === 'en' ? 'URDF parsed and model topology loaded' : 'URDF 已解析，模型结构已读取'}</small></div></div>${modelIssues}<dl class="kv"><dt>Base</dt><dd>${esc(a.roots?.[0] || '—')}</dd><dt>Tool</dt><dd>${esc(chains[0].tool_frame || '—')}</dd><dt>${t('controlledJoints')}</dt><dd>${movable.length}</dd></dl><div class="wizard-actions"><button id="description-next-chain" class="button primary" ${basicOk ? '' : 'disabled'}>${t('wizardNext')} →</button></div>`;
+        form = `<h2 class="section-title">${t('newModelCheck')}</h2><p class="parameter-guidance">${t('newModelHint')}</p><div class="wizard-check ${basicOk ? 'passed' : 'warning'}"><span>${basicOk ? '✓' : '!'}</span><div><b>${basicOk ? (state.language === 'en' ? 'Basic model check passed' : '模型基础检查通过') : (state.language === 'en' ? 'Resolve the model issues below' : '请修正下方模型问题')}</b><small>${state.language === 'en' ? 'URDF parsed and model topology loaded' : 'URDF 已解析，模型结构已读取'}</small></div></div>${modelIssues}<dl class="kv"><dt>Base</dt><dd>${esc(chains[0].base_frame || '—')}</dd><dt>Tool</dt><dd>${esc(chains[0].tool_frame || busyText('下一步选择', 'Select in next step'))}</dd><dt>${t('controlledJoints')}</dt><dd>${chains[0].joint_names.length}</dd></dl><div class="wizard-actions"><button id="description-next-chain" class="button primary" ${basicOk ? '' : 'disabled'}>${t('wizardNext')} →</button></div>`;
     } else if (step === 2) {
         const issue = descriptionChainIssue(chains);
         form = `<h2 class="section-title">${t('controlChain')}</h2>
@@ -9372,8 +9378,7 @@ function collectDescriptionDraft() {
     if ($('draft-profile')) d.profile = $('draft-profile').value.trim();
     if ($('draft-destination')) d.destination = $('draft-destination').value.trim();
     for (const chain of d.chains || []) {
-        chain.joint_names = computeChain(chain.base_frame, chain.tool_frame, state.descriptionAnalysis.joints || [])
-            .filter(joint => joint.type !== 'fixed' && !joint.mimic).map(joint => joint.name);
+        chain.joint_names = descriptionControlledJoints(chain.base_frame, chain.tool_frame, state.descriptionAnalysis.joints || []);
     }
 }
 async function analyzeDescription() {
@@ -9381,10 +9386,8 @@ async function analyzeDescription() {
     if (!state.descriptionDraft.source) throw new Error(state.language === 'en' ? 'Choose a Description first' : '请先选择 Description 文件');
     state.descriptionAnalysis = await api.request('description_inspect', { source: state.descriptionDraft.source, model_relative: state.descriptionDraft.model_relative || '' });
     const a = state.descriptionAnalysis, d = state.descriptionDraft;
-    const base_frame = a.roots?.[0] || a.links?.[0] || '';
-    const tool_frame = a.preview?.native?.config?.tool_frame || a.leaves?.[0] || '';
-    const joint_names = computeChain(base_frame, tool_frame, a.joints || [])
-        .filter(joint => joint.type !== 'fixed' && !joint.mimic).map(joint => joint.name);
+    const {base_frame = '', tool_frame = ''} = a.preview?.native?.config || {};
+    const joint_names = descriptionControlledJoints(base_frame, tool_frame, a.joints || []);
     d.profile = (a.package_name || 'serial_arm').replace(/_description$/, '').replace(/[^A-Za-z0-9_-]/g, '_');
     d.nextChainNumber = 2;
     d.chains = [{ id:'main', name:busyText('主臂', 'Main arm'), base_frame, tool_frame, joint_names }];
@@ -10002,7 +10005,7 @@ function bindPage() {
         const d = state.descriptionDraft;
         const number = d.nextChainNumber++;
         d.chains.push({ id:'chain_' + number, name:busyText(`控制链 ${number}`, `Chain ${number}`),
-            base_frame:state.descriptionAnalysis.roots?.[0] || '', tool_frame:'', joint_names:[] });
+            base_frame:state.descriptionAnalysis.preview?.native?.config?.base_frame || '', tool_frame:'', joint_names:[] });
         render();
         const name = $(`draft-chain-name-${d.chains.length - 1}`);
         name?.focus();
