@@ -5,4 +5,7 @@
     <disable_collisions link1="link2" link2="link3" reason="Adjacent"/>
     <disable_collisions link1="link3" link2="link4" reason="Adjacent"/>
     <disable_collisions link1="link4" link2="link5" reason="Adjacent"/>
+    <!-- Only the retained carriages contact the base rails, not the soft pads or mounts -->
+    <disable_collisions link1="end_link" link2="finger_left_link" reason="Adjacent"/>
+    <disable_collisions link1="end_link" link2="finger_right_link" reason="Adjacent"/>
 </robot>

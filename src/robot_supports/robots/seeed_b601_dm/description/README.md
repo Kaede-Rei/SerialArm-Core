@@ -4,7 +4,7 @@
 
 两个版本只控制从 `base_link` 出发的 `joint1` 至 `joint6`，动力学将夹指锁在中立位，模型不会随实机开度更新，夹爪电机 7 不参与主臂控制，未配置 ROS2 Control 或 MoveIt 入口
 
-初次打开为离线模式，增益来自各自 URDF 的名义惯量，零偏与映射是待核对的初值，重力未验收，停放未启用，连接设备前需核对实际装配、设备路径、反馈 ID、编码量程、方向、零位和动作限制
+初次打开为离线模式，增益沿用首次导入各自 URDF 时的名义设计值，零偏与映射是待核对的初值，重力未验收，停放未启用，连接设备前需核对实际装配、设备路径、反馈 ID、编码量程、方向、零位和动作限制
 
 ## 电机与量程
 
@@ -22,15 +22,16 @@
 Hardware Design © 2026 Seeed Studio Co., Ltd
 
 - 标准模型原样取自 [Seeed reBot-DevArm 的 DM 目录](https://github.com/Seeed-Projects/reBot-DevArm/tree/15a080e22dd70275007104c50e4ba69719f5afb7/Rebot_Arm_description/DM)，两份 URDF 共用内容相同的网格，仅收录实际引用的文件
-- 软指模型由本项目于 2026-11-29 在上述标准模型基础上按 [Seeed 软指装配资料](https://github.com/Seeed-Projects/reBot-DevArm/tree/15a080e22dd70275007104c50e4ba69719f5afb7/hardware/reBot_B601_DM/3D_Printed_Parts/Soft_Gripper) 修改，替换夹指网格与惯量，增加固定 TCP，2026-12-12 加入两版配置与碰撞排除对，模型和衍生文件使用随附的 [CERN-OHL-W-2.0](LICENSE-CERN-OHL-W-2.0.txt)
+- 软指模型由本项目于 2026-11-29 在上述标准模型基础上按 [Seeed 软指装配资料](https://github.com/Seeed-Projects/reBot-DevArm/tree/15a080e22dd70275007104c50e4ba69719f5afb7/hardware/reBot_B601_DM/3D_Printed_Parts/Soft_Gripper) 修改，替换夹指网格与惯量，增加固定 TCP，2026-12-12 加入两版配置与碰撞排除对，按滑块孔位修正软指朝向和惯量，模型和衍生文件使用随附的 [CERN-OHL-W-2.0](LICENSE-CERN-OHL-W-2.0.txt)
 - 软指以三孔定位并假设安装面与原夹指根部重合，PLA 安装座按实心、TPU95 软指按 30% 等效填充估算，包含滑块与紧固件后约 70.029 g/侧，刚性碰撞模型未模拟形变，详细假设与源文件摘要见 [惯量估算](model/inertial-estimates.json)
-- `soft_gripper_tcp` 在 `end_link` 中估算为 `[-0.13, 0, 0] m`，实际装配、行程、工作点与负载需要测量后校正
+- 安装座的 10 × 15 mm 四孔组与滑块安装面配准，两侧夹指均沿 `end_link` 的正 X 方向伸出，URDF 的 `origin` 对软指与安装座的显示和碰撞网格应用同一变换，原滑块、齿条和限位件保持原位
+- 以中立位两片指腹内侧平面的中点估算 `soft_gripper_tcp`，在 `end_link` 中为 `[0.02383, 0, 0] m`，原先基于反向装配的 TCP 及其派生目标需重新核对，实际装配、行程、工作点与负载仍需测量
 - 电机分组和反馈 ID 参考 [Seeed 控制示例](https://github.com/Seeed-Projects/reBotArm_control_py/blob/131dcf2c252802be54903e3f14c3222e16ce4125/config/rebotarm_dm.yaml)，可用 `--serial-port` 覆盖默认设备
 
 ## 碰撞模型
 
 两个版本均排除底座至 `link5` 沿途的五对相邻装配接触，保留底座与 `link2`、`link3` 的非相邻干涉检测，不按姿态样本批量忽略碰撞
 
-标准版另排除左右滑块与夹爪底座的导轨接触，左右夹指在中立位的交叉齿条网格仍有重叠，保留该提示
+两个版本均排除左右滑块与夹爪底座的导轨接触，标准版中立位的交叉齿条仍有重叠，保留该提示
 
-软指版的安装座和分段凸包与 `end_link`、`link6` 都有重叠，夹指与底座之间的接触不只发生在滑块，因此保留这四对提示，需按实物复核安装方向与间隙
+软指版分别保留滑块和软指总成检查七组姿态，只有滑块与底座导轨接触，安装座和软指未与底座或腕部相交，保留两侧夹指与 `link6` 的干涉检测

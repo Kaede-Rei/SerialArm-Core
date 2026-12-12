@@ -369,9 +369,9 @@
   </joint>
   <link name="finger_left_link">
     <inertial>
-      <origin xyz="-0.0795003564536 0.0133870627721 0.00289514724569" rpy="0 0 0" />
+      <origin xyz="-0.0641632639932 0.013386237914 0.00289512944955" rpy="0 0 0" />
       <mass value="0.0700293321341" />
-      <inertia ixx="3.36838941352e-05" ixy="-2.92751721606e-06" ixz="1.13971607539e-06" iyy="2.17243460161e-05" iyz="4.917459366e-06" izz="3.80907850319e-05" />
+      <inertia ixx="3.36829910937e-05" ixy="-9.94742877384e-06" ixz="4.24921646467e-06" iyy="3.68042152814e-05" iyz="4.91730311352e-06" izz="5.31697368235e-05" />
     </inertial>
     <visual name="finger_left_carriage">
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -395,7 +395,7 @@
       <material name="gripper_rack_metal" />
     </visual>
     <visual name="left_soft_mount_visual">
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_mount.stl" />
       </geometry>
@@ -404,7 +404,7 @@
       </material>
     </visual>
     <visual name="left_soft_finger_visual">
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger.stl" />
       </geometry>
@@ -413,43 +413,43 @@
       </material>
     </visual>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_mount_collision.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_1.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_2.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_3.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_4.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_5.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.12962338637 -2.21070567153e-06 3.93112771854e-08" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/left_finger_collision_6.stl" />
       </geometry>
@@ -476,9 +476,9 @@
   </joint>
   <link name="finger_right_link">
     <inertial>
-      <origin xyz="-0.079479907406 -0.0135141658126 -0.00279138771542" rpy="0 0 0" />
+      <origin xyz="-0.0641176660029 -0.0134741579523 -0.00281151198762" rpy="0 0 0" />
       <mass value="0.0700293321341" />
-      <inertia ixx="3.36669090534e-05" ixy="2.91692230003e-06" ixz="-1.16899688503e-06" iyy="2.18333640873e-05" iyz="4.95970987347e-06" izz="3.80727050463e-05" />
+      <inertia ixx="3.36150951709e-05" ixy="9.87246020772e-06" ixz="-4.20203474691e-06" iyy="3.6786415911e-05" iyz="4.94076020456e-06" izz="5.29898872453e-05" />
     </inertial>
     <visual name="finger_right_carriage">
       <origin xyz="0 0 0" rpy="0 0 0" />
@@ -502,7 +502,7 @@
       <material name="gripper_rack_metal" />
     </visual>
     <visual name="right_soft_mount_visual">
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_mount.stl" />
       </geometry>
@@ -511,7 +511,7 @@
       </material>
     </visual>
     <visual name="right_soft_finger_visual">
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger.stl" />
       </geometry>
@@ -520,43 +520,43 @@
       </material>
     </visual>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_mount_collision.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_1.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_2.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_3.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_4.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_5.stl" />
       </geometry>
     </collision>
     <collision>
-      <origin xyz="0 0 0" rpy="0 0 0" />
+      <origin xyz="-0.129690788156 0.000107225233522 5.39435301992e-05" rpy="0 3.141592653589793 0" />
       <geometry>
         <mesh filename="../meshes/soft_gripper/right_finger_collision_6.stl" />
       </geometry>
@@ -586,6 +586,6 @@
   <joint name="soft_gripper_tcp_joint" type="fixed">
     <parent link="end_link" />
     <child link="soft_gripper_tcp" />
-    <origin xyz="-0.13 0 0" rpy="0 0 0" />
+    <origin xyz="0.02383 0 0" rpy="0 0 0" />
   </joint>
 </robot>

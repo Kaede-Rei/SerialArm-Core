@@ -24,6 +24,8 @@ payload = Path(sys.argv[1]).resolve()
 native = payload / 'native'
 sys.path[:0] = [str(payload / 'python'), str(payload / 'apps/launcher/backend')]
 from profiles import Inspector
+import numpy as np
+from scipy.spatial.transform import Rotation
 from workspace_scene import SceneRuntime
 inspector = Inspector(payload)
 for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
@@ -41,6 +43,25 @@ for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
         raise ValueError('Missing visual geometry: ' + name)
     if not all(Path(path).resolve().is_relative_to(native) for path in model['mesh_files']):
         raise ValueError('Mesh escaped installation: ' + name)
+    if name == 'Seeed-B601-DM-Soft':
+        # At neutral the finger frames coincide with end_link. Check the actual
+        # pad vertices, since even a complete mesh list can face into the wrist
+        links = {link['name']: link for link in model['model']['links']}
+        frames = {frame['name']: frame for frame in model['native']['state']['frames']}
+        end = frames['end_link']
+        rotation = Rotation.from_quat(end['quaternion'])
+        tcp = rotation.inv().apply(np.subtract(frames['soft_gripper_tcp']['position'], end['position']))
+        if not np.allclose(tcp, [0.02383, 0, 0], atol=1e-7):
+            raise ValueError('Soft gripper TCP is not at the nominal pad center')
+        for side, sign in [('left', 1), ('right', -1)]:
+            link = links['finger_' + side + '_link']
+            pad = next(v for v in link['visuals'] if v['name'] == side + '_soft_finger_visual')
+            mesh, origin = pad['geometry'], pad['origin']
+            faces = np.fromfile(mesh['path'], dtype=[('normal', '<f4', 3), ('xyz', '<f4', (3, 3)), ('attr', '<u2')], offset=84)
+            vertices = faces['xyz'].reshape(-1, 3) * mesh['scale']
+            points = Rotation.from_euler('xyz', origin['rpy']).apply(vertices) + origin['xyz']
+            if not (points[:, 0].max() > tcp[0] and (sign * points[:, 1]).min() > 0):
+                raise ValueError('Misplaced soft gripper pad: ' + side)
     runtime = SceneRuntime(inspector)
     try:
         scene = runtime.configure({'models': [{'id': 'arm', 'config': config}],
@@ -50,6 +71,8 @@ for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
             'groups': {'main': {'positions': pose, 'known': True}}})['current']
         if sample['missing'] or sample['unavailable'] or not sample['checked']:
             raise ValueError('Incomplete collision check: ' + name)
+        if name == 'Seeed-B601-DM-Soft' and (sample['checked'] != 37 or sample['contacts']):
+            raise ValueError('Soft gripper zero-pose collision matrix mismatch')
         if name == 'DM-Arm' and (len(runtime.native_config['models'][0]['excluded_pairs']) != 17
                                 or sample['checked'] != 19 or sample['contacts']):
             raise ValueError('DM-Arm zero-pose collision matrix mismatch')
