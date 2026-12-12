@@ -34,6 +34,7 @@ async function verifyWorkspaces(){
  assert(document.querySelector('[data-library-empty]').hidden&&document.querySelector('[data-library-setup]')&&document.querySelector('[data-library-export]'),
   'Clearing search restores robot actions');
  window.seedWorkspace('description');await tick();
+ assert($('description-home')&&!document.querySelector('.page-head .studio-parent'),'The creation wizard has one way back to the start page');
  const source=$('description-source');
  source.value='  '; source.dispatchEvent(new Event('input'));
  assert($('description-analyze').disabled&&$('description-browse').classList.contains('primary'),'An empty description prompts for a file');
@@ -94,10 +95,30 @@ async function verifyWorkspaces(){
  const waitForPage=async route=>{
   for(let frame=0;frame<120&&(pendingNavigation||state.blockingBusy||$('page').dataset.studioRoute!==route);frame++)await tick();
   await tick();
-  assert(studioRouteKey()===route&&$('page').dataset.studioRoute===route,'Workbench navigates to '+route);
+  assert(studioRouteKey()===route&&$('page').dataset.studioRoute===route,'Workbench navigates to '+route,{actual:studioRouteKey(),rendered:$('page').dataset.studioRoute});
  };
  const key=(key,modifiers)=>document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...modifiers}));
+ await studioNavigate('stations');
+ assert(document.querySelector('#breadcrumb [data-studio-route="library"]')&&document.querySelector('.tree-label[data-studio-route="library"][aria-current="location"]'),
+  'Robot groups have the same parent in the breadcrumb and sidebar');
+ document.querySelector('#breadcrumb .current-crumb').click();
+ assert([...document.querySelectorAll('#wb-siblings [data-jump]')].map(node=>node.dataset.jump).join(',')==='stations,description',
+  'The robot group menu offers the same siblings as the robot manager');
+ $('wb-siblings').hidePopover();
+ key('ArrowUp',{altKey:true});await waitForPage('library');
+ await studioNavigate('profile_setup');
  await studioNavigate('models');
+ {
+  const pending=holdSetupInspection();
+  try{
+   key('ArrowLeft',{altKey:true});
+   await pending.started;
+   render(); // A session refresh can redraw the source before inspection finishes
+  } finally {pending.restore();}
+  await waitForPage('profile_setup');
+  assert(!document.querySelector('[data-history="1"]').disabled,'A redraw during Back keeps the Forward destination');
+  key('ArrowRight',{altKey:true});await waitForPage('models');
+ }
  key('k',{ctrlKey:true});
  assert($('wb-search').open&&document.activeElement===$('wb-query'),'Search shortcut opens and focuses the command dialog');
  $('wb-query').value='kinematics';
@@ -119,6 +140,21 @@ async function verifyWorkspaces(){
  document.querySelector('#breadcrumb [data-studio-route="models"]').click();
  await waitForPage('models');
  assert(document.querySelector('.wb-resume')?.dataset.studioRoute==='kinematics','The section resumes the last visited task');
+ // A path change can leave unavailable tasks in both directions of history
+ await studioNavigate('calibration:gain');
+ await studioNavigate('motion');
+ state.readiness=structuredClone(studioUiData.commissioning.CSP);render();await tick();
+ assert(!document.querySelector('[data-studio-route="calibration:gain"]')&&document.querySelector('[data-studio-route="calibration:response"]'),
+  'CSP hides MIT tuning in the directory and navigation');
+ key('k',{ctrlKey:true});
+ assert($('wb-results').querySelector('[data-jump="calibration:gravity_consistency"]')&&!$('wb-results').querySelector('[data-jump="calibration:gravity_verify"]'),
+  'Search exposes the CSP consistency check without offering MIT gravity verification');
+ $('wb-search').close();
+ document.querySelector('[data-history="-1"]').click();await waitForPage('models');
+ key('ArrowRight',{altKey:true});await waitForPage('motion');
+ state.readiness=structuredClone(studioUiData.commissioning.MIT);render();await tick();
+ key('ArrowLeft',{altKey:true});await waitForPage('calibration:gain');
+ await studioNavigate('models');
  await openSettings();await waitForPage('settings');
  const lines=[...document.querySelectorAll('.wb-display-options .font-ligature-setting')];
  assert(lines.length===4&&lines.every((line,i)=>(parseFloat(getComputedStyle(line).borderTopWidth)>0)===(i>0)&&parseFloat(getComputedStyle(line).borderBottomWidth)===0),
@@ -133,6 +169,11 @@ async function verifyWorkspaces(){
  await studioNavigate('integration');
  await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
  assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
+ document.querySelector('#page [data-studio-route="delivery"]').click();await waitForPage('delivery');
+ document.querySelector('.integration-record-links [data-studio-route="calibration:dynamics"]').click();await waitForPage('calibration:dynamics');
+ assert(document.querySelector('[data-studio-route-return]')?.textContent.includes(studioPageLabel('delivery')),
+  'Dynamics reached from delivery distinguishes the source page from the parent directory');
+ document.querySelector('[data-studio-route-return]').click();await waitForPage('delivery');
  await studioNavigate('geometry');
  const waitForGeometryRoute=async route=>{
   for(let frame=0;frame<90&&$('page').dataset.studioRoute!==route;frame++)await tick();
@@ -150,11 +191,22 @@ async function verifyWorkspaces(){
  document.querySelector('[data-studio-geometry-record]').click();
  await waitForGeometryRoute('geometry:record');
  assert(state.geometryState?.read_only&&document.querySelector('.studio-geometry-record [data-studio-reveal]')&&!$('geometry-begin'),'Saved geometry opens its read-only result after a panel refresh');
+ const archiveId=state.geometryRecordId;
+ await studioNavigate('models');await studioNavigate('geometry:fixed');
+ key('ArrowLeft',{altKey:true});await waitForPage('models');
+ key('ArrowLeft',{altKey:true});await waitForPage('geometry:record');
+ assert(state.geometryRecordId===archiveId&&state.geometryState.read_only,'Back restores the exact archived experiment');
+ key('ArrowRight',{altKey:true});await waitForPage('models');
+ key('ArrowRight',{altKey:true});await waitForPage('geometry:fixed');
+ assert(!state.geometryRecordId,'Forward preserves the live workspace after leaving an archive');
+ key('ArrowLeft',{altKey:true});await waitForPage('models');
+ key('ArrowLeft',{altKey:true});await waitForPage('geometry:record');
  document.querySelector('.studio-parent[data-studio-route="geometry:fixed"]').click();
  await waitForGeometryRoute('geometry:fixed');
  assert(!state.geometryRecordId&&$('geometry-frame')&&$('geometry-saved-experiments'),'Returning from an archived result restores the current fixed-point workspace');
  document.querySelector('.studio-parent[data-studio-route="geometry"]').click();
  await waitForGeometryRoute('geometry');
+ assert(document.querySelector('.wb-resume')?.dataset.studioRoute==='geometry:fixed','Nested geometry directory resumes its last available task');
  assert(studioRouteKey()==='geometry'&&await studioNavigate('geometry-fixed')&&$('page').dataset.studioRoute==='geometry:fixed','The former fixed-point route resolves directly to the experiment');
  assert(sharedReference(),'Fixed-point geometry uses the shared model comparison and heading control');
  // Model rescue must not recurse through dependent-action/layout refresh.
@@ -361,6 +413,13 @@ async function verifyWorkspaces(){
  const observationLink=document.querySelector('.studio-record-detail [data-studio-route="workbench:monitor"]');
  assert(!!observationLink&&!!document.querySelector('.studio-record-detail [data-studio-route="diagnostics"]'),'Event detail offers real observation and diagnostic navigation controls');
  await observationLink.onclick();await tick();assert(studioRouteKey()==='workbench:monitor','Event observation control navigates to the real monitor');
+ document.querySelector('[data-studio-route-return]').click();await waitForPage('events');
+ document.querySelector('.studio-record-detail [data-studio-route="diagnostics"]').click();await waitForPage('diagnostics');
+ assert($('check-now')&&document.querySelector('#breadcrumb [data-studio-route="hardware"]'),
+  'The diagnostic link opens communication checks in hardware');
+ document.querySelector('[data-studio-route-return]').click();await waitForPage('events');
+ assert(document.querySelector('[data-studio-event-detail]')?.dataset.studioEventDetail===fault.id,'Returning from diagnostics restores the fault detail');
+ await studioNavigate('workbench:monitor');
  state.workbenchIdentity='fixture-events';state.lastSessionExit={error:'previous accepted exit',exit_code:0};
  const eventsBefore=state.studioEvents.length,lastExitBefore=JSON.stringify(state.lastSessionExit);
  onEvent({event:'session',state:'exited',mode:'workbench',session_id:'expired-session',reason:'stale exit',exit_code:1});

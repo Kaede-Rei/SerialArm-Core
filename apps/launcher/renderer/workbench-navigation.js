@@ -27,7 +27,6 @@ const workbenchNavigation = (() => {
     const blocked = key => (!state.config.profile && !['library','settings','description','stations','about'].includes(key))
         || studioNavigationLocked(key) || (key==='description' && profileSelectionLocked());
     function children(key) {
-        if (key === 'library') return ['stations','description'];
         return Object.keys(studioPages).filter(route=>studioPages[route].parent===key && !studioPages[route].direct && allowed(route));
     }
     function titlebar(onboarding) {
@@ -111,12 +110,12 @@ const workbenchNavigation = (() => {
             treeKey=version;
             tree.innerHTML=treeBody();
         }
-        const section=parents[0]||(['stations','description'].includes(route)?'library':route);
+        const section=parents[0]||route;
         let selected;
         for(const item of tree.querySelectorAll('[data-tree-key]')){
             const key=item.dataset.treeKey;
             const line=item.firstElementChild,button=line.firstElementChild;
-            const current=key===route,ancestor=parents.includes(key)||key==='library'&&['stations','description'].includes(route);
+            const current=key===route,ancestor=parents.includes(key);
             if(route!==lastRoute){
                 if(ancestor||current)expand(item,true);
                 else if(item.parentElement.matches('nav')&&key!==section)expand(item,false);
@@ -145,15 +144,24 @@ const workbenchNavigation = (() => {
         }
         lastRoute=route;
     }
+    function historyIndex(offset) {
+        const current=entries[cursor];
+        for(let i=cursor+offset;entries[i];i+=offset){
+            const {key,record}=entries[i];
+            // Keep path-specific history so switching back makes those tasks reachable again
+            if(allowed(key)&&(key!==current.key||record!==current.record))return i;
+        }
+        return -1;
+    }
     function location() {
         const key=studioRouteKey()==='start'?'library':studioRouteKey(), parents=studioAncestors(key);
-        const historyButton=(offset,name,title)=>`<button class="history-key" data-history="${offset}" title="${title}" aria-label="${title}" ${entries[cursor+offset]?'':'disabled'}>${wbIcon(name)}</button>`;
+        const historyButton=(offset,name,title)=>`<button class="history-key" data-history="${offset}" title="${title}" aria-label="${title}" ${historyIndex(offset)>=0?'':'disabled'}>${wbIcon(name)}</button>`;
         return `<span id="arrows">${historyButton(-1,'arrow-left',busyText('后退','Back')+' Alt + ←')}${historyButton(1,'arrow-right',busyText('前进','Forward')+' Alt + →')}</span>
           <i class="rule"></i><span id="crumbpath">${parents.map(p=>studioRouteButton(p,'studio-crumb crumb')+wbIcon('chevron-right')).join('')}
           <button class="current-crumb" aria-current="page" aria-haspopup="true">${esc(label(key))}${wbIcon('chevron-down')}</button></span>`;
     }
     function recent(section) {
-        const prior=entries.slice(0,cursor+1).reverse().find(({key})=>studioAncestors(key)[0]===section&&allowed(key)&&!studioPages[key]?.direct);
+        const prior=entries.slice(0,cursor+1).reverse().find(({key})=>studioAncestors(key).includes(section)&&allowed(key)&&!studioPages[key]?.direct);
         if(!prior)return '';
         const text=busyText('继续上次的','Resume ')+label(prior.key);
         return `<button class="wb-resume" data-studio-route="${prior.key}" ${blocked(prior.key)?'disabled':''}>${wbIcon('clock')}${esc(text)}</button>`;
@@ -163,7 +171,7 @@ const workbenchNavigation = (() => {
         const key=studioRouteKey()==='start'?'library':studioRouteKey();
         const target=JSON.stringify([profileWorkspaceIdentity(),stationSelection?.stationId,stationSelection?.groupId]);
         if(identity!==target){entries=[];cursor=-1;identity=target;lastRoute='';opened.clear();}
-        const record=state.geometryRecordId||null;
+        const record=key==='geometry:record'?state.geometryRecordId:null;
         if(entries[cursor]?.key!==key||entries[cursor]?.record!==record){
             entries.splice(cursor+1);
             entries.push({key,record});
@@ -177,15 +185,12 @@ const workbenchNavigation = (() => {
         if(key==='kinematics')drawMatrices(state.modelData?.native);
     }
     async function traverse(offset) {
-        const item=entries[cursor+offset];
-        if(!item||blocked(item.key)||!allowed(item.key)||pendingNavigation)return;
-        const before=cursor;
-        cursor+=offset;
-        try{await studioNavigate(item.key,{record:item.record});}
-        finally{
-            if(studioRouteKey()!==item.key)cursor=before;
-            if($('breadcrumb'))$('breadcrumb').innerHTML=location();
-        }
+        const index=historyIndex(offset),item=entries[index];
+        if(!item||blocked(item.key)||pendingNavigation)return;
+        // The source can redraw while loading, so only move the cursor with the new view
+        await studioNavigate(item.key,{record:item.record,prepareView:()=>{
+            if(entries[index]===item)cursor=index;
+        }});
     }
     function menuItem(key) {
         const context=studioAncestors(key).map(studioPageLabel).join(' › ');

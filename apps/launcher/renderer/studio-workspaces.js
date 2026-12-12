@@ -42,8 +42,8 @@ const studioPages = {
     'run:terminal': {label:['终端','Terminal'], parent:'native', layout:'task'},
     start: {label:['机械臂管理','Robot management']},
     library: {label:['机械臂管理','Robot management']},
-    stations: {label:['机械臂组合','Robot groups']},
-    description: {label:['新建机械臂','New robot']},
+    stations: {label:['机械臂组合','Robot groups'],parent:'library'},
+    description: {label:['新建机械臂','New robot'],parent:'library'},
     settings: {label:['应用设置','Settings']},
     about: {label:['功能与版本','Features and versions'],parent:'settings',layout:'directory'},
 };
@@ -170,7 +170,7 @@ function studioSyncNavigation() {
     const parent=studioAncestors(route).at(-1),header=$('page')?.querySelector('.page-head');
     let actions=header?.querySelector('.page-head-actions');
     if(parent && header && !actions){actions=document.createElement('div');actions.className='page-head-actions';header.append(actions);}
-    if(parent && actions && !actions.querySelector('.studio-parent'))actions.insertAdjacentHTML('afterbegin',
+    if(parent && actions && !actions.querySelector('.studio-parent,#description-home'))actions.insertAdjacentHTML('afterbegin',
         studioParentButton(parent));
     const returnContext=state.studioRouteReturn;
     if(returnContext?.to===route&&returnContext.profile===studioTaskViewKey('route')&&actions&&!actions.querySelector('[data-studio-route-return]')){
@@ -185,9 +185,7 @@ function studioDirectoryPage() {
     if(route==='integration')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(studioIntegrationOverview(),'directory');
     if(route==='collision')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(stationInspectionHtml(),route);
     if(route==='kinematics')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml('<div class="wb-matrix"></div>',route);
-    const csp=studioControlPath()==='CSP';
-    const children=Object.entries(studioPages).filter(([key,page])=>page.parent===route&&!page.direct
-        && (csp?!['calibration:gain','calibration:gravity_verify'].includes(key):!['calibration:gravity_consistency','calibration:response'].includes(key)));
+    const children=workbenchNavigation.children(route).map(key=>[key,studioPages[key]]);
     const parent=studioAncestors(route).at(-1);
     const action=parent?studioParentButton(parent):'';
     const workspace=studioModelHardwareDirectoryHtml(route,children)
