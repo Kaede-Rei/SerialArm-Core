@@ -209,7 +209,7 @@
 }
 .robot-operation-dot.idle { background:var(--dim); }
 .robot-operation-dot.fault { background:var(--error-indicator); }
-.studio-workspace-controls .robot-operation-bar [data-workbench-action="activate"]:disabled { background:var(--primary); color:var(--primary-on); border-color:transparent; opacity:.65; }
+.studio-workspace-controls .robot-operation-bar [data-workbench-action="activate"]:disabled { background:var(--primary); color:var(--primary-on); border-color:transparent; opacity:.65; transition:none; }
 
 .teach-view-tools {
     display: flex;

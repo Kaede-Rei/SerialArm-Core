@@ -61,6 +61,15 @@ app.whenReady().then(async()=>{
       state.session=robotState==='OFFLINE'?null:{state:'running',mode:'workbench'};
       state.telemetry={...(originalTelemetry||{}),robot_state:robotState};
       updateWorkbenchControlState();
+      const toggle=document.querySelector('#workbench-session-details'),controls=document.getElementById('robot-operation');
+      if(robotState==='OFFLINE'){
+        assert(!toggle.hidden&&!controls.getClientRects().length,'Idle disconnected sessions collapse disabled actions');
+        toggle.click();
+        assert(toggle.getAttribute('aria-expanded')==='true'&&controls.getClientRects().length,'Session details reveal all disconnected actions');
+        toggle.click();
+      }else{
+        assert(toggle.hidden&&controls.getClientRects().length,'Live controls stay visible for '+robotState);
+      }
       const dot=document.querySelector('.robot-operation-dot');
       assert(dot.classList.contains(robotState==='ACTIVE'?'on':robotState==='FAULT'?'fault':'idle'),'Robot state indicator matches '+robotState);
       assert([...document.querySelectorAll('[data-workbench-action]')].every(button=>button.disabled===!!controlOperationProblem(button.dataset.workbenchAction)),'Operation buttons preserve their existing availability for '+robotState);
@@ -69,6 +78,10 @@ app.whenReady().then(async()=>{
       const status=document.querySelector('.robot-operation-state').getBoundingClientRect(),hint=document.querySelector('.robot-operation-guidance').getBoundingClientRect();
       assert(!hint.width||status.bottom<=hint.top+1,'Status and guidance do not overlap for '+robotState);
     }
+    const priorReadiness=state.readiness,priorTelemetry=state.telemetry;
+    state.readiness={};state.telemetry={robot_state:'ACTIVE'};
+    assert(workbenchParkingReadiness().allowed===false,'Missing path and parking gate keep parking unavailable');
+    state.readiness=priorReadiness;state.telemetry=priorTelemetry;
     for(const theme of ['light','dark']){
       state.theme=theme;applyTheme();const button=document.querySelector('[data-workbench-action="activate"]'),probe=document.createElement('i');
       document.body.append(probe);probe.style.backgroundColor='var(--primary)';

@@ -3939,6 +3939,7 @@ function workbenchStatusBar() {
         `<div><dt data-status-label="${field}">${esc(label)}</dt><dd data-status-field="${field}" data-status-tone="${tone}">${esc(value)}</dd></div>`).join('')}</dl>`;
 }
 function refreshWorkbenchStatus() {
+    refreshSessionStrip();
     for(const [field,[label,value,tone]] of Object.entries(workbenchStatusValues())){
         document.querySelectorAll(`[data-status-label="${field}"]`).forEach(node=>{if(node.textContent!==label)node.textContent=label;});
         document.querySelectorAll(`[data-status-field="${field}"]`).forEach(node=>{
@@ -4114,7 +4115,7 @@ function robotOperationHtml() {
       <div class="robot-operation-guidance"><p id="control-operation-hint" class="hint"></p><div id="control-operation-next"><button type="button" id="control-operation-configure" class="button" hidden>${busyText('前往配置','Open configuration')}</button></div></div>
     </section>${retainedFaultHtml()}`;
 }
-let robotOperationHeaderObserver = null;
+let robotOperationHeaderObserver = null, robotHeaderFrame = 0;
 function updateRobotOperationOffset() {
     const page = $('page'), head = page?.querySelector(':scope > .page-head');
     const body = page?.querySelector(':scope > .studio-page-body');
@@ -4123,15 +4124,27 @@ function updateRobotOperationOffset() {
         const offset = head && sharedScroller ? `${head.getBoundingClientRect().height}px` : '0px';
         page.style.setProperty('--page-heading-offset', offset);
         page.style.setProperty('--robot-controls-top', offset);
+        const strip = page.querySelector(':scope > .studio-page-context');
+        if (head && strip) {
+            page.style.setProperty('--task-head-height', head.offsetHeight+'px');
+            page.style.setProperty('--task-strip-height', strip.offsetHeight+'px');
+        }
     }
 }
 function observeRobotOperationHeader() {
     robotOperationHeaderObserver?.disconnect();
+    cancelAnimationFrame(robotHeaderFrame);
     updateRobotOperationOffset();
     const head = $('page')?.querySelector(':scope > .page-head');
     if (head) {
-        robotOperationHeaderObserver ||= new ResizeObserver(updateRobotOperationOffset);
+        robotOperationHeaderObserver ||= new ResizeObserver(() => {
+            // Defer writes to the parent until all header measurements settle
+            cancelAnimationFrame(robotHeaderFrame);
+            robotHeaderFrame = requestAnimationFrame(updateRobotOperationOffset);
+        });
         robotOperationHeaderObserver.observe(head);
+        const strip = $('page').querySelector(':scope > .studio-page-context');
+        if (strip) robotOperationHeaderObserver.observe(strip);
     }
 }
 function damiaoJointCheckData() {
@@ -6953,6 +6966,7 @@ function calibrationStandalonePanelHtml(kind) {
        ${kind === 'gain' ? gainCalibrationOptionsHtml(status, gainCandidate, active) : ''}
        ${kind === 'gain' ? `<div id="calibration-gain-action-hint" class="callout" ${gainActionHint ? '' : 'hidden'}>${esc(gainActionHint)}</div>` : ''}
        ${status.preview_error ? `<div class="callout">${state.language === 'en' ? 'Static quick preview unavailable; complete observations are retained for offline IDIM' : '静态快速预览未得到候选；完整采集继续保留，后续使用离线 IDIM 验证'}: ${esc(status.preview_error)}</div>` : ''}${status.error && kind !== 'gain' ? `<div class="callout error-callout">${esc(localizedError(status.error))}</div>` : ''}
+       ${isTeach && !active ? studioCalibrationCaptureHtml(selected) : ''}
        ${studioFilePathHtml(status.directory,t('taskDirectory'))}
        </section>${calibrationToolHistoryHtml(kind)}`;
 }
@@ -8555,6 +8569,7 @@ function geometryReplayControls() {
 }
 function geometrySourceText() {
     const selected = activeTrajectoryRecord();
+    if (!selected && !state.replaySource && !workbenchConnected()) return '';
     const untitled = busyText('本次新录制轨迹','Current unsaved trajectory');
     const loaded = state.replaySource?.kind === 'contact_first'
         ? state.geometryLoadedId ? state.geometryTrajectories.find(item=>item.id===state.geometryLoadedId)?.name || state.geometryLoadedId : untitled
@@ -8869,10 +8884,12 @@ function geometryPanelHtml(includeControls = true) {
     const tr = (zh, english) => en ? english : zh;
     const fmt = x => Number.isFinite(Number(x)) ? Number(x).toFixed(3) : '—';
     const fixedPanels={
-        setup: `<div class="geometry-fields geometry-experiment-fields">
-          <label>${tr('实验用途', 'Purpose')}<select id="geometry-purpose" ${fixedActive ? 'disabled' : ''}><option value="diagnostic" ${selectedPurpose === 'diagnostic' ? 'selected' : ''}>${tr('临时针尖　FK 诊断', 'Temporary tip　FK diagnosis')}</option><option value="tcp" ${selectedPurpose === 'tcp' ? 'selected' : ''}>${tr('真实工具尖端　TCP 位置标定', 'Actual tool tip　TCP position calibration')}</option></select></label>
-          <label>${tr('末端参考坐标系', 'Tip parent frame')}<select id="geometry-frame" ${fixedActive ? 'disabled' : ''}>${options}</select></label>
-      </div><div class="workspace-actions geometry-experiment-actions"><button id="geometry-begin" class="button primary" ${!state.config.profile || !(state.geometryFrame || fixed.suggested_frame) || fixedActive&&!report || running ? 'disabled' : ''}>${tr('开始实验', 'Start experiment')}</button><button id="geometry-fixed-drag" class="button" ${!active || running ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button><button id="geometry-discard" class="button danger" ${!fixedActive || running ? 'disabled' : ''}>${tr('清除当前实验', 'Discard experiment')}</button></div>`,
+        setup: `<h3>${tr('采样', 'Sampling')}</h3><div class="geometry-fields geometry-experiment-fields">
+          <label>${tr('实验用途', 'Purpose')}<select id="geometry-purpose" ${fixedActive ? 'disabled' : ''}><option value="diagnostic" ${selectedPurpose === 'diagnostic' ? 'selected' : ''}>${tr('临时针尖诊断', 'Tip diagnosis')}</option><option value="tcp" ${selectedPurpose === 'tcp' ? 'selected' : ''}>${tr('工具尖端标定', 'Tool tip calibration')}</option></select></label>
+          <label>${tr('参考坐标系', 'Parent frame')}<select id="geometry-frame" ${fixedActive ? 'disabled' : ''}>${options}</select></label>
+      </div>
+      <p class="hint">${tr('训练至少 8 组，独立验证至少 5 组，仅求解针尖平移，沿用参考系朝向', 'Capture at least 8 training and 5 independent validation poses. Only the tip translation is fitted, using the parent orientation')}</p>
+      <div class="workspace-actions geometry-experiment-actions"><button id="geometry-begin" class="button primary" ${!state.config.profile || !(state.geometryFrame || fixed.suggested_frame) || fixedActive&&!report || running ? 'disabled' : ''}>${tr('开始实验', 'Start experiment')}</button><button id="geometry-fixed-drag" class="button" ${!active || running ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button><button id="geometry-discard" class="button danger" ${!fixedActive || running ? 'disabled' : ''}>${tr('清除当前实验', 'Discard experiment')}</button></div>`,
         training: `<div class="geometry-step"><b>${tr('训练姿态', 'Training poses')}　${training} / 10</b><p class="hint">${tr('柔性拖拽使针尖从不同末端朝向接触同一个固定点，保持静止后手动采样', 'Touch the same fixed point from diverse wrist orientations, hold still and capture')}</p><button id="geometry-capture-train" class="button" ${!fixedActive || !active || !!candidate || running ? 'disabled' : ''}>${tr('记录训练姿态', 'Capture training pose')}</button></div>`,
         fit: `<div class="geometry-step"><b>${tr('求解临时针尖位置', 'Solve tip position')}</b><p class="hint">${tr('最少 8 组，推荐 10 组，求解后冻结候选以供独立验证', 'Minimum 8, recommended 10 poses, candidate frozen for validation')}</p><button id="geometry-solve" class="button" ${!fixedActive || training < 8 || !!candidate || running ? 'disabled' : ''}>${tr('求解固定点模型', 'Solve fixed-point model')}</button></div>`,
         validation: `<div class="geometry-step"><b>${tr('独立验证', 'Independent validation')}　${validation} / 5</b><p class="hint">${tr('另外使用至少 5 个新的末端姿态，不参与求解', 'Capture at least 5 new wrist orientations excluded from the fit')}</p><button id="geometry-capture-validation" class="button" ${!active || !candidate || running ? 'disabled' : ''}>${tr('记录验证姿态', 'Capture validation pose')}</button></div><div class="geometry-step"><b>${tr('验收阈值', 'Acceptance limits')}</b><div class="geometry-fields"><label>RMS (mm)<input id="geometry-rms" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryRms)}"></label><label>${tr('最大误差', 'Max error')} (mm)<input id="geometry-max" type="number" min="0.05" max="100" step="0.1" value="${esc(state.geometryMax)}"></label></div><button id="geometry-validate" class="button primary" ${validation < 5 || !candidate || running ? 'disabled' : ''}>${tr('计算独立验证结果', 'Validate held-out poses')}</button></div>`,
@@ -8890,11 +8907,14 @@ function geometryPanelHtml(includeControls = true) {
     const optionsTraj = state.geometryTrajectories.filter(item => item.kind === 'contact_first').map(item => `<option value="${esc(item.id)}" ${item.id === state.geometrySelectedId ? 'selected' : ''}>${esc(item.name)}</option>`).join('');
     const replayStatus = { idle: tr('尚无轨迹', 'No trajectory'), recording: tr('正在示教', 'Recording'), ready: tr('轨迹已就绪', 'Trajectory ready'), playing: tr('正在循环', 'Playing'), failed: tr('任务失败', 'Failed') }[replay.phase] || tr('等待连接', 'Waiting for connection');
     const repeatContent = `<p id="geometry-source-status" class="hint" role="status">${esc(controls.pending || geometrySourceText())}</p>${workbenchConnected() && state.geometryRepeatSupported === false ? `<div class="geometry-note" role="alert">${esc(state.geometryRepeatError || tr('当前 C++ Terminal 不支持本实验，请重新编译安装后重新连接', 'Running C++ terminal does not support this experiment; rebuild and reconnect'))}</div>` : ''}`+studioTaskStagesHtml('geometry-repeat',state.geometryLoadedId||state.geometrySelectedId,{
-        setup: `<div class="geometry-step"><b>${tr('轨迹管理（可选）', 'Saved trajectory (optional)')}</b><label>${tr('载入现有轨迹', 'Load saved trajectory')}<select id="geometry-traj" ${!controls.select ? 'disabled' : ''}><option value="">${tr('本次新录制轨迹', 'Current unsaved trajectory')}</option>${optionsTraj}</select></label><div class="workspace-actions"><button id="geometry-load-traj" class="button" ${!controls.load ? 'disabled' : ''}>${tr('载入所选轨迹', 'Load selected')}</button><button id="geometry-save-traj" class="button" ${!controls.save ? 'disabled' : ''}>${tr('保存轨迹', 'Save trajectory')}</button></div></div>`,
+        setup: `<div class="geometry-step"><h3>${tr('测试条件', 'Test conditions')}</h3><label>${tr('撤离轨迹', 'Withdrawal path')}<select id="geometry-traj" ${!controls.select ? 'disabled' : ''}><option value="">${tr('本次新录制轨迹', 'Current unsaved trajectory')}</option>${optionsTraj}</select></label>
+      <p class="hint">${tr('从触点 B 录制到安全点 A，或从列表选择已保存的撤离轨迹', 'Record from contact B to safe point A, or select a saved withdrawal path')}</p>
+      <div class="workspace-actions"><button id="geometry-load-traj" class="button" ${!controls.load ? 'disabled' : ''}>${tr('载入所选轨迹', 'Load selected')}</button><button id="geometry-save-traj" class="button" ${!controls.save ? 'disabled' : ''}>${tr('保存轨迹', 'Save trajectory')}</button></div>
+      <div class="workspace-actions"><button class="button" type="button" data-stage-next="capture">${tr('执行与采集', 'Run & capture')}${wbIcon('arrow-right')}</button></div></div>`,
         capture: `<div class="workspace-section-head"><div><h3>${tr('从触点示教撤离轨迹', 'Teach withdrawal from contact')}</h3><p class="hint">${tr('拖拽定位触点 B，稳定后开始记录；拖至安全点 A 后结束记录', 'First align and stabilize at contact B, then start recording and drag away to safe point A before finishing')}</p></div></div>
       <div class="geometry-result" id="geometry-repeat-status">${replayStatus}</div><p id="geometry-record-context" class="hint">${esc(recordingContextText(replay.phase))}</p>
       <div class="workspace-actions"><button id="geometry-repeat-drag" class="button" ${!controls.drag ? 'disabled' : ''}>${tr('拖拽定位', 'Position by dragging')}</button><button id="geometry-repeat-record" class="button primary" ${!controls.record ? 'disabled' : ''}>${tr('从触点开始记录', 'Confirm contact and record')}</button><button id="geometry-repeat-mark" class="button" ${!controls.mark ? 'disabled' : ''}>${tr('到达安全点并结束记录', 'Finish at safe point')}</button></div>
-      <p class="hint">${tr('在触点 B 开始记录，拖至安全点 A 后结束', 'Contact B is the recorded start and safe A is the end; teaching temporarily uses native impedance and gravity compensation, then restores the session strategy and holds')}</p><h3>${tr('自动往返测试', 'Automatic round-trip test')}</h3><p class="hint">${tr('轨迹录制方向为 B → A，自动测试从安全点 A 倒放至触点 B，停留 M 秒后正放撤离到 A，重复 N 次', 'Recorded path: B → A. Each test cycle reverses A → B, holds M seconds, then withdraws forward B → A, repeated N times')}</p>
+      <h3>${tr('自动往返测试', 'Automatic round-trip test')}</h3><p class="hint">${tr('轨迹录制方向为 B → A，自动测试从安全点 A 倒放至触点 B，停留 M 秒后正放撤离到 A，重复 N 次', 'Recorded path: B → A. Each test cycle reverses A → B, holds M seconds, then withdraws forward B → A, repeated N times')}</p>
       <div class="geometry-fields"><label>${tr('循环次数 N', 'Cycles N')}<input id="geometry-cycles" type="number" min="1" max="100" step="1" value="${esc(state.geometryCycles)}"></label><label>${tr('触点停留 M / 秒', 'Dwell M / s')}<input id="geometry-dwell" type="number" min="0" max="30" step="0.5" value="${esc(state.geometryDwell)}"></label><label>${tr('回放速度比例', 'Playback speed')}<input id="geometry-rate" type="number" min="0.05" max="1" step="0.05" value="${esc(state.geometryRate)}"></label>${replaySelectionHtml('geometry', running)}</div>
       <p class="hint">${tr('结束示教后机械臂处于安全点 A，可直接开始循环；系统在原生控制层校验当前关节位置与轨迹终点 A 的一致性；原先从 A 到 B 录制的轨迹不可直接在此模式使用', 'Teaching ends at safe point A, ready for cycling. Native control checks alignment to recorded end A. Old A-to-B paths cannot be used in this mode')}</p>
       <p class="hint">${tr('自动运行前务必确保回放终点不会向刚性针尖施加危险碰撞力，建议先在不接触针尖的位置以低速检查整条轨迹', 'Verify the complete trajectory at low speed with safe clearance before replay; no automatic collision detection is provided')}</p>
@@ -8911,12 +8931,8 @@ function geometryPanelHtml(includeControls = true) {
         ${fixed.read_only ? content : `<div class="geometry-workflow">
             <div class="geometry-workflow-main">${content}</div>
             <aside class="geometry-support">
-                <div class="geometry-method">
-                    <h3>${fixedTab ? tr('采样方法', 'Sampling method') : tr('测试路线', 'Test path')}</h3>
-                    <p class="hint">${fixedTab ? tr('用不同末端姿态接触同一固定点，拟合针尖偏移，再用独立姿态验证', 'Touch the same fixed point from different wrist poses, fit the tip offset, then validate with independent poses') : tr('示教从触点 B 撤至安全点 A，测试从 A 倒放至 B，再正放撤回 A', 'Teach from contact B to safe point A, then test from A to B in reverse and return to A in the recorded direction')}</p>
-                </div>
-                ${workspaceContextNoteHtml('geometry')}
                 ${fixedTab ? studioGeometryRecordsHtml(fixed.records) : ''}
+                ${workspaceContextNoteHtml('geometry')}
             </aside>
         </div>`}
     </div>`;
@@ -9043,7 +9059,7 @@ function updateWorkbenchModel() {
 function workbenchParkingReadiness() {
     const path=state.telemetry?.control_path || state.readiness?.commissioning?.selected_path;
     const summary=state.readiness?.configuration_summary?.parking_by_path?.[path];
-    if(!summary){const gate=state.readiness?.operation_readiness?.parking;return gate?.control_path===path?gate:{allowed:false,reason:busyText('尚未读取当前路径的停放配置','Parking configuration for this path has not been read')};}
+    if(!summary){const gate=state.readiness?.operation_readiness?.parking;return path && gate?.control_path===path?gate:{allowed:false,reason:busyText('尚未读取当前路径的停放配置','Parking configuration for this path has not been read')};}
     if(!summary.enabled||!summary.configured)return {allowed:false,reason:summary.reason || busyText('当前路径未配置或未允许停放','Parking is unconfigured or disabled for this path')};
     if(path==='CSP'&&summary.strategy==='COMPLIANT_THEN_RIGID'){
         const validation=state.admittance?.validation;
@@ -9078,6 +9094,7 @@ function controlOperationProblem(action) {
 function updateWorkbenchControlState() {
     const x = state.telemetry || {}, recovering = workbenchRecoveryRequired(), pending = state.workbenchPending || {};
     const robotState = workbenchConnected() ? x.robot_state || 'UNKNOWN' : 'OFFLINE';
+    refreshSessionStrip();
     if ($('control-task-state')) $('control-task-state').textContent = robotState;
     const dot = document.querySelector('.robot-operation-dot');
     if (dot) dot.className = 'robot-operation-dot' + (robotState === 'ACTIVE' ? ' on' : robotState === 'FAULT' ? ' fault' : ' idle');
@@ -10433,6 +10450,7 @@ function bindPage() {
     bindConnectionPortControls();
     bindGraphicsActions();
     wireCalibrationQuickControls();
+    bindSessionStrip();
     observeRobotOperationHeader();
     syncWorkspaceLayout();
     document.querySelectorAll('[data-start-intent]').forEach(button => button.onclick = () => operation(() => startIntent(button.dataset.startIntent)));
