@@ -59,6 +59,9 @@ def wizard(argv):
         for c in COMPONENTS:
             if ask_bool('安装 ' + descriptions[c], False):
                 extra.append('--with-' + c)
+        if not any(a in ('--with-rl', '--without-rl', '--rl-prefix') or a.startswith('--rl-prefix=') for a in argv):
+            if ask_bool('安装 Robotics Library 适配层（需已安装 RL 开发包）', False):
+                extra.append('--with-rl')
     if preset in ('standalone', 'ros2', 'dev', 'custom', 'python'):
         robot = ask_bool('安装 DM-Arm 与 Seeed B601-DM 支持（仅使用外部 Profile 可选 n，MoveIt 会自动包含两款资源）',
                          preset in ('standalone', 'ros2', 'dev'))

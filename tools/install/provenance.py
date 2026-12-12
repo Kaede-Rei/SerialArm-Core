@@ -14,7 +14,7 @@ GUI_ASSETS = ('apps/launcher/node_modules/electron/dist',
               'apps/launcher/node_modules/@xterm/xterm',
               'apps/launcher/node_modules/@xterm/addon-fit',
               'apps/launcher/node_modules/three', 'apps/launcher/renderer/vendor/three')
-BUILD_OPTIONS = ('terminal', 'python', 'ros2', 'moveit', 'robot', 'ros_distro', 'packages')
+BUILD_OPTIONS = ('terminal', 'python', 'ros2', 'moveit', 'robot', 'ros_distro', 'packages', 'rl', 'rl_prefix')
 
 
 def recovery_command(root, manifest):
@@ -22,6 +22,13 @@ def recovery_command(root, manifest):
     argv = [str(Path(root).resolve() / 'install.sh'), '--preset', manifest.get('preset', 'standalone')]
     for component in ('terminal', 'python', 'ros2', 'moveit', 'gui'):
         argv.append(('--with-' if manifest.get(component) else '--without-') + component)
+    if manifest.get('rl'):
+        argv.append('--with-rl')
+        if manifest.get('rl_prefix'):
+            prefix = Path(manifest['rl_prefix'])
+            if manifest.get('root') and prefix.is_relative_to(manifest['root']):
+                prefix = Path(root).resolve() / prefix.relative_to(manifest['root'])
+            argv += ['--rl-prefix', str(prefix)]
     argv += ['--robot', manifest.get('robot', 'dm_arm'), '--ros-distro', manifest.get('ros_distro', 'humble'),
              '--clean-rebuild', '--yes']
     return shlex.join(argv)

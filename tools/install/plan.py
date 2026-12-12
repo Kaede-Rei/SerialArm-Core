@@ -36,11 +36,16 @@ class Plan:
     root: str
     gui_only: bool = False
     clean_rebuild: bool = False
+    rl: bool = False
+    rl_prefix: str = ''
 
     @property
     def install_key(self):
         mode = 'ros2-' + self.ros_distro if self.ros2 else 'standalone'
         key = f'{mode}-{self.robot}-t{int(self.terminal)}-p{int(self.python)}-m{int(self.moveit)}'
+        # CMake install does not remove files from a previously enabled adapter.
+        if self.rl:
+            key += '-rl'
         # Existing installations encoded the removed development option in their
         # directory name. Reuse that generation when its native selection matches
         root = Path(self.root).resolve()
@@ -121,11 +126,12 @@ def parser():
     p.add_argument('--gui-only', action='store_true', help='只安装 GUI，复用已有 Core 安装状态')
     p.add_argument('--clean-rebuild', action='store_true', help='清理当前配置的构建和安装目录后重建，用于源码目录迁移恢复')
     p.add_argument('--robot', choices=('dm_arm', 'none'))
-    for name in COMPONENTS:
+    for name in (*COMPONENTS, 'rl'):
         group = p.add_mutually_exclusive_group()
         group.add_argument('--with-' + name, dest=name, action='store_true')
         group.add_argument('--without-' + name, dest=name, action='store_false')
         p.set_defaults(**{name: None})
+    p.add_argument('--rl-prefix', help='Robotics Library 的 CMake 安装前缀，指定后启用 RL 适配层')
     p.add_argument('--with-tests', dest='_legacy_tests', action='store_true', help=argparse.SUPPRESS)
     p.add_argument('--without-tests', dest='_legacy_tests', action='store_false', help=argparse.SUPPRESS)
     p.set_defaults(_legacy_tests=None)
@@ -145,6 +151,15 @@ def parse_plan(argv, root):
         print('--with-tests 已停用，不会安装或执行内置测试', file=sys.stderr)
     if args.gui_only and args.clean_rebuild:
         p.error('--clean-rebuild 需要重建 Core，不能与 --gui-only 同时使用')
+    if args.gui_only and (args.rl is not None or args.rl_prefix is not None):
+        p.error('--gui-only 复用原有原生组件，不能同时更改 RL 选项')
+    rl_prefix = ''
+    if args.rl_prefix is not None:
+        if args.rl is False:
+            p.error('--rl-prefix 不能与 --without-rl 同时使用')
+        if not args.rl_prefix.strip() or any(c in args.rl_prefix for c in ':;\r\n'):
+            p.error('--rl-prefix 需要单个有效的安装前缀')
+        rl_prefix = str(Path(args.rl_prefix).expanduser().resolve())
     if not args.preset:
         p.error('非交互输入需要 --preset；交互向导请执行 ./install.sh')
     preset = 'standalone' if args.preset == 'standalone-dm' else args.preset
@@ -174,4 +189,4 @@ def parse_plan(argv, root):
                 jobs=args.jobs, yes=args.yes, dry_run=args.dry_run,
                 skip_system_deps=args.skip_system_deps,
                 allow_source_build=args.allow_source_build, root=str(root), gui_only=args.gui_only,
-                clean_rebuild=args.clean_rebuild)
+                clean_rebuild=args.clean_rebuild, rl=bool(args.rl or rl_prefix), rl_prefix=rl_prefix)

@@ -289,6 +289,8 @@ class Runner:
             raise InstallError(
                 f"未检测到 {self.ros_setup}；请先安装 ROS2 {self.plan.ros_distro}，或选择 standalone"
             )
+        if self.plan.rl and self.plan.rl_prefix and not Path(self.plan.rl_prefix).is_dir():
+            raise InstallError(f"Robotics Library 安装前缀不存在：{self.plan.rl_prefix}")
         # Reject invalid package.xml metadata before apt update/install or rosdep update
         try:
             paths = self.plan.package_paths()
@@ -358,6 +360,33 @@ class Runner:
             self.run("standalone-build-retry", argv)
         if self.plan.python:
             self.wheel()
+
+    def robotics_library(self):
+        """Build the optional adapter against this generation's installed Core"""
+        self.apt(["liburdfdom-dev", "nlohmann-json3-dev", "libxslt1-dev"])
+        env = standalone_env(self.env)
+        build = self.build / "serial_arm_rl"
+        prefixes = [str(self.prefix), self.plan.rl_prefix, *env["CMAKE_PREFIX_PATH"].split(os.pathsep)]
+        search = ";".join(dict.fromkeys(p for p in prefixes if p))
+        command = [
+            "cmake", "-S", self.root / "src/serial_arm/bringup/robotics_library", "-B", build,
+            "-DCMAKE_BUILD_TYPE=Release", f"-DCMAKE_INSTALL_PREFIX={self.prefix}",
+            f"-DCMAKE_PREFIX_PATH={search}", "-URL_DIR", "-Userial_arm_core_DIR",
+        ]
+        if not self.plan.ros2:
+            cache = (self.build / "core/CMakeCache.txt").read_text()
+            for line in cache.splitlines():
+                if line.startswith("CMAKE_TOOLCHAIN_FILE:") and line.partition("=")[2]:
+                    command.append("-DCMAKE_TOOLCHAIN_FILE=" + line.partition("=")[2])
+        self.run("rl-configure", command, env=env)
+        # A requested SDK must not silently fall back to a different system install
+        if self.plan.rl_prefix:
+            cache = (build / "CMakeCache.txt").read_text()
+            selected = next((line.partition("=")[2] for line in cache.splitlines() if line.startswith("RL_DIR:")), "")
+            if not selected or not Path(selected).resolve().is_relative_to(self.plan.rl_prefix):
+                raise InstallError(f"未从指定的 --rl-prefix 加载 Robotics Library：{self.plan.rl_prefix}")
+        self.run("rl-build", ["cmake", "--build", build, "--parallel", self.plan.jobs], env=env)
+        self.run("rl-install", ["cmake", "--install", build, "--prefix", self.prefix], env=env)
 
     def wheel(self):
         venv = self.prefix / "python-venv"
@@ -497,10 +526,15 @@ class Runner:
         # CMake records the native dependency prefix even when the build host
         # also has ROS installed; do not import ROS paths into Core's runtime
         paths = set()
-        for cache in (self.build / "core/CMakeCache.txt", self.build / "serial_arm_core/CMakeCache.txt"):
+        caches = [self.build / "core/CMakeCache.txt", self.build / "serial_arm_core/CMakeCache.txt"]
+        keys = ("pinocchio_DIR:", "coal_DIR:", "eigenpy_DIR:")
+        if self.plan.rl:
+            caches.append(self.build / "serial_arm_rl/CMakeCache.txt")
+            keys += ("RL_DIR:",)
+        for cache in caches:
             if not cache.is_file(): continue
             for line in cache.read_text().splitlines():
-                if line.startswith(("pinocchio_DIR:", "coal_DIR:", "eigenpy_DIR:")) and "=" in line:
+                if line.startswith(keys) and "=" in line:
                     directory = Path(line.split("=", 1)[1])
                     for parent in directory.parents:
                         if parent.name in ("lib", "lib64") and parent.is_dir() and not str(parent).startswith("/opt/ros/"):
@@ -525,6 +559,7 @@ class Runner:
         dependencies = self.dependency_library_paths()
         python_modules = native_python_paths(self.prefix, dependencies, self.python or sys.executable, self.env)
         for key, values in (
+            ("CMAKE_PREFIX_PATH", [p for p in (self.prefix, self.plan.rl_prefix) if p] if self.plan.rl else []),
             ("PATH", [self.prefix / "bin"]),
             ("LD_LIBRARY_PATH", [self.prefix / "lib", self.prefix / "lib64", *dependencies]),
             ("SERIAL_ARM_RESOURCE_PATH", [self.prefix]),
@@ -577,6 +612,14 @@ class Runner:
                 [model_calibrator, "--help"],
                 source=candidate,
             )
+        if self.plan.rl:
+            probe = self.prefix / "bin/serial_arm_rl_probe"
+            if not probe.is_file() or not os.access(probe, os.X_OK):
+                raise InstallError(f"未找到 Robotics Library 离线探针：{probe}")
+            self.run("verify-rl", [probe, "--help"], source=candidate)
+            if self.plan.robot == "dm_arm":
+                self.run("verify-rl-profile", [probe, "--profile", "DM-Arm", "--positions", "0,0,0,0,0,0"],
+                         source=candidate)
         if self.plan.ros2:
             ros_candidate = self.logs / "verify-ros-setup.bash"
             ros_candidate.write_text(self.ros_setup_text())
@@ -620,7 +663,7 @@ class Runner:
             verified_at=datetime.now(timezone.utc).isoformat(),
             installed_components=[
                 c
-                for c in ("core", "terminal", "python", "ros2", "moveit")
+                for c in ("core", "terminal", "python", "ros2", "moveit", "rl")
                 if c == "core" or getattr(self.plan, c)
             ],
             gui=False,
@@ -670,7 +713,8 @@ exec "$@"
         if not manifest.get('install_prefix'): return
         original = (self.plan, self.prefix, self.build, self.setup, self.ros_setup, self.python)
         try:
-            self.plan = SimpleNamespace(ros2=bool(manifest.get('ros2')), python=bool(manifest.get('python')))
+            self.plan = SimpleNamespace(ros2=bool(manifest.get('ros2')), python=bool(manifest.get('python')),
+                                        rl=bool(manifest.get('rl')), rl_prefix=manifest.get('rl_prefix', ''))
             self.python = Path(manifest['python_executable']) if manifest.get('python_executable') else None
             self.prefix = Path(manifest['install_prefix'])
             self.build = Path(manifest.get('build_dir') or self.build)
@@ -764,6 +808,8 @@ def install(plan):
                     runner.ros()
                 else:
                     runner.native()
+                if plan.rl:
+                    runner.robotics_library()
                 setup_text = runner.verify()
                 if plan.gui:
                     from gui import install_gui
@@ -801,6 +847,8 @@ def install(plan):
             + command
             + (" --robot-profile DM-Arm" if plan.robot == "dm_arm" else " --help")
         )
+    if plan.rl:
+        print("Robotics Library：./.install/run serial_arm_rl_probe --help")
     if plan.gui:
         print("图形工作台：./launch.sh")
     return 0
