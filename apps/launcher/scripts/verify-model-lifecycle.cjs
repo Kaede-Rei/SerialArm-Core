@@ -1,13 +1,17 @@
 /* Actual production renderer/Three.js lifecycle with isolated read-only data.
  * DISPLAY=:1 node_modules/.bin/electron --no-sandbox --use-gl=angle \
  * --use-angle=swiftshader --enable-unsafe-swiftshader scripts/verify-model-lifecycle.cjs
+ * --workbench-model selects the offline zero-pose editor and model tool checks only
+ * For headless runs add --ozone-platform=headless --ozone-override-screen-size=1600,980 before the script
  * --collision-geometry uses the same URDF's actual collision STL for visual rendering.
  */
 const {app,BrowserWindow,ipcMain}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const launcher=path.resolve(__dirname,'..'),repo=path.resolve(launcher,'../..');
-const arg=process.argv.indexOf('--out'),output=path.resolve(arg<0?'/tmp/serialarm-model-lifecycle':process.argv[arg+1]);
+const workbenchModelOnly=process.argv.includes('--workbench-model');
+const defaultOutput=workbenchModelOnly?'/tmp/serialarm-workbench-model-zero':'/tmp/serialarm-model-lifecycle';
+const arg=process.argv.indexOf('--out'),output=path.resolve(arg<0?defaultOutput:process.argv[arg+1]);
 if(!output.startsWith('/tmp/'))throw Error('Fixture output must be inside /tmp');
 const fixture=buildFixture(path.join(output,'fixture'),{model:true});
 const dataPath=path.join(fixture.directory,'data.json'),data=JSON.parse(fs.readFileSync(dataPath,'utf8'));
@@ -62,13 +66,16 @@ function fixtureApi(){
 }
 fs.writeFileSync(fixture.preload,'('+fixtureApi.toString().replace("'__DATA_PATH__'",JSON.stringify(dataPath))+')()');
 app.setPath('userData',path.join(output,'electron-userdata'));
-async function verifyLifecycle(){
+async function verifyLifecycle(workbenchModelOnly=false){
  window.lifecycleChecks=[];
  const check=(ok,name,evidence)=>{if(!ok)throw Error(name+' '+JSON.stringify(evidence));lifecycleChecks.push({name,...(evidence?{evidence}:{})});};
  const settle=()=>new Promise(r=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(r)),100));
  const settlePreview=async()=>{
   const started=performance.now();
-  while(document.querySelector('[data-workspace-preview][data-studio-disclosure-animating]')&&performance.now()-started<2500)await new Promise(requestAnimationFrame);
+  while(document.querySelector('[data-workspace-preview][data-studio-disclosure-animating],[data-layout-preview-moving]')){
+   if(performance.now()-started>12000)throw Error('Timed out waiting for model panel animation to settle');
+   await new Promise(requestAnimationFrame);
+  }
   await mountCurrentPreview();await settle();
  };
  const open=async id=>{await blockingOperation('Opening Profile...',()=>openLibraryEntry(id));await settle();};
@@ -89,6 +96,7 @@ async function verifyLifecycle(){
  check(modelView.drawCount===hiddenDrawCount&&modelView.animationFrame===null&&modelView.frameTimer===null,'Hidden preview schedules no RAF/timer/draw');
  await goto('model');
  check(modelView===firstView&&modelView.canvas===firstCanvas&&modelView.renderer===firstRenderer&&!modelView.paused&&modelView.controls.enabled&&modelView.drawCount>hiddenDrawCount,'Model attaches and resumes exact prepared renderer/canvas',{sameView:modelView===firstView,sameCanvas:modelView.canvas===firstCanvas,sameRenderer:modelView.renderer===firstRenderer,paused:modelView.paused,controls:modelView.controls.enabled,draws:modelView.drawCount,hiddenDrawCount,viewport:{width:innerWidth,height:innerHeight},host:{id:modelView.container.id,width:modelView.container.clientWidth,height:modelView.container.clientHeight},offscreen:modelView.offscreen});
+ if(workbenchModelOnly)return verifyWorkbenchModelZeroPose();
  const originalPose=structuredClone(state.modelData.native);modelView.updatePose(originalPose);await settle();
  const idleDraw=modelView.drawCount;
  check(Array.from({length:12},()=>modelView.updatePose(structuredClone(originalPose))).every(changed=>changed===false),'Identical frame values skip redundant pose/COM updates');
@@ -141,37 +149,51 @@ async function verifyLifecycle(){
  const preview=()=>document.querySelector('details.workspace-preview-disclosure[data-workspace-preview]');
  check(preview()?.open&&document.querySelector('#breadcrumb [data-studio-route=motion]'),'Wide control keeps the model and the motion breadcrumb accessible');
  await clickStudioRoute('workbench:monitor');
+ const togglePreview=async()=>{
+  document.querySelector('[data-layout-action="preview-toggle"]').click();
+  await settlePreview();
+ };
+ check(preview().open&&modelView===firstView&&!modelView.paused,'The monitor opens with the retained model ready on wide screens');
+ await togglePreview();
  const taskBox=document.querySelector('.workbench-task').getBoundingClientRect(),layoutBox=document.querySelector('.studio-workspace-layout').getBoundingClientRect();
  value={sameView:modelView===firstView,sameCanvas:modelView.canvas===firstCanvas,sameRenderer:modelView.renderer===firstRenderer,paused:modelView.paused,open:preview().open,taskWidth:taskBox.width,layoutWidth:layoutBox.width};
  check(value.sameView&&value.sameCanvas&&value.sameRenderer&&value.paused&&!value.open&&value.taskWidth>=value.layoutWidth-32,'Monitor prioritizes live data and keeps its model retained and paused',value);
  const monitorDraws=modelView.drawCount,monitorCalls=(await serialArm.fixtureStats()).calls.filter(c=>c.name==='model_preview').length;
  await updateStartGhost(true);modelView.requestRender();await settle();
  check(modelView.drawCount===monitorDraws&&modelView.animationFrame===null&&modelView.frameTimer===null&&(await serialArm.fixtureStats()).calls.filter(c=>c.name==='model_preview').length===monitorCalls,'Collapsed monitor preview schedules no draw, timer or ghost request');
- preview().querySelector(':scope > summary').click();await settlePreview();
+ await togglePreview();
  check(preview().open&&modelView===firstView&&modelView.canvas===firstCanvas&&!modelView.paused,'Monitor preview opens by attaching and resuming the retained canvas');
- preview().querySelector(':scope > summary').click();await settlePreview();
+ await togglePreview();
  await clickStudioRoute('workbench:control');
  check(preview().open&&modelView===firstView&&!modelView.paused,'Returning to wide control restores the mounted preview without rebuilding');
  await serialArm.fixtureViewport({width:1000,height:720});await settlePreview();
- const firstTaskSection=document.querySelector('.workbench-task .workspace-section');
+ const dock=document.querySelector('[data-layout-ready]').dataset.layoutDock;
+ check(innerWidth===1000&&preview().open&&modelView===firstView&&!modelView.paused&&modelView.container.clientHeight>=180,
+  'The minimum desktop width keeps the retained model usable',{dock});
+ await serialArm.fixtureViewport({width:940,height:720});await settlePreview();
  value={width:innerWidth,height:innerHeight,dock:document.querySelector('.studio-workspace-layout').dataset.layoutDock,open:preview().open,paused:modelView.paused,modelHeight:modelView.container.clientHeight,afterPrimary:preview().getBoundingClientRect().top>=document.querySelector('.workbench-task').getBoundingClientRect().bottom};
- check(value.width===1000&&value.dock==='bottom'&&value.open&&!value.paused&&value.afterPrimary&&value.modelHeight>=180,'Narrow control keeps a usable model below its primary task',value);
- preview().querySelector(':scope > summary').click();await settlePreview();
+ check(value.width===940&&value.dock==='bottom'&&value.open&&!value.paused&&value.afterPrimary&&value.modelHeight>=180,'Narrow control keeps a usable model below its primary task',value);
+ await togglePreview();
  check(!preview().open&&modelView.paused,'Explicitly collapsing the narrow model pauses its preview');
  const narrowInput=document.querySelector('#workbench-speed'),inputValue=narrowInput?.value;
  const hiddenNarrowDraws=modelView.drawCount,narrowStats=await serialArm.fixtureStats();
  await updateStartGhost(true);modelView.requestRender();await settle();
  check(modelView.drawCount===hiddenNarrowDraws&&modelView.animationFrame===null&&modelView.frameTimer===null&&(await serialArm.fixtureStats()).calls.filter(c=>c.name==='model_preview').length===narrowStats.calls.filter(c=>c.name==='model_preview').length,'Narrow collapsed preview performs no hidden ghost request or draw');
- preview().querySelector(':scope > summary').click();await settlePreview();
+ await togglePreview();
  check(preview().open&&modelView===firstView&&modelView.canvas===firstCanvas&&modelView.renderer===firstRenderer&&!modelView.paused&&(!narrowInput||narrowInput.isConnected&&narrowInput.value===inputValue),'Narrow preview expansion preserves renderer, canvas and current task inputs');
  modelView.camera.position.multiplyScalar(1.1);const narrowCamera=modelView.camera.position.toArray();
- preview().querySelector(':scope > summary').click();await settlePreview();
+ await togglePreview();
  check(modelView.paused&&!modelView.controls.enabled,'Narrow preview collapse pauses camera controls');
- preview().querySelector(':scope > summary').click();await settlePreview();
+ await togglePreview();
  check(modelView.camera.position.toArray().every((v,i)=>Math.abs(v-narrowCamera[i])<1e-9),'Narrow preview reopening preserves its camera');
  check(JSON.stringify((await serialArm.fixtureStats()).reads)===JSON.stringify(narrowStats.reads),'Monitor and narrow preview disclosure reuse all loaded model resources');
  await serialArm.fixtureViewport({width:1200,height:900});await settlePreview();
- await goto('geometry');preview().querySelector(':scope > summary').click();await settlePreview();check(modelView===firstView,'Geometry reuses instance');
+ await goto('geometry');
+ check(preview().open&&modelView===firstView&&!modelView.paused,'Geometry reuses the retained renderer in its default open dock');
+ await togglePreview();
+ check(!preview().open&&modelView===firstView&&modelView.paused,'Geometry closes without disposing its model');
+ await togglePreview();
+ check(preview().open&&modelView===firstView&&modelView.canvas===firstCanvas&&!modelView.paused,'Geometry reopens the same canvas');
  await goto('calibration');check(modelView===firstView,'Calibration reuses instance');
  state.session={state:'idle'};state.telemetry=null;await goto('model');check(!modelView.linkGroups.get(hiddenLink).visible,'Returning to model restores its hidden link');value=pose(state.modelData.native);
  check(value.actual.every((v,i)=>Math.abs(v-value.expected[i])<1e-9),'Model return restores draft pose rather than previous measured pose',value);
@@ -208,7 +230,7 @@ async function verifyLifecycle(){
  check(beforeBackend.disposed&&modelView!==beforeBackend&&modelView.mode==='compatibility','Graphics backend change invalidates renderer resources');
  await goto('settings');const lostView=modelView;lostView.gl.getExtension('WEBGL_lose_context').loseContext();await settle();
  check(lostView.disposed&&modelView===null,'Context loss while hidden disposes the retained instance');
- await goto('geometry');if(!preview().open)preview().querySelector(':scope > summary').click();await settlePreview();check(modelView!==lostView&&modelView?.modelLoaded,'A different preview slot cannot attach the lost context');
+ await goto('geometry');if(!preview().open)await togglePreview();check(modelView!==lostView&&modelView?.modelLoaded,'A different preview slot cannot attach the lost context');
  state.session={state:'idle'};await serialArm.fixtureFlags({modelError:true});await open('copy');
  check(state.page==='lifecycle'&&state.config.profile==='fixture_model_copy'&&state.modelData===null&&modelView===null&&!state.blockingBusy,'Native model failure keeps the new Profile and clears old geometry');
  acknowledgePriorityError();await serialArm.fixtureFlags({modelError:false});await open('first');
@@ -245,24 +267,118 @@ async function verifyLifecycle(){
  check(sceneError?.message.includes('Fixture scene configuration failure')&&!modelView&&!graphicsState.current?.fault,
   'Scene failure discards the pending preview without reporting a renderer fault');
  clearInterval(fixtureFreshness);
- return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, explicitly selected Electron SwiftShader'};
+ return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, Electron WebGL renderer'};
+ // This read-only fixture only returns native frames at zero, including after an editor change
+ async function verifyWorkbenchModelZeroPose(){
+  const find=selector=>document.querySelector(selector);
+  const click=selector=>find(selector).click();
+  const wait=async(condition,label)=>{
+   const deadline=performance.now()+10000;
+   while(!condition()){
+    if(performance.now()>deadline)throw Error('Timed out waiting for '+label);
+    await new Promise(requestAnimationFrame);
+   }
+  };
+  const grid=find('.model-workspace'),stage=find('.stage-surface');
+  const coords=[...stage.querySelectorAll('.stage-coordinates output')];
+  check(stage.contains(firstCanvas)&&find('.stage-point:not([hidden])')&&coords.length===3&&
+   coords.every(node=>node.value!==''&&Number.isFinite(Number(node.value))),
+   'The prepared canvas displays the TCP marker and numeric coordinates');
+  const buttons=modelView.controls.mouseButtons;
+  click('[data-stage="pan"]');
+  check(buttons.LEFT===buttons.RIGHT,'Pan changes the primary pointer binding');
+  click('[data-stage="rotate"]');
+  check(buttons.LEFT!==buttons.RIGHT,'Orbit restores the rotation binding');
+  click('.stage-views summary');click('[data-stage="view-front"]');
+  await wait(()=>!modelView.cameraTransition.active,'front view');
+  const dir=modelView.camera.position.clone().sub(modelView.controls.target).normalize();
+  check(!find('.stage-views').open&&dir.y<-.999,'Front view orients the live camera and closes its menu');
+  click('[data-stage="in"]');
+  await wait(()=>!modelView.cameraTransition.active,'zoom');
+  check(parseInt(find('[data-stage="reset"]').textContent,10)>100,'Zoom updates the camera readout');
+  click('[data-stage="fit"]');
+  await wait(()=>!modelView.cameraTransition.active,'fit');
+  click('[data-stage="focus"]');await settle();
+  check(grid.hasAttribute('data-focus')&&!find('.model-inspector').getClientRects().length,'Focus hides the inspector',
+   {focus:grid.hasAttribute('data-focus'),inspector:getComputedStyle(find('.model-inspector')).display});
+  grid.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  check(!grid.hasAttribute('data-focus'),'Escape restores the model layout');
+  if(grid.dataset.layoutInspector!=='true')click('[data-layout-action="inspector"]');
+  if(grid.dataset.layoutTree==='true')click('[data-layout-action="tree"]');
+  await settle();
+  const parts=find('.stage-parts');
+  click('[data-layout-action="tree"]');await settle();
+  check(grid.querySelector(':scope > .model-tree').contains(parts)&&parts.clientWidth>0,'Detached tree displays the original model objects');
+  click('[data-layout-action="tree"]');await settle();
+  check(find('.stage-tree-slot').contains(parts),'Reattaching restores the same controls to the inspector');
+  click('.stage-layers summary');await settle();
+  const visual=find('.stage-layers [data-model-layer="visual"]');
+  visual.click();
+  check(!state.modelLayers.visual&&!modelView.layers.visual,'Layer menu hides actual visual meshes');
+  visual.click();click('.stage-layers summary');await settle();
+  check(find('.stage-inspector-slot').contains(visual)&&modelView.layers.visual,'Closing the menu returns the live layer switch to the inspector');
+  const rows=parts.querySelectorAll('.tree-row-link');
+  const selected=rows[1].querySelector('[data-model-select]'),eye=rows[2].querySelector('[data-model-visible="links"]');
+  selected.click();eye.click();
+  check(state.modelSelection===selected.dataset.modelSelect&&find('.stage-summary strong').textContent===state.modelSelection&&
+   !modelView.linkGroups.get(eye.dataset.modelName).visible,'Hiding a different link preserves selection and inspector details');
+  click('#model-show-all');
+  check(modelView.linkGroups.get(eye.dataset.modelName).visible,'Show all restores the hidden mesh');
+
+  workbenchModel.editPose();await settle();
+  const shelf=find('.stage-shelf'),field=find('[data-model-number="0"]');
+  const previewReady=()=>!previewInFlight&&!previewDirty&&!previewFrame&&shelf.getAttribute('aria-busy')==='false';
+  check(find('#model-pose-preview').open&&field.clientWidth>0&&state.modelPositions.every(q=>q===0),'Offline zero pose is editable');
+  const config=state.modelData.native.config;
+  const zeroName='Offline zero pose';
+  shelf.querySelector('input').value=zeroName;shelf.requestSubmit();
+  const {items,key}=workbenchModel.poses(config);
+  check(items[0]?.name===zeroName&&items[0].q.every(q=>q===0)&&items[0].preview?.startsWith('data:image/webp;base64,'),
+   'Offline zero pose saves native coordinates and a thumbnail from the active canvas');
+  check(workbenchModel.poses({...config,tool_frame:'other-frame'}).key!==key,'Pose storage is scoped to the tool frame');
+  field.parentElement.querySelector('.stage-step:last-child').click();
+  check(Number(field.value)===1&&state.modelPositions[0]>0&&shelf.querySelector('[type="submit"]').disabled,
+   'Joint step updates the editor and blocks a stale thumbnail while the preview is pending');
+  await wait(previewReady,'joint edit');
+  click('.stage-poses button');await wait(previewReady,'zero pose recall');
+  // Chromium snaps range values to a step relative to the URDF lower limit, which can be fractional
+  const fields=[...grid.querySelectorAll('[data-model-number]')],sliders=[...grid.querySelectorAll('[data-model-joint]')];
+  check(state.modelPositions.every(q=>q===0)&&fields.length===config.joint_names.length&&fields.every(node=>node.valueAsNumber===0)&&
+   sliders.length===fields.length&&sliders.every(node=>Math.abs(node.valueAsNumber)<=Number(node.step)/2+1e-8),
+   'Recalling the offline zero pose resets every joint and returns sliders to their nearest step',
+   {positions:state.modelPositions,fields:fields.map(n=>n.valueAsNumber),sliders:sliders.map(n=>n.valueAsNumber)});
+  await serialArm.fixtureViewport({width:1000,height:720});await settle();
+  const frame=stage.getBoundingClientRect();
+  const inside=['.model-tools','.stage-coordinates','.stage-zoom','.stage-edit'].every(selector=>{
+   const box=find(selector).getBoundingClientRect();
+   return box.width>0&&box.left>frame.left&&box.right<frame.right&&box.top>frame.top&&box.bottom<frame.bottom;
+  });
+  check(innerWidth===1000&&inside&&shelf.scrollWidth<=shelf.clientWidth,'Narrow stage keeps its floating controls inset and pose shelf within bounds');
+  await goto('settings');await goto('model');
+  check(modelView===firstView&&modelView.canvas===firstCanvas&&find('.stage-poses button')?.title===zeroName,
+   'The saved offline zero pose and original model canvas survive navigation');
+  const stats=await serialArm.fixtureStats();
+  check(JSON.stringify(stats.reads)===JSON.stringify(initial.reads)&&stats.calls.filter(c=>c.name==='model_preview').length>=2,
+   'Pose edits reuse preloaded meshes and exercise the read-only preview path');
+  return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, Electron WebGL renderer',scenario:'Offline zero pose'};
+ }
  function positionsZero(){return studioUiData.editor.joint_names.map(()=>0);}
 }
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1200,height:900,frame:false,show:true,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
  ipcMain.handle('lifecycle-fixture-viewport',(_event,size)=>{win.setContentSize(size.width,size.height);});
- const deadline=setTimeout(()=>app.exit(1),30000);
+ const deadline=setTimeout(()=>app.exit(1),120000);
  win.webContents.on('render-process-gone',(_event,details)=>{fs.writeFileSync(path.join(output,'renderer-crash.json'),JSON.stringify(details,null,2));console.error('MODEL_LIFECYCLE_RENDERER_GONE',details);app.exit(1);});
  win.webContents.on('console-message',(_event,level,message)=>{if(level>=3)console.error('MODEL_LIFECYCLE_CONSOLE',message);});
  try {
   await win.loadFile(fixture.index);
   await win.webContents.executeJavaScript('document.fonts.ready.then(()=>new Promise(r=>setTimeout(r,100)))');
-  const report=await win.webContents.executeJavaScript('('+verifyLifecycle.toString()+')()');
+  const report=await win.webContents.executeJavaScript('('+verifyLifecycle.toString()+')('+workbenchModelOnly+')');
   fs.writeFileSync(path.join(output,'model-lifecycle.png'),(await win.webContents.capturePage()).toPNG());
   await win.webContents.executeJavaScript('disposeModelPreview();void 0');
   report.geometrySource=process.argv.includes('--collision-geometry')?'Actual URDF collision STL rendered as visual; real native forward kinematics':'Actual URDF visual GLB and collision STL';
   fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(report,null,2));
-  console.log('MODEL_LIFECYCLE_PASS '+JSON.stringify({checks:report.checks.length,initialReads:report.initialReads,report:path.join(output,'report.json')}));
+  console.log((workbenchModelOnly?'MODEL_WORKBENCH_ZERO_PASS ':'MODEL_LIFECYCLE_PASS ')+JSON.stringify({checks:report.checks.length,initialReads:report.initialReads,report:path.join(output,'report.json')}));
  } catch(error) {
   fs.writeFileSync(path.join(output,'failure.json'),JSON.stringify({error:error.stack,checks:await win.webContents.executeJavaScript('window.lifecycleChecks||[]')},null,2));throw error;
  } finally {clearTimeout(deadline);if(!win.isDestroyed())win.destroy();app.quit();}

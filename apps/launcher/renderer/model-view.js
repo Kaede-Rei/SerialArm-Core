@@ -306,6 +306,7 @@ export class SerialArmModelView {
     // than letting Three discard the alpha while parsing a Color.
     const rgba=colors.grid.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/);
     const gridColor=rgba?new THREE.Color(`rgb(${rgba[1]},${rgba[2]},${rgba[3]})`):new THREE.Color(colors.grid);
+    this.grid.visible=document.documentElement.dataset.showGrid!=='false';
     const gridColors=this.grid.geometry.getAttribute('color');
     for(let i=0;i<gridColors.count;i++)gridColors.setXYZ(i,gridColor.r,gridColor.g,gridColor.b);
     gridColors.needsUpdate=true;

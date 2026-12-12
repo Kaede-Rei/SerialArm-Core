@@ -526,8 +526,9 @@ function refreshStationComparisonPose(view) {
 }
 
 function stationModelNoteHtml() {
-    const name = esc(activeStation()?.name || '');
-    return `<span>${name}</span><span class="teach-ghost-legend" hidden>${busyText('目标草稿 · 紫色叠影', 'Target draft · Purple overlay')}</span>`;
+    const station=activeStation();
+    const name=station?.standalone ? '' : `<span>${esc(station?.name || '')}</span>`;
+    return `${name}<span class="teach-ghost-legend" hidden>${busyText('目标草稿 · 紫色叠影', 'Target draft · Purple overlay')}</span>`;
 }
 
 function stationResultsHtml() {

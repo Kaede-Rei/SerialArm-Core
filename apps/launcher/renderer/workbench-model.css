@@ -1,0 +1,197 @@
+/* One persistent 3D stage, with a shared parts list that can be detached */
+#page[data-studio-route=model] > .page-head:not(:has([data-studio-route-return])) { display:none }
+#page[data-studio-route=model] > .page-head:has([data-studio-route-return]) { padding:0 0 10px }
+#page[data-studio-route=model] > .studio-page-body { overflow:hidden; padding:2px 2px 13px }
+.model-review { height:100%; min-height:0 }
+#page .model-review .model-workspace {
+    height:100%; min-height:0; padding:0; border:0; border-radius:0; background:none; gap:0;
+    grid-template-rows:minmax(0,1fr);
+}
+#page .model-review [data-layout-model] > :is(.model-center,.model-inspector,.model-tree) {
+    border-radius:13px; background:var(--paper); box-shadow:var(--card-shadow); min-width:0;
+}
+#page .model-review #model-viewport { background:none; border:0 }
+#page .model-review #model-viewport.stage-ready :is(.model-camera-tools,.model-camera-hint) { display:none }
+#model-viewport.stage-pan canvas { cursor:grab }
+#model-viewport.stage-pan canvas:active { cursor:grabbing }
+.stage-surface:has(#model-viewport:not(.stage-ready)) > :is(.stage-edit,.stage-coordinates,.stage-zoom,.stage-axis,.stage-identity) { display:none }
+#page .model-review [data-layout-model][data-focus] { grid-template-columns:minmax(0,1fr) !important }
+#page .model-review [data-layout-model][data-focus] > .model-center { grid-column:1 }
+#page .model-review .model-workspace[data-layout-model][data-focus] > :not(.model-center) { display:none }
+.model-review .stage-float { display:flex; align-items:center; gap:2px; position:absolute; border-radius:10px; border:1px solid var(--line); box-shadow:var(--shadow); background:var(--float); color:var(--ink); padding:4px; }
+.model-review .stage-float :is(button,summary), .model-inspector > header button {
+    display:flex; align-items:center; justify-content:center; gap:5px; min-width:31px; min-height:31px;
+    border:0; border-radius:7px; background:none; box-shadow:none; color:var(--ink); font-size:12px;
+    line-height:1.4; padding:4px 6px; cursor:pointer; white-space:nowrap;
+}
+.model-review :is(.stage-float,.model-inspector) svg { width:16px; height:16px; flex:none }
+#page .model-review .stage-float :is(button,summary):hover, .model-inspector > header button:hover { background:var(--hover); color:var(--brand-foreground) }
+#page .model-review .stage-float :is(button[aria-pressed=true],details[open] > summary) { background:var(--brand-surface); color:var(--brand-foreground) }
+.model-review .stage-identity {
+    position:absolute; inset:20px auto auto 21px; display:grid; grid-template-columns:minmax(0,auto) auto;
+    gap:5px 9px; align-items:center; max-width:calc(100% - 370px); pointer-events:none;
+}
+.stage-identity strong { font-size:16px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.stage-identity small { padding:2px 6px; border-radius:5px; border:1px solid var(--line); color:var(--second); font-size:12px }
+.stage-identity div { grid-column:1/-1; color:var(--muted); font-size:12px; overflow-wrap:anywhere }
+.stage-identity svg { width:12px; height:12px; margin:0 6px; vertical-align:middle }
+#page .model-review .model-tools {
+    display:flex; align-items:center; flex-wrap:wrap; z-index:3; inset:18px 18px auto auto;
+    max-width:calc(100% - 36px); margin:0; gap:1px;
+}
+#page .model-tools .studio-layout-model-tools { position:static; display:flex; gap:2px; margin:0; align-items:center }
+#page .model-tools .studio-layout-model-tools button { min-height:31px; min-width:31px; padding:5px }
+#page .model-review .model-tools details { position:static }
+#page .model-review .model-tools summary::before, #page .model-review .model-tools summary::after { display:none }
+#page .model-review .model-tools :is(.stage-views > div,.model-display-options-body) {
+    position:absolute; inset:calc(100% + 7px) 0 auto auto; width:min(336px,calc(100cqw - 38px));
+    max-height:calc(100cqh - 122px); overflow-y:auto; overscroll-behavior:contain; background:var(--surface);
+    border-radius:11px; padding:12px; box-shadow:var(--pop-shadow); border:1px solid var(--line); z-index:6;
+}
+#page .model-review .model-tools .stage-views > div { width:148px; padding:6px; inset-inline:0 auto }
+.stage-views > div button { width:100%; justify-content:flex-start }
+.stage-views summary svg:last-child { width:12px }
+.model-review .stage-edit { inset:50% auto auto 18px; translate:0 -50%; flex-direction:column }
+.stage-edit [data-stage=fit] { margin-top:5px }
+.model-review .stage-zoom { inset:auto 18px 18px auto }
+.stage-zoom [data-stage=reset] { min-width:54px }
+.model-review .stage-coordinates { inset:auto auto 18px 50%; translate:-50% 0; gap:9px; padding:0 12px; min-height:40px; font-size:12px; white-space:nowrap; pointer-events:none }
+.stage-coordinates output { margin-left:4px; color:var(--ink) }
+.stage-coordinates small { font-size:12px; color:var(--muted) }
+.stage-coordinates span:nth-of-type(1) { color:var(--danger) }
+.stage-coordinates span:nth-of-type(2) { color:var(--success) }
+.stage-coordinates span:nth-of-type(3) { color:var(--brand-foreground) }
+.stage-axis { position:absolute; bottom:13px; left:20px; width:62px; height:62px; pointer-events:none }
+.stage-axis g { --axis:#3980ef; stroke:var(--axis); fill:var(--axis) }
+.stage-axis g:first-child { --axis:#df535f }
+.stage-axis g:nth-child(2) { --axis:#1c9b79 }
+.stage-axis text { font-size:11px; fill:white; stroke:none; text-anchor:middle; font-weight:600 }
+.stage-point { position:absolute; translate:-50% -50%; border-radius:50%; width:15px; height:15px; background:var(--brand-solid); box-shadow:0 0 0 1px var(--surface),0 0 0 5px var(--brand-surface),0 0 0 6px var(--brand-solid); pointer-events:none }
+.stage-point span { position:absolute; inset:auto auto 25px 28px; font-size:12px; font-weight:600; border-radius:6px; color:var(--brand-foreground); background:var(--surface); padding:2px 8px; border:1px solid var(--brand-border) }
+.stage-point.flip span { inset-inline:auto 28px }
+.stage-point::before { content:''; position:absolute; inset:auto auto 13px 14px; width:29px; height:1px; rotate:-45deg; transform-origin:left; background:var(--brand-solid) }
+.stage-point.flip::before { inset-inline:auto 14px; rotate:45deg; transform-origin:right }
+#page .model-review .model-workspace[data-layout-inspector=true] > .model-inspector {
+    display:flex; flex-direction:column; padding:0; min-height:0; overflow:hidden; scrollbar-gutter:auto;
+}
+#page .model-review [data-layout-compact=true] > :is(.model-inspector,.model-tree) { background:var(--surface); box-shadow:var(--pop-shadow) }
+#page .model-review .model-inspector::before, .model-review .stage-tree-slot::before { display:none }
+.model-inspector > header { padding:15px 14px 8px 20px; display:flex; align-items:center; gap:2px; flex-wrap:wrap }
+.model-inspector > header strong { flex:auto; font-size:16px; font-weight:600 }
+.model-review .stage-body { flex:1; padding:6px 16px 16px 20px; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable }
+#page .model-inspector .stage-tree-slot { padding:0; min-height:0; max-height:none; border:0; background:none; overflow:visible; scrollbar-gutter:auto }
+.stage-tree-slot:empty { display:none }
+#page .stage-parts .tree-section { margin:0; padding:0 }
+.stage-chain { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; font-size:12px; color:var(--muted); padding:3px 0 10px; overflow-wrap:anywhere }
+#page .model-review .tree-row-link { grid-template-columns:minmax(0,1fr) 28px 37px }
+#page .model-review .tree-item { min-height:36px; font-size:13px }
+#page .model-review .tree-item .tree-object-name { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding-inline-end:3px }
+#page .model-review .tree-eye svg { width:15px; height:15px }
+#page .model-review .tree-eye { color:var(--muted); min-width:26px; background:none }
+#page .model-review .tree-eye.on { color:var(--ink) }
+#page .model-review .tree-row .tree-frame { font-size:11px; margin-right:2px }
+.model-review :is(.stage-joints,.stage-details) summary { cursor:pointer; color:var(--muted); font-size:13px; padding:12px 2px; line-height:1.4 }
+.stage-summary { border-top:1px solid var(--divide); padding-top:9px }
+.stage-summary > div { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px; padding:7px 0; font-size:13px; color:var(--muted); overflow-wrap:anywhere }
+.stage-summary :is(b,strong) { font-weight:500; color:var(--ink) }
+.stage-summary strong { font-size:15px }
+.stage-inspector-slot { border-top:1px solid var(--divide); padding-top:10px }
+#page .model-review .model-toolbar { display:grid; width:100%; gap:4px }
+#page .model-review .model-toolbar label { flex-direction:row-reverse; justify-content:space-between; display:flex; min-height:36px; border-color:transparent; padding:5px 8px; font-size:13px }
+#page .model-review .model-toolbar input[type=checkbox] {
+    appearance:none; display:block; position:relative; background:var(--rail); border:0; border-radius:14px; width:36px; height:21px; min-width:36px; margin:0;
+}
+#page .model-review .model-toolbar input[type=checkbox]::before {
+    visibility:visible; content:''; position:absolute; inset:3px auto auto 3px; width:15px; height:15px; border:0; border-radius:50%; background:var(--surface); transform:none;
+}
+#page .model-review .model-toolbar input[type=checkbox]:checked { background:var(--brand-solid) }
+#page .model-review .model-toolbar input[type=checkbox]:checked::before { translate:15px 0 }
+#page .model-review #model-pose-preview { display:flex; flex-direction:column; flex:none; margin:0; padding:12px 18px 16px; min-height:0; border:0; border-radius:0; border-top:1px solid var(--divide); background:none }
+#page #model-pose-preview > summary { display:flex; justify-content:center; gap:6px; color:var(--primary-on); background:var(--brand-solid); padding:8px 12px; min-height:38px; border-radius:8px; border:0 }
+#page #model-pose-preview > summary::before { display:none }
+#page #model-pose-preview > summary:hover { background:var(--brand-hover) }
+#page .model-inspector:has(#model-pose-preview[open]) > :is(.stage-body,header) { display:none }
+#page .model-review #model-pose-preview[open] { flex:1; min-height:0; overflow:auto; border:0; padding-top:16px }
+#page .model-review .model-pose-body { padding:10px 0 0 }
+#page .model-review .model-pose-actions { justify-content:flex-start }
+#page .model-review .model-pose-joints { grid-template-columns:1fr; gap:6px }
+#page .model-review .model-joint-row { grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:10px 0 }
+#page .model-review .model-joint-row .model-joint-slider { grid-row:2; grid-column:1/-1 }
+#page .model-review .model-joint-row .model-joint-value { grid-row:1; grid-column:2 }
+#page .model-review .model-joint-current { display:none }
+@container stage (width < 682px) {
+    .model-review .stage-identity { max-width:calc(100% - 320px) }
+    .stage-identity small, .stage-identity div { display:none }
+    .model-review .stage-coordinates { bottom:69px }
+    .model-review .stage-zoom { right:12px; bottom:12px }
+}
+@container stage (width < 548px) {
+    .model-review .stage-identity { display:none }
+    #page .model-review .model-tools { right:12px; top:12px; max-width:calc(100% - 24px) }
+    .model-review .stage-edit { left:12px }
+}
+@media (prefers-reduced-motion:no-preference) {
+    html:not([data-reduce-motion=true]) #page .model-review .model-toolbar input[type=checkbox]::before { transition:translate 185ms var(--spring) }
+    html:not([data-reduce-motion=true]) .stage-float details[open] > div { transition:opacity 130ms ease-out,translate 185ms var(--spring); transform-origin:top right }
+    @starting-style { html:not([data-reduce-motion=true]) .stage-float details[open] > div { opacity:0; translate:0 -5px } }
+}
+#page .model-review [data-layout-model] > .model-center {
+    position:relative; container:stage / size;
+    display:grid; grid-template-rows:minmax(0,1fr) auto; gap:12px; padding:0; overflow:visible;
+    background:none; box-shadow:none;
+}
+.model-review .stage-surface {
+    position:relative; container:stage / size; min-height:0; min-width:0; border-radius:13px;
+    overflow:hidden; background:linear-gradient(var(--sky),var(--horizon)); box-shadow:var(--card-shadow);
+}
+.model-review .stage-shelf {
+    background:var(--paper); border-radius:13px; box-shadow:var(--card-shadow);
+    display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; padding:12px 18px; margin:0;
+}
+.model-review .stage-shelf > div:first-child { display:flex; align-items:center; gap:9px; min-width:0; flex-wrap:wrap }
+.model-review .stage-shelf output { font-size:12px; color:var(--muted); margin-right:auto }
+.model-review .stage-shelf input { width:144px; max-width:100%; height:33px; min-width:0; padding-inline:9px; font-size:13px; border:1px solid var(--line); border-radius:7px; background:var(--input); color:var(--ink) }
+.stage-shelf .stage-poses { display:flex; gap:10px; overflow-x:auto; padding:2px; min-width:0 }
+.stage-shelf .stage-poses[hidden], [data-focus] .stage-shelf, #page .model-inspector [data-stage=dismiss] { display:none }
+.stage-poses button { flex:0 0 clamp(166px,calc(20% - 8px),196px); min-width:0; padding:8px 10px; display:grid; align-items:center; grid-template-columns:minmax(0,1fr) auto; text-align:left; border-radius:8px; border:1px solid var(--line); background:var(--input); color:var(--ink) }
+.stage-poses button:hover { background:var(--hover) }
+.stage-poses button[aria-pressed=true] { background:var(--brand-surface); border-color:var(--brand-solid); color:var(--brand-foreground) }
+.stage-poses span { grid-row:2; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding-inline-end:3px }
+.stage-poses small { font-size:12px }
+.stage-poses img { width:56px; height:54px; object-fit:contain; grid-column:2; grid-row:1 / 3 }
+#page .model-review [data-layout-compact=true] .model-inspector [data-stage=dismiss] {
+    display:grid; place-items:center; width:30px; height:30px; background:none; color:var(--ink); position:absolute; right:8px; top:12px;
+}
+#page .model-review [data-layout-compact=true] .model-inspector > header { padding-right:40px }
+#page .model-review [data-layout-compact=true] #model-pose-preview[open] { margin-top:39px }
+#page .model-review .model-joint-heading { grid-row:1; grid-column:1; align-self:center }
+#page .model-review .model-joint-bounds { flex-wrap:wrap }
+#page .model-review .model-toolbar label:has(input:checked):not(:hover) { background:none; color:var(--ink) }
+#page .model-review .model-toolbar label:not(:hover) { background:none }
+#page .model-review .stage-reload { padding:14px 0 }
+#page .model-review .stage-reload #model-reload { width:100%; background:var(--input); border:1px solid var(--line); color:var(--ink) }
+#page .model-review .stage-reload #model-reload:hover { background:var(--hover) }
+@container stage (width < 486px) {
+  .model-review .stage-coordinates { padding-inline:7px; gap:5px }
+  .model-review .stage-coordinates svg { display:none }
+  .model-review .stage-shelf { padding:10px }
+  .model-review .stage-shelf input { width:105px }
+}
+.stage-point.below span { inset-block:25px auto }
+.stage-point.below::before { inset-block:13px auto; rotate:45deg }
+.stage-point.below.flip::before { rotate:-45deg }
+#page .model-review .model-joint-value { gap:4px }
+#page .model-review .stage-joint-tag { color:var(--muted); padding-right:10px; font-size:12px }
+#page .model-review .stage-step { display:grid; place-items:center; background:none; color:var(--ink); width:26px; height:28px; border:0; border-radius:6px }
+#page .model-review .stage-step:hover { color:var(--brand-foreground); background:var(--hover) }
+#page .model-review .model-joint-value input { width:78px; appearance:textfield; text-align:end; font-size:13px; padding:4px 7px }
+#page .model-review .model-joint-value input::-webkit-inner-spin-button { display:none }
+#page .model-review .model-joint-slider input[type=range] { appearance:none; padding:0; height:17px; background:none; cursor:pointer }
+.model-joint-slider input::-webkit-slider-runnable-track { height:3px; border-radius:3px; background:linear-gradient(to right,var(--line) var(--start),var(--brand-solid) var(--start) var(--end),var(--line) var(--end)) }
+.model-joint-slider input::-webkit-slider-thumb { appearance:none; width:14px; height:14px; margin-top:-5.5px; border-radius:50%; background:var(--surface); border:1.5px solid var(--brand-solid) }
+.model-review .model-inspector { container:inspector / inline-size }
+@container inspector (max-width:316px) {
+    #page .model-review .model-joint-row .model-joint-heading { grid-column:1 / -1 }
+    #page .model-review .model-joint-row .model-joint-value { grid-row:2; grid-column:1 / -1; justify-self:end }
+    #page .model-review .model-joint-row .model-joint-slider { grid-row:3 }
+}

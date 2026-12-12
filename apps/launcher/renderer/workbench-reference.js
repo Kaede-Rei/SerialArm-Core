@@ -10,17 +10,26 @@
     function toolbar(preview, trigger, dock, expanded) {
         const decorate = (node, glyph, title, label='') => {
             if (!node) return;
-            node.title = title;
-            node.setAttribute('aria-label',title);
+            if (node.title !== title) {
+                node.title = title;
+                node.setAttribute('aria-label',title);
+            }
+            if (node.dataset.glyph === glyph && node.textContent === label) return;
+            node.dataset.glyph = glyph;
             node.innerHTML = sym(glyph) + (label ? '<span>'+label+'</span>' : '');
         };
         if(trigger) {
             trigger.classList.add('ref-toggle');
-            decorate(trigger, dock === 'bottom' ? 'panel-bottom' : 'panel-right',trigger.textContent,text('模型对照','Model reference'));
+            decorate(trigger, dock === 'bottom' ? 'panel-bottom' : 'panel-right',preview.open?text('收起模型','Hide model'):text('显示模型','Show model'),text('模型对照','Model reference'));
         }
         const lookup = name => preview.querySelector('[data-layout-action="'+name+'"]');
         const change = lookup('dock');
-        if(change) decorate(change,dock === 'bottom'?'panel-right':'panel-bottom',change.title||change.textContent);
+        if (change) {
+            const title = change.disabled
+                ? text('空间不足时自动停靠下方，放宽工作区后恢复所选布局','Docked below at this width. The chosen layout returns when space allows')
+                : dock === 'bottom' ? text('停靠到右侧','Dock on the right') : text('停靠到下方','Dock below');
+            decorate(change,dock === 'bottom'?'panel-right':'panel-bottom',title);
+        }
         decorate(lookup('model-focus'),expanded?'minimize':'maximize',expanded?text('还原','Restore'):text('放大','Expand'));
         decorate(lookup('preview-close'),'x',text('收起模型对照','Hide model reference'));
     }
@@ -42,15 +51,15 @@
             linkFrames:text('连杆坐标系','Link frames'), com:text('质心','Center of mass'), inertia:text('惯性椭球','Inertia')
         };
         const views = {isometric:text('透视图','Isometric'),front:text('正视图','Front'),right:text('右视图','Right'),left:text('左视图','Left'),top:text('俯视图','Top'),bottom:text('仰视图','Bottom'),back:text('背视图','Back')};
-        const button=(key,glyph,title,label='',cls='')=>`<button type="button" class="${cls}" data-ref="${key}" title="${esc(title)}" aria-label="${esc(title)}">${sym(glyph)}${label}</button>`;
+        const button=(key,glyph,title,label='',cls='')=>`<button type="button" class="${cls}" data-motion="press" data-ref="${key}" title="${esc(title)}" aria-label="${esc(title)}">${sym(glyph)}${label}</button>`;
         const overlay=document.createElement('div');
         overlay.className='ref-overlay';
         overlay.innerHTML = (teaching?'':`<div id="refCamera">
             ${button('view','box',text('观察方向','Camera'),'<span>'+views.isometric+'</span>'+sym('chevron-down'))}
             ${button('fit','scan',text('适应视图','Fit model'))}
             ${button('layers','layers',text('图层','Layers'))}
-            <div class="ref-menu" data-menu="view" hidden>${Object.entries(views).map(([k,v])=>button('cam-'+k,'',v,v)).join('')}</div>
-            <div class="ref-menu" data-menu="layers" hidden>${Object.entries(layerNames).map(([k,v])=>`<label><input data-ref-layer="${k}" type="checkbox" ${view.layers[k]?'checked':''}>${v}</label>`).join('')}</div>
+            <div class="studio-popover ref-menu" data-menu="view" popover>${Object.entries(views).map(([k,v])=>button('cam-'+k,'',v,v)).join('')}</div>
+            <div class="studio-popover ref-menu" data-menu="layers" popover>${Object.entries(layerNames).map(([k,v])=>`<label><input data-ref-layer="${k}" type="checkbox" ${view.layers[k]?'checked':''}>${v}</label>`).join('')}</div>
         </div>`)+`<svg class="ref-gizmo" viewBox="0 0 60 60" aria-hidden="true">
             ${['#ee465d','#18b97e','#3e82f6'].map((color,i)=>`<g fill="${color}"><line x1="30" y1="30" stroke="${color}" stroke-width="2"/><circle r="8"/><circle r="3"/><text fill="white">${'XYZ'[i]}</text></g>`).join('')}
         </svg><div class="ref-marker" hidden><span>TCP</span></div>
@@ -64,10 +73,10 @@
         panel.id='refLower';
         panel.innerHTML=`<div class="ref-meta"><span id="refText"></span>
             ${button('pin','pin',text('固定当前姿态为叠影','Pin current pose'),text('固定参考','Pin pose'),'pin-control')}</div>
-            <div class="ref-axes">${names.map((name,i)=>`<button type="button" data-ref-axis="${i}" title="${esc(name)}"><b>J${i+1}</b><output></output></button>`).join('')}</div>
+            <div class="ref-axes" data-studio-switch-group>${names.map((name,i)=>`<button type="button" data-motion="press" data-ref-axis="${i}" title="${esc(name)}"><b>J${i+1}</b><output></output></button>`).join('')}</div>
             <div class="ref-coordinate"><span>TCP</span>${['X','Y','Z'].map(v=>'<span><b>'+v+'</b><output></output></span>').join('')}<small>mm</small></div>
             <div class="ref-editor"><div><label for="refRange" id="refLabel"></label><label class="ref-value"><input id="refAngle" aria-labelledby="refLabel" type="number" step="any"><small></small></label></div><input id="refRange" type="range" step="0.01"></div>
-            <div id="refLegends" hidden></div>
+            <button type="button" id="refLegends" data-ref="ghost" data-motion="press" hidden><span></span><output></output></button>
             <div class="ref-buttons">${button('poses','bookmark',text('本机预览姿态库','Local preview poses'),text('姿态库','Poses'),'button')}
             ${button('reset','undo-2',text('放弃试调','Discard changes'),text('还原','Reset'))}
             ${button('apply','check',text('仅应用于模型预览','Use in the model preview only'),text('应用姿态','Apply pose'),'button primary')}</div>
@@ -80,9 +89,8 @@
         const marker=overlay.querySelector('.ref-marker'), selected=overlay.querySelector('.ref-selected');
         const joints=names.map(name=>data.model.joints.find(j=>j.name===name));
         const conversions=names.map(name=>jointDisplaySpec(name));
-        const modelKey=JSON.stringify([profileWorkspaceIdentity(),data.native.config.urdf_fingerprint,names,tool]);
         let index=state.page==='profile_setup'?names.indexOf(state.studioContextJoint):-1;
-        let pose=data.native, draft=null, history=false, frozen=null, loading=false, pending=null, version=0;
+        let pose=data.native, draft=null, history=false, frozen=null, showGhost=true, loading=false, pending=null, version=0;
         const matches=()=>view.container===host && preview.isConnected && state.modelData===data &&
             state.workbenchEpoch===epoch && state.info?.fingerprint===identity && stationSelection===selection;
         const editable=()=>!profileSelectionLocked()&&!workbenchConnected()&&!history&&!teaching&&!usesStationPreview();
@@ -104,7 +112,7 @@
             }
             pin.disabled=(!p||loading||stale)&&!setPin;
             axisBtns.forEach((btn,i)=>{
-                btn.setAttribute('aria-pressed',String(i===index));
+                if(btn.getAttribute('aria-pressed')!==String(i===index))btn.setAttribute('aria-pressed',String(i===index));
                 const spec=conversions[i];
                 assign(btn.lastElementChild,(q[i]*spec.factor).toFixed(1)+spec.unit);
             });
@@ -126,7 +134,14 @@
             get('[data-ref="apply"]').disabled=!draft||loading;
             const origin=point(frozen,tool), legend=get('#refLegends');
             legend.hidden=!valid(origin,3)||!valid(p,3);
-            if(!legend.hidden) assign(legend,text('固定参考','Pinned pose')+' · Δ '+(Math.hypot(...p.map((value,i)=>value-origin[i]))*1000).toFixed(1)+' mm');
+            if(!legend.hidden){
+                if(legend.getAttribute('aria-pressed')!==String(showGhost)){
+                    legend.setAttribute('aria-pressed',String(showGhost));
+                    legend.firstChild.innerHTML=sym(showGhost?'eye':'eye-off');
+                    legend.title=showGhost?text('隐藏参考叠影','Hide overlay'):text('显示参考叠影','Show overlay');
+                }
+                assign(legend.lastChild,text('固定参考','Pinned pose')+' · Δ '+(Math.hypot(...p.map((value,i)=>value-origin[i]))*1000).toFixed(1)+' mm');
+            }
         };
         const select=(name,notify=false)=>{
             const i=names.indexOf(name);
@@ -153,7 +168,10 @@
                 label.setAttribute('x',30+x);label.setAttribute('y',30+y);
             });
             locate(marker,view.poseFrames?.get(tool)?.position);
-            marker.classList.toggle('ref-flip',parseFloat(marker.style.left)>75);
+            if(!marker.hidden){
+                marker.classList.toggle('ref-flip',(1 - parseFloat(marker.style.left)/100)*host.clientWidth<96);
+                marker.classList.toggle('ref-up',(1 - parseFloat(marker.style.top)/100)*host.clientHeight<87);
+            }
             const joint=joints[index];
             locate(selected,joint && view.poseFrames?.get(joint.child)?.position);
             if(!selected.hidden)assign(selected,'J'+(index+1));
@@ -221,7 +239,8 @@
             change(q);
         }
         function observe(q){
-            if(!matches()||state.page!=='workbench'||state.workbenchTab!=='monitor')return;
+            const chart=state.page==='studio_directory'&&state.studioDirectory==='curves'&&!workbenchConnected();
+            if(!matches()||!(chart||state.page==='workbench'&&state.workbenchTab==='monitor'))return;
             if(!valid(q,names.length)){
                 if(history){cancel();paint(data.native);updateWorkbenchModel();}
                 return;
@@ -307,13 +326,12 @@
             if(drag?.id===e.pointerId&&!drag.released)drag=null;
         };
         function library(){
-            const list=get('.ref-library'), key='serialarm-preview-poses:'+modelKey;
+            const list=get('.ref-library');
             list.hidden=!list.hidden;
             if(list.hidden)return;
-            let saved=[];
-            try{
-                saved=JSON.parse(localStorage.getItem(key)||'[]').filter(item=>typeof item?.name==='string'&&valid(item.q,names.length)).slice(0,20);
-            }catch{/* Ignore unreadable local pose data */}
+            const {key,items}=window.workbenchModel.poses(data.native.config);
+            let saved=items;
+            window.serialArmStudio.enterSurface(list);
             function rebuild(){
                 list.innerHTML=`<div><input maxlength="40" aria-label="${text('姿态名称','Pose name')}" placeholder="${text('姿态名称','Pose name')}"><button type="button" class="button">${text('保存姿态','Save pose')}</button></div>`;
                 const save=()=>{try{localStorage.setItem(key,JSON.stringify(saved));rebuild();}catch(error){toast(error,true);}};
@@ -338,7 +356,12 @@
             switch(event.target.closest('[data-ref]')?.dataset.ref){
                 case 'pin':
                     frozen=frozen?null:pose;
+                    showGhost=true;
                     view.pinReference(frozen?.state.frames);render();break;
+                case 'ghost':
+                    if(!frozen)return;
+                    showGhost=!showGhost;
+                    view.pinReference(showGhost?frozen.state.frames:null);render();break;
                 case 'reset':cancel();paint(data.native);break;
                 case 'apply':
                     if(!draft||loading||!matches()||!editable())return;
@@ -353,15 +376,37 @@
             if(e.key==='Enter')input.blur();
             if(e.key==='Escape'){e.preventDefault();input.value=range.value;input.blur();}
         };
-        const menus=[...overlay.querySelectorAll('[data-menu]')];
-        document.addEventListener('click',event=>{
-            const key=overlay.contains(event.target)&&event.target.closest('[data-ref]')?.dataset.ref;
-            if(!event.target.closest('.ref-menu label'))menus.forEach(menu=>menu.hidden=menu.dataset.menu!==key||!menu.hidden);
+        // Keep dropdowns in the top layer, including at minimum dock height.
+        for (const menu of overlay.querySelectorAll('[data-menu]')) {
+            const trigger=overlay.querySelector('[data-ref="'+menu.dataset.menu+'"]');
+            trigger.popoverTargetElement=menu;
+            trigger.setAttribute('aria-expanded','false');
+            menu.addEventListener('beforetoggle',event=>{
+                const open=event.newState==='open';
+                trigger.setAttribute('aria-expanded',String(open));
+                if(!open)return;
+                const r=trigger.getBoundingClientRect();
+                const below=innerHeight-r.bottom-14, above=r.top-14;
+                const flip=below<245&&above>below;
+                menu.style.maxHeight=Math.min(245,flip?above:below)+'px';
+                const right=Math.min(innerWidth-12,preview.getBoundingClientRect().right-10);
+                menu.style.left=Math.max(12,Math.min(r.left,right - 198))+'px';
+                menu.style.top=flip?'auto':(r.bottom+6)+'px';
+                menu.style.bottom=flip?(innerHeight-r.top+6)+'px':'auto';
+            });
+            window.serialArmStudio.anchorPopover(menu,trigger);
+            const dismiss=()=>{if(menu.matches(':popover-open'))menu.hidePopover();};
+            window.addEventListener('resize',dismiss,{signal});
+            preview.closest('.studio-page-body')?.addEventListener('scroll',dismiss,{signal,passive:true});
+        }
+        overlay.onclick=event=>{
+            const button=event.target.closest('[data-ref]'),key=button?.dataset.ref;
             if(key==='fit'){view.resetView();assign(overlay.querySelector('[data-ref="view"] span'),views.isometric);}
-            if(typeof key==='string'&&key.startsWith('cam-')){
+            if(key?.startsWith('cam-')){
                 view.setCameraView(key.slice(4));assign(overlay.querySelector('[data-ref="view"] span'),views[key.slice(4)]);
+                button.closest('[popover]').hidePopover();
             }
-        },{signal});
+        };
         overlay.onchange=e=>{if(e.target.matches('[data-ref-layer]'))view.setLayers({[e.target.dataset.refLayer]:e.target.checked});};
         let down;
         view.canvas.addEventListener('pointerdown',e=>{down=e.button===0?[e.clientX,e.clientY]:null;},{signal});
@@ -384,6 +429,7 @@
         // A reused canvas can carry the previous task's link selection
         view.select(names[index]||'');
         render();
+        window.workbenchTracks?.restoreSample?.();
     }
-    window.serialArmReference={attach,toolbar,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync()};
+    window.serialArmReference={attach,toolbar,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync?.()};
 })();

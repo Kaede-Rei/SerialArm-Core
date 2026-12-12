@@ -3,10 +3,10 @@
     background:var(--paper,var(--card)); border:1px solid var(--edge,var(--line)); border-radius:13px;
     box-shadow:var(--card-shadow); container:ref / inline-size; overflow:hidden;
 }
-#page .studio-workspace-layout[data-layout-dock="side"][data-layout-open="true"][data-layout-expanded="false"] > #studio-model-reference:not([data-layout-preview-moving]) {
+#page .studio-workspace-layout[data-layout-dock="side"][data-layout-open="true"][data-layout-expanded="false"] > #studio-model-reference {
     height:var(--layout-preview-scroll-height);
 }
-#page .studio-workspace-layout[data-layout-open="false"] > #studio-model-reference:not([data-layout-preview-moving]) { height:0; width:0; overflow:hidden; border:0; margin:0; visibility:hidden }
+#page .studio-workspace-layout[data-layout-open="false"] > #studio-model-reference { height:0; width:0; overflow:hidden; border:0; margin:0; visibility:hidden }
 #page .studio-workspace-layout[data-layout-preview-managed][data-layout-open="false"] { row-gap:0; grid-template-rows:auto 0 }
 #page .studio-workspace-layout[data-layout-preview-managed][data-layout-open="false"] > .studio-workspace-task { grid-area:1/1 }
 #page #studio-model-reference > summary {
@@ -37,25 +37,33 @@
 .ref-overlay { position:absolute; inset:0; pointer-events:none; z-index:1 }
 #refCamera { position:absolute; top:10px; left:10px; display:flex; align-items:center; gap:4px; pointer-events:auto; z-index:2 }
 #refCamera button:first-child svg:last-child { width:12px }
-.ref-menu { position:absolute; left:0; top:34px; border-radius:9px; background:var(--surface,var(--card)); padding:6px; box-shadow:var(--pop-shadow,var(--card-shadow)); max-height:160px; overflow:auto; min-width:130px }
+.ref-menu { width:198px; pointer-events:auto; border-radius:9px; background:var(--surface,var(--card)); padding:6px; box-shadow:var(--pop-shadow,var(--card-shadow)); max-height:245px; overflow:auto; min-width:130px }
 #page #refCamera .ref-menu button, #refCamera .ref-menu label { display:flex; align-items:center; gap:7px; width:100%; min-height:31px; padding:4px 8px; font-size:13px; white-space:nowrap; color:var(--text); justify-content:start }
 #refCamera .ref-menu input { margin:0; width:14px; height:14px; min-height:0 }
-#refDevice { position:absolute; bottom:11px; right:12px; max-width:65%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:italic 500 12px Maple,var(--mono); color:var(--muted) }
+#refDevice { position:absolute; bottom:11px; right:12px; max-width:65%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font:500 12px var(--mono); color:var(--muted) }
 .ref-marker, .ref-selected { position:absolute; transform:translate(-50%,-50%); border:2px solid white; background:#98546e; box-shadow:0 0 0 1px #98546e; width:15px; height:15px; border-radius:50% }
 .ref-marker::before { content:''; position:absolute; inset:-8px; border:1px solid #98546e; border-radius:50% }
 .ref-marker::after { content:''; position:absolute; left:15px; top:15px; width:36px; height:1px; background:#98546e; transform-origin:left center; transform:rotate(44deg) }
 .ref-marker span { position:absolute; top:28px; left:38px; font:600 11px/22px var(--body,sans-serif); padding:0 9px; background:#fffbfb; color:#973c60; border:1px solid #d5a8b8; border-radius:6px }
 .ref-selected { border-width:1px; color:white; font:500 12px/25px var(--mono); width:27px; height:27px; text-align:center }
-#refLower { padding:10px 16px 15px; overflow:auto; flex:0 1 auto; min-height:0; scrollbar-width:thin; color:var(--text) }
+#refLower { container:ref-controls / inline-size; padding:10px 16px 15px; overflow:auto; flex:0 1 auto; min-height:0; scrollbar-width:thin; color:var(--text) }
 #refLower :is(.ref-meta,.ref-editor>div,.ref-coordinate,.ref-buttons,.ref-library>div) { display:flex; align-items:center; justify-content:space-between; gap:6px }
 .ref-meta { margin-bottom:7px }
 #refText { font-size:13px; min-width:0; font-weight:500; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
 #studio-model-reference #refLower .pin-control { font-size:12px; min-height:28px; flex:none; padding-inline:6px }
 #studio-model-reference #refLower .pin-control[aria-pressed=true] { color:var(--brand-foreground); background:var(--brand-surface) }
-.ref-axes { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(51px,1fr); margin-inline:-4px; gap:1px; overflow:auto; scrollbar-width:thin }
+.ref-axes { display:grid; grid-template-columns:repeat(auto-fit,minmax(44px,1fr)); margin-inline:-4px; gap:1px; }
+.ref-axes output { white-space:nowrap; font-variant-numeric:tabular-nums }
+@container ref-controls (max-width:283px) {
+    #studio-model-reference #refLower .ref-axes output { font-size:10.5px; letter-spacing:-.025em }
+}
+@container ref-controls (max-width:261px) {
+    .ref-axes:has(> :nth-child(6)) { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
 #studio-model-reference #refLower .ref-axes button { flex-direction:column; padding:6px 0 5px; gap:3px; font:500 12px/1.4 var(--mono); color:var(--ink,var(--text)); box-shadow:inset 0 0 0 1px transparent }
 #refLower .ref-axes b { font-size:12px; font-weight:520; color:var(--muted) }
-#studio-model-reference #refLower .ref-axes button[aria-pressed=true] { color:var(--brand-foreground); background:var(--brand-surface); box-shadow:inset 0 0 0 .75px var(--brand-border) }
+#studio-model-reference #refLower .ref-axes button[aria-pressed=true] { color:var(--brand-foreground) }
+.ref-axes > .studio-segment-indicator { background:var(--brand-surface); border-color:var(--brand-border); box-shadow:none; border-radius:7px }
 #refLower .ref-axes button[aria-pressed=true] b { color:inherit }
 .ref-coordinate { font:500 12px var(--mono); margin:11px 1px 12px; white-space:nowrap; flex-wrap:wrap }
 .ref-coordinate b { color:var(--muted); margin-right:5px }
@@ -69,7 +77,9 @@
 #refLower .ref-buttons { gap:4px; justify-content:flex-end; flex-wrap:wrap }
 #studio-model-reference #refLower .ref-buttons button { min-height:34px; padding-inline:11px; font-size:13px; gap:6px; border-radius:7px }
 #studio-model-reference #refLower .ref-buttons button:first-child { margin-right:auto }
-#refLegends { color:var(--success,#29886d); font-size:12px; margin-bottom:8px }
+#studio-model-reference #refLower #refLegends { color:var(--success); font-size:12px; margin-bottom:8px; min-height:26px; padding:0 5px }
+#refLegends span { display:flex }
+#studio-model-reference #refLower #refLegends[aria-pressed=false] { color:var(--muted) }
 .ref-library { margin-top:10px; padding-top:8px; border-top:1px solid var(--line) }
 .ref-library input { min-width:0; flex:1 }
 .ref-library button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
@@ -99,6 +109,9 @@
 .ref-gizmo text { fill:white; font:600 10px var(--body,sans-serif); text-anchor:middle; dominant-baseline:central }
 .ref-marker.ref-flip::after { left:auto; right:15px; transform-origin:right center; transform:rotate(-44deg) }
 .ref-marker.ref-flip span { left:auto; right:38px }
+.ref-marker.ref-up span { top:auto; bottom:28px }
+.ref-marker.ref-up::after { top:auto; bottom:15px; transform:rotate(-44deg) }
+.ref-marker.ref-flip.ref-up::after { transform:rotate(44deg) }
 #page #studio-model-reference #refCamera > button { background:color-mix(in srgb,var(--surface) 89%,transparent); box-shadow:var(--card-shadow); font-size:12px; height:29px; min-height:29px }
 #studio-model-reference #refLower #refRange { appearance:none; background:none }
 #refRange::-webkit-slider-runnable-track {
@@ -111,7 +124,7 @@
 }
 #refRange:hover::-webkit-slider-thumb { transform:scale(1.16); box-shadow:0 0 0 3px color-mix(in srgb,var(--brand-solid) 9%,transparent) }
 #refRange:active::-webkit-slider-thumb { transform:scale(.9); background:var(--brand-solid); box-shadow:0 0 0 7px color-mix(in srgb,var(--brand-solid) 15%,transparent) }
-#studio-model-reference #refLower .ref-buttons .button.primary { color:var(--accent-text); background:var(--brand-solid); border-color:transparent }
+#studio-model-reference #refLower .ref-buttons .button.primary { color:var(--primary-on); background:var(--brand-solid); border-color:transparent }
 #studio-model-reference #refLower .ref-buttons .button.primary:hover:enabled { background:var(--brand-hover) }
 .ref-marker.is-draggable { pointer-events:auto; touch-action:none; cursor:move; z-index:1 }
 .ref-marker.is-draggable:active { box-shadow:0 0 0 8px #a8507533 }

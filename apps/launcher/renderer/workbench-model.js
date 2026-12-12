@@ -1,0 +1,379 @@
+'use strict';
+
+// The model page works exclusively with the current URDF and offline preview
+window.workbenchModel = (() => {
+    const text = (zh, en) => busyText(zh, en);
+    const tool = (action, glyph, label, content = '') =>
+        `<button type="button" data-stage="${action}" aria-label="${esc(label)}" title="${esc(label)}">${glyph ? wbIcon(glyph) : ''}${content}</button>`;
+    const views = () => ({
+        isometric:text('透视图','Perspective'), front:text('前视图','Front'), back:text('后视图','Back'),
+        left:text('左视图','Left'), right:text('右视图','Right'), top:text('俯视图','Top'), bottom:text('仰视图','Bottom')
+    });
+    function layers() {
+        const names = {
+            visual:text('外观网格','Visual meshes'), labels:text('关节标识','Joint labels'), jointAxes:text('关节轴','Joint axes'),
+            linkFrames:text('连杆坐标系','Link frames'), com:text('质心与总质心','Centers of mass'),
+            inertia:text('惯性椭球','Inertial ellipsoids'), collision:text('碰撞网格','Collision meshes')
+        };
+        return `<div class="model-toolbar" aria-label="${text('模型图层','Model layers')}">${Object.entries(names).map(([key,title]) =>
+            `<label><input type="checkbox" role="switch" data-model-layer="${key}" ${state.modelLayers[key]?'checked':''}>${title}</label>`).join('')}</div>`;
+    }
+    function options() {
+        const core = state.modelInertiaSource === 'core';
+        const label = text('显示与惯性','Display and inertia');
+        return `<details class="model-display-options stage-layers">
+            <summary aria-label="${label}" title="${label}">${wbIcon('layers')}</summary>
+            <div class="model-display-options-body"><div class="stage-layer-slot"></div>
+            <div class="layer-actions"><button id="model-layers-all" class="tree-action">${t('allLayers')}</button><button id="model-layers-none" class="tree-action">${t('noLayers')}</button></div>
+            <span class="inertia-source-options" role="group" aria-label="${text('惯性数据来源','Inertia source')}">
+                <span>${text('惯性来源','Inertia source')}</span>
+                <label><input type="radio" name="model-inertia-source" value="urdf" data-model-inertia-source ${core?'':'checked'}>${text('Link 原始','Link / URDF')}</label>
+                <label><input type="radio" name="model-inertia-source" value="core" data-model-inertia-source ${core?'checked':''}>${text('Core 约简','Core reduced')}</label>
+            </span>
+            <span class="model-legend"><i class="legend-frame"></i>XYZ <i class="legend-axis"></i>Axis <span id="model-com-legend"><i class="${core?'legend-effective':'legend-com'}"></i>${core?'Core COM':'Link COM'}</span><i class="legend-total-com"></i>Total COM</span>
+            </div></details>`;
+    }
+    function objectInfo() {
+        const data = state.modelData, link = data?.model.links.find(item=>item.name===state.modelSelection);
+        const joint = data?.model.joints.find(item=>item.name===state.modelSelection || item.child===link?.name);
+        const row = (label,value) => `<div>${label}<b>${esc(value)}</b></div>`;
+        const limit=joint?.limit;
+        return `<div class="stage-summary"><div><strong>${esc(state.modelSelection||data?.profile||'—')}</strong><small>URDF</small></div>
+            ${link && Number.isFinite(link.inertial?.mass) ? row(text('质量','Mass'),link.inertial.mass.toFixed(4)+' kg') : ''}
+            ${joint ? row(text('关节','Joint'),link ? joint.name : joint.type) : row(text('参考系','Frame'),data?.native.config.base_frame||'—')}
+            ${Number.isFinite(limit?.lower)&&Number.isFinite(limit?.upper) ? row(text('运动范围','Range'),[limit.lower,limit.upper].map(v=>jointDisplayValue(v,joint.name,'position',1)).join(' ~ ')) : ''}
+            </div><details class="stage-details"><summary>${text('详细属性','Detailed properties')}</summary>${modelInspectorHtml()}</details>`;
+    }
+    function poses(config) {
+        const {joint_names:names,tool_frame:tool,urdf_fingerprint:urdf}=config;
+        const key='serialarm-preview-poses:'+JSON.stringify([profileWorkspaceIdentity(),urdf,names,tool]);
+        let items=[];
+        try {
+            const stored=JSON.parse(localStorage.getItem(key)||'[]');
+            if(Array.isArray(stored))items=stored.filter(p=>typeof p?.name==='string'&&Array.isArray(p.q)&&
+                p.q.length===names.length&&p.q.every(Number.isFinite)).slice(0,20);
+        } catch { /* Malformed local drafts should not prevent model inspection */ }
+        return {key,items};
+    }
+    function previewPending(pending) {
+        const shelf=document.querySelector('.stage-shelf');
+        if(!shelf)return;
+        shelf.setAttribute('aria-busy',String(pending));
+        shelf.querySelector('[type=submit]').disabled=pending||profileSelectionLocked();
+        for(const slider of document.querySelectorAll('[data-model-joint]')){
+            const percent=value=>Math.max(0,Math.min(100,(value-slider.min)/(slider.max-slider.min)*100))+'%';
+            slider.style.setProperty('--start',percent(Math.min(0,slider.valueAsNumber)));
+            slider.style.setProperty('--end',percent(Math.max(0,slider.valueAsNumber)));
+        }
+    }
+    function bindShelf(grid) {
+        const shelf=grid.querySelector('.stage-shelf');
+        if(!shelf)return;
+        const config=state.modelData.native.config;
+        const input=shelf.querySelector('input'), list=shelf.querySelector('.stage-poses');
+        const same=(a,b)=>a.length===b.length&&a.every((n,i)=>Math.abs(b[i]-n)<1e-8);
+        const populate=()=>{
+            const {items}=poses(config);
+            list.replaceChildren();
+            shelf.querySelector('output').textContent=items.length;
+            for(const [index,item] of items.entries()){
+                const entry=document.createElement('button');
+                entry.type='button';entry.disabled=profileSelectionLocked();
+                entry.title=item.name;
+                entry.innerHTML=`<small>${String(index+1).padStart(2,'0')}</small><span>${esc(item.name)}</span>`;
+                if(/^data:image\/webp;base64,[A-Za-z0-9+/=]+$/.test(item.preview)){
+                    const image=document.createElement('img');image.src=item.preview;image.alt='';entry.append(image);
+                }
+                entry.setAttribute('aria-pressed',String(same(item.q,state.modelPositions)));
+                entry.onclick=()=>{
+                    if(profileSelectionLocked())return;
+                    const fields=[...grid.querySelectorAll('[data-model-joint]')];
+                    const values=config.joint_names.map((name,i)=>item.q[i]*jointDisplaySpec(name).factor);
+                    if(fields.length!==values.length||values.some((v,i)=>v<+fields[i].min-1e-6||v>+fields[i].max+1e-6)){
+                        toast(text('已存姿态超出模型预览范围','Saved pose is outside the model limits'),true);return;
+                    }
+                    state.modelPositions=item.q.slice();
+                    fields.forEach((field,i)=>{
+                        field.value=values[i];
+                        $('model-joint-number-'+i).value=values[i].toFixed(3);
+                        $('joint-value-'+i).textContent=jointDisplayValue(item.q[i],config.joint_names[i]);
+                    });
+                    for(const b of list.children)b.setAttribute('aria-pressed',String(b===entry));
+                    queuePreview();
+                };
+                list.append(entry);
+            }
+            list.hidden=!items.length;
+        };
+        shelf.onsubmit=event=>{
+            event.preventDefault();
+            const name=input.value.trim(), q=state.modelPositions.slice();
+            if(!name||profileSelectionLocked()||shelf.getAttribute('aria-busy')==='true')return;
+            if(!same(q,state.modelData.native.state.positions)||!modelView?.drawable()||modelView.container!==$('model-viewport')){
+                toast(text('请等待模型完成预览','Wait for the model preview to finish'));return;
+            }
+            const {key,items}=poses(config);
+            try {
+                const canvas=document.createElement('canvas');
+                canvas.width=168;canvas.height=120;
+                const scale=Math.min(168/modelView.canvas.width,120/modelView.canvas.height);
+                const width=scale*modelView.canvas.width,height=scale*modelView.canvas.height;
+                if(!modelView.renderOnce())return;
+                canvas.getContext('2d').drawImage(modelView.canvas,(168-width)/2,(120-height)/2,width,height);
+                const preview=canvas.toDataURL('image/webp',.86);
+                localStorage.setItem(key,JSON.stringify([{name,q,preview},...items.filter(item=>item.name!==name)].slice(0,20)));
+                input.value='';populate();
+            } catch(error){toast(error,true);}
+        };
+        grid.addEventListener('input',event=>{
+            if(event.target.matches('[data-model-number],[data-model-joint]'))list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+        });
+        $('model-zero')?.addEventListener('click',()=>list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false'));
+        populate();
+        previewPending(false);
+    }
+    function html(empty, action) {
+        const data=state.modelData, spec=data?.native.config;
+        const name=stationTargetLabel() || state.config.profile || '—';
+        const chain=spec ? esc(spec.base_frame)+wbIcon('arrow-right')+esc(spec.tool_frame) : '';
+        const labels=views();
+        const axes=['X','Y','Z'].map((axis,i)=>`<g><line x1="31" y1="31"></line><circle r="3"></circle><circle r="9"></circle><text dy=".35em">${axis}</text></g>`).join('');
+        return `<section class="model-review">
+        <div class="model-workspace">
+            <aside class="model-tree" aria-label="${text('模型对象','Model objects')}"><div class="stage-parts">${modelTreeHtml()}</div></aside>
+            <section class="model-center"><div class="stage-surface">
+                <div id="model-viewport">${empty}</div>
+                <div class="stage-identity">
+                    <strong title="${esc(name)}">${esc(name)}</strong>
+                    ${spec?`<small>${spec.joint_names.length} DOF</small><div>${chain}</div>`:''}
+                </div>
+                <div class="model-tools stage-float">
+                    <details class="stage-views"><summary>${wbIcon('box')}<span>${labels.isometric}</span>${wbIcon('chevron-down')}</summary>
+                    <div>${Object.entries(labels).map(([key,label])=>tool('view-'+key,'',label,label)).join('')}</div></details>
+                    ${options()}${stationTreeHtml()}
+                    ${tool('focus','maximize',text('专注视图','Focus view'))}
+                </div>
+                <div class="stage-edit stage-float">
+                    ${tool('rotate','rotate-3d',text('旋转视角','Orbit'))}
+                    ${tool('pan','hand',text('平移视图','Pan'))}
+                    ${tool('fit','scan',text('适应视图','Fit model'))}
+                    ${tool('camera','camera',text('导出模型图片','Save model image'))}
+                </div>
+                <svg class="stage-axis" viewBox="0 0 62 62" aria-hidden="true">${axes}</svg>
+                <div class="stage-point" hidden><span>TCP</span></div>
+                <div class="stage-coordinates stage-float" title="${text('基座坐标系','Base frame')}">
+                    ${wbIcon('crosshair')}<b>TCP</b>
+                    ${['X','Y','Z'].map(axis=>`<span>${axis}<output>—</output></span>`).join('')}<small>mm</small>
+                </div>
+                <div class="stage-zoom stage-float">${tool('out','minus',text('缩小','Zoom out'))}${tool('reset','',text('重置缩放','Reset zoom'),'100%')}${tool('in','plus',text('放大','Zoom in'))}</div>
+            </div>
+            ${spec?`<form class="stage-shelf"><div>
+                <strong>${text('姿态库','Pose library')}</strong><output></output>
+                <input maxlength="40" required aria-label="${text('姿态名称','Pose name')}" placeholder="${text('姿态名称','Pose name')}">
+                <button type="submit" class="button" ${profileSelectionLocked()?'disabled':''}>${wbIcon('bookmark-plus')}${text('保存姿态','Save pose')}</button>
+            </div><div class="stage-poses"></div></form>`:''}
+            </section>
+            <aside class="model-inspector" aria-label="${text('检视器','Inspector')}">
+                ${tool('dismiss','x',text('关闭检视器','Close inspector'))}
+                <header><strong>${text('模型结构','Model structure')}</strong>
+                    <button id="model-show-all" title="${t('showAllObjects')}">${wbIcon('eye')}${text('全部显示','Show all')}</button>
+                    <button id="model-hide-all" title="${t('hideAllObjects')}" aria-label="${t('hideAllObjects')}">${wbIcon('eye-off')}</button></header>
+                <div class="stage-body">
+                    <div class="stage-tree-slot"></div>
+                    <div class="stage-object">${objectInfo()}</div>
+                    <div class="stage-inspector-slot">${layers()}</div>
+                    <div class="stage-reload">${action}</div>
+                </div>
+                <details class="joint-preview model-pose-controls" id="model-pose-preview">
+                    <summary class="joint-preview-head">${wbIcon('sliders-horizontal')}<b>${text('编辑姿态','Edit pose')}</b></summary>
+                    <div class="model-pose-body"><p class="hint">${text('仅用于模型预览','Model preview only')}</p>${modelPoseActions()}<div class="model-pose-joints">${modelJointHtml()}</div></div>
+                </details>
+            </aside>
+        </div></section>`;
+    }
+
+    // Move the original controls so selections, keyboard focus and layer states remain shared
+    function layout(grid) {
+        const tree=grid.querySelector(':scope > .model-tree'), slot=grid.querySelector('.stage-tree-slot');
+        if (!slot) return;
+        const parts=grid.querySelector('.stage-parts'), detached=grid.dataset.layoutTree==='true';
+        const target=detached?tree:slot;
+        if (parts.parentElement!==target) target.append(parts);
+        slot.classList.toggle('model-tree',!detached);
+        for(const [name,glyph] of [['tree','panel-left'],['inspector','panel-right']]){
+            const b=grid.querySelector(`[data-layout-action="${name}"]`);
+            if(!b||b.querySelector('svg'))continue;
+            b.title=b.textContent;b.setAttribute('aria-label',b.title);b.innerHTML=wbIcon(glyph);
+        }
+    }
+    function bind() {
+        const grid=document.querySelector('.model-workspace'), panel=$('model-pose-preview');
+        if(!grid||!panel)return;
+        bindShelf(grid);
+        for(const input of grid.querySelectorAll('[data-model-number]')){
+            const i=Number(input.dataset.modelNumber);
+            const name=state.modelData.native.config.joint_names[i];
+            const stage=text('预览','Preview')+' J'+(i+1);
+            const nudge=(sign,icon)=>{
+                const button=document.createElement('button');
+                button.type='button';button.className='stage-step';button.innerHTML=wbIcon(icon);
+                button.title=stage+' '+name+' '+(sign>0?'+':'−')+'1'+jointDisplaySpec(name).unit;
+                button.setAttribute('aria-label',button.title);
+                button.onclick=()=>{
+                    input.value=Number(input.value)+sign;
+                    input.dispatchEvent(new Event('input',{bubbles:true}));
+                    input.dispatchEvent(new Event('change',{bubbles:true}));
+                };
+                return button;
+            };
+            input.before(nudge(-1,'minus'));
+            input.parentElement.append(nudge(1,'plus'));
+            const tag=document.createElement('span');tag.textContent='J'+(i+1);
+            tag.className='stage-joint-tag';$('model-joint-label-'+i).prepend(tag);
+        }
+        const dismiss=grid.querySelector('[data-stage=dismiss]');
+        dismiss.onclick=()=>grid.querySelector('[data-layout-action=inspector]')?.click();
+        const options=grid.querySelector('.stage-layers');
+        const toolbar=grid.querySelector('.model-toolbar');
+        const summaries=[...grid.querySelectorAll('.model-tools details')];
+        for(const item of summaries)item.addEventListener('toggle',()=>{
+            if(item.open)for(const other of summaries)if(other!==item)other.open=false;
+            if(item===options)grid.querySelector(item.open?'.stage-layer-slot':'.stage-inspector-slot').append(toolbar);
+        });
+        grid.addEventListener('click',e=>{
+            for(const item of summaries)if(!item.contains(e.target))item.open=false;
+        });
+        grid.addEventListener('keydown',e=>{
+            if(e.key!=='Escape')return;
+            const open=summaries.find(item=>item.open);
+            if(open){open.open=false;open.querySelector('summary').focus();}
+            else if(grid.hasAttribute('data-focus'))grid.querySelector('[data-stage=focus]').click();
+            else if(grid.dataset.layoutCompact==='true'&&grid.dataset.layoutInspector==='true')dismiss.click();
+        });
+        panel.addEventListener('toggle',()=>{
+            panel.querySelector('b').textContent=panel.open?text('返回模型结构','Model structure'):text('编辑姿态','Edit pose');
+        });
+    }
+    function attach(view) {
+        const host=view.container, grid=host.closest('.model-workspace');
+        if(!grid)return;
+        const root=host.parentElement, data=state.modelData, cfg=data.native.config, query=selector=>root.querySelector(selector);
+        const coords=root.querySelectorAll('.stage-coordinates output'), marker=query('.stage-point');
+        const axes=[...root.querySelectorAll('.stage-axis g')];
+        const controls=view.controls, camera=view.camera;
+        const controller=new AbortController(), {signal}=controller;
+        const initialDistance=camera.position.distanceTo(controls.target);
+        const initialButton=controls.mouseButtons.LEFT;
+        const setPan=pan=>{
+            controls.mouseButtons.LEFT=pan ? controls.mouseButtons.RIGHT : initialButton;
+            query('[data-stage=rotate]').setAttribute('aria-pressed',String(!pan));
+            query('[data-stage=pan]').setAttribute('aria-pressed',String(pan));
+            host.classList.toggle('stage-pan',pan);
+        };
+        setPan(false);
+        const assign=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+        const draw=()=>{
+            const m=camera.matrixWorldInverse.elements;
+            axes.forEach((group,i)=>{
+                const [line,back,dot,label]=group.children,x=m[i*4]*21,y=-m[i*4+1]*21;
+                line.setAttribute('x2',31+x);line.setAttribute('y2',31+y);
+                for (const [item,sign] of [[back,-1],[dot,1]]) {item.setAttribute('cx',31+sign*x);item.setAttribute('cy',31+sign*y);}
+                label.setAttribute('x',31+x);label.setAttribute('y',31+y);
+            });
+            const point=view.poseFrames?.get(cfg.tool_frame)?.position;
+            const pos=point&&view.projectReference(point);
+            marker.hidden=!pos;
+            if(pos){marker.style.left=pos[0]+'%';marker.style.top=pos[1]+'%';marker.classList.toggle('flip',pos[0]>78);marker.classList.toggle('below',pos[1]<17);}
+            const base=data.native.state.frames.find(frame=>frame.name===cfg.tool_frame)?.position;
+            coords.forEach((node,i)=>assign(node,Number.isFinite(base?.[i])?(base[i]*1000).toFixed(1):'—'));
+            assign(query('[data-stage=reset]'),Math.round(initialDistance*100/camera.position.distanceTo(controls.target))+'%');
+        };
+        const fit=()=>{
+            view.resetView({immediate:reducedMotion()});
+            assign(query('.stage-views summary span'),views().isometric);
+        };
+        // Keep the camera target stable and reserve space for the floating tools on narrow stages
+        const frameStage=()=>{
+            const width=host.clientWidth, height=host.clientHeight;
+            if(!width||!height)return;
+            const inset=Math.max(24, Math.min(68, (880-width)*.22));
+            const scale=Math.min(width/height, Math.max(.56, 1-2*inset/height));
+            camera.setViewOffset(width*scale,height*scale,width*(scale-1)/2,height*(scale-1)/2,width,height);
+            view.requestRender();
+        };
+        const bounds=new ResizeObserver(frameStage);
+        bounds.observe(host);
+        frameStage();
+        const gl=view.renderer;
+        const save=()=>{
+            const canvas=document.createElement('canvas');
+            canvas.width=view.canvas.width;canvas.height=view.canvas.height;
+            const ctx=canvas.getContext('2d');
+            ctx.fillStyle=getComputedStyle(root).getPropertyValue('--sky');ctx.fillRect(0,0,canvas.width,canvas.height);
+            view.renderOnce();ctx.drawImage(view.canvas,0,0);
+            canvas.toBlob(blob=>{
+                if(!blob)return;
+                const url=URL.createObjectURL(blob), a=document.createElement('a');
+                a.href=url;a.download=state.config.profile.replace(/[^a-z0-9_一-鿿-]+/gi,'_')+'-model.png';a.click();
+                setTimeout(()=>URL.revokeObjectURL(url),5000);
+            });
+        };
+        root.addEventListener('click',event=>{
+            const button=event.target.closest('[data-stage]');
+            if(!button)return;
+            const action=button.dataset.stage;
+            if(action.startsWith('view-')){
+                const key=action.slice(5);
+                view.setCameraView(key,null,{immediate:reducedMotion()});
+                assign(query('.stage-views summary span'),views()[key]);
+                query('.stage-views').open=false;
+            }
+            if(action==='rotate'||action==='pan')setPan(action==='pan');
+            if(action==='fit')fit();
+            if(action==='camera')save();
+            if(['in','out','reset'].includes(action)){
+                const dir=camera.position.clone().sub(controls.target);
+                const goal=action==='reset'?initialDistance:dir.length()*(action==='in'?.8:1.25);
+                view.smoothZoom.cancel();view.cameraTransition.move(dir,goal,controls.target,reducedMotion());view.requestRender();
+            }
+            if(action==='focus'){
+                const focus=grid.toggleAttribute('data-focus');
+                button.setAttribute('aria-pressed',String(focus));
+                button.innerHTML=wbIcon(focus?'minimize':'maximize');
+                view.resize();
+            }
+        },{signal});
+        let down;
+        view.canvas.addEventListener('pointerdown',e=>{down=e.button===0?[e.clientX,e.clientY]:null;},{signal});
+        view.canvas.addEventListener('click',e=>{
+            if (!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>4)return;
+            const name=view.pickVisibleLink(e.clientX,e.clientY);
+            const item=name&&grid.querySelector(`[data-model-select="${CSS.escape(name)}"]`);
+            if(!item)return;
+            if(!item.getClientRects().length&&grid.dataset.layoutInspector==='false'&&!grid.hasAttribute('data-focus'))grid.querySelector('[data-layout-action=inspector]')?.click();
+            if(state.modelSelection!==name)item.click();
+            item.scrollIntoView({block:'nearest',behavior:'instant'});
+        },{signal});
+        view.canvas.addEventListener('dblclick',fit,{signal});
+        function detach(){
+            bounds.disconnect();camera.clearViewOffset();
+            controller.abort();controls.mouseButtons.LEFT=initialButton;
+            gl.setClearAlpha(1);
+            host.classList.remove('stage-ready','stage-pan');
+            view.referenceDisplay=null;
+        }
+        view.referenceDisplay={draw,detach};
+        gl.setClearAlpha(0);
+        host.classList.add('stage-ready');
+    }
+    function editPose(){
+        const grid=document.querySelector('.model-workspace');
+        if(!grid || !$('model-pose-preview'))return;
+        if(grid.hasAttribute('data-focus'))grid.querySelector('[data-stage=focus]').click();
+        if(grid.dataset.layoutInspector==='false')grid.querySelector('[data-layout-action=inspector]')?.click();
+        $('model-pose-preview').open=true;
+        $('model-pose-preview').scrollTop=0;
+        $('model-joint-number-0')?.focus({preventScroll:true});
+    }
+    return {html,layout,objectInfo,bind,attach,poses,editPose,previewPending};
+})();

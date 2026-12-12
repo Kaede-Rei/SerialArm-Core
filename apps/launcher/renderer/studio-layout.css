@@ -135,7 +135,7 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 #page .workspace-preview-disclosure[data-layout-preview-managed] { scroll-margin-block:12px; }
 #page .workspace-preview-disclosure[data-layout-preview-managed] > summary::before { flex:none; margin-inline:2px 5px; }
 #page .workspace-preview-disclosure[data-layout-preview-managed][open] > summary::before { transform:rotate(45deg); }
-#page [data-layout-preview-managed][data-layout-dock="side"][data-layout-open="true"][data-layout-expanded="false"] > .workspace-preview-disclosure:not([data-layout-preview-moving]) {
+#page [data-layout-preview-managed][data-layout-dock="side"][data-layout-open="true"][data-layout-expanded="false"] > .workspace-preview-disclosure {
   position:sticky;
   inset-block-start:0;
   max-height:var(--layout-preview-scroll-height,100dvh);
@@ -162,16 +162,25 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 [data-layout-preview-managed][data-layout-expanded="true"] .studio-layout-tools [data-layout-action="dock"] {
   display:none;
 }
-.workspace-preview-anchor { min-width:0; pointer-events:none; }
-#page .studio-workspace [data-layout-preview-managed] > .workspace-preview-disclosure[data-layout-preview-moving] {
-  position:absolute; grid-area:auto; z-index:6; inset:0 auto auto 0; margin:0;
-  transform:translate(var(--layout-preview-x),var(--layout-preview-y));
-  width:var(--layout-preview-width); height:var(--layout-preview-height);
+/* Do not propagate each animation sample through the model and task trees */
+@property --layout-preview-x { syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --layout-preview-y { syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --layout-preview-fade { syntax:"<length>"; inherits:false; initial-value:0px; }
+@property --layout-task-inset { syntax:"<length>"; inherits:false; initial-value:0px; }
+#page [data-layout-preview-managed]:has(> [data-layout-preview-moving]) {
+  overflow:clip;
 }
-#page [data-layout-preview-managed] > [data-layout-preview-moving]::details-content { content-visibility:visible; }
-#page [data-layout-preview-managed] > [data-layout-preview-moving] > .workspace-preview-body { display:flex; overflow:clip; }
+#page .studio-workspace [data-layout-preview-managed] > .workspace-preview-disclosure[data-layout-preview-moving] {
+  z-index:6;
+  transform:translate(var(--layout-preview-x),var(--layout-preview-y));
+  opacity:calc(1 - var(--layout-preview-fade) / 100px);
+  will-change:transform,opacity;
+}
+#page [data-layout-preview-managed] > [data-layout-preview-moving="close"]::details-content { content-visibility:visible; }
+#page [data-layout-preview-managed]:has(> [data-layout-preview-moving="close"]) > .studio-layout-divider { visibility:hidden; }
 #page [data-layout-preview-managed] > .studio-workspace-task[data-layout-task-moving] {
-  width:var(--layout-task-width); translate:0 var(--layout-task-y);
+  grid-column:1/-1;
+  clip-path:inset(-4px var(--layout-task-inset) -4px -4px);
 }
 /* On short, narrow workspaces the chrome becomes two compact control rows so
    both the task and the actual model remain visible without hiding safety actions. */
