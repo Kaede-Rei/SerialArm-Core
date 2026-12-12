@@ -618,7 +618,7 @@ function profileLibraryRow(item, index, prefix) {
     const actions=(chainId='')=>picker?'':shortcut('setup','sliders-horizontal',busyText('配置参数','Configure'),chainId)+shortcut('export','download',busyText('导出已保存的配置','Export saved settings'),chainId);
     return `<li class="robot-manager-row ${current ? 'is-current' : ''}${external ? ' has-file-reference' : ''}${multiple ? ' has-control-chains' : ''}" data-library-row data-search="${esc(searchText)}">
         <button type="button" class="robot-row-open" ${trigger} ${picker&&current&&!multiple?'aria-current="true"':''}>
-            <span class="robot-row-avatar">${artwork?`<img class="wb-arm" alt="" src="brand/${artwork}.webp">`:robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong><small title="${esc(modelFile||source)}">${esc(modelFile||(!external?source:studioFileName(source)))}</small></span>
+            <span class="robot-row-avatar">${artwork?`<img class="wb-arm" alt="" src="brand/${artwork}.webp">`:robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong>${modelFile||picker?`<small title="${esc(modelFile||source)}">${esc(modelFile||(!external?source:studioFileName(source)))}</small>`:''}</span>
             ${picker?'':`<span class="dv-model"><span>${multiple?esc(caption):frames}</span><small>${multiple?esc(busyText('独立控制链','Separate control chains')):esc(summary)}</small></span>`}
             <span class="readiness-chip ${libraryStateClass(item.readiness?.state)}">${readinessStateText(item.readiness?.state)}</span>
             <span class="robot-switch-label">${caption}${picker&&current&&!multiple?wbIcon('check'):icon('arrow')}</span>
@@ -1766,9 +1766,9 @@ function newArmStagesHtml() {
 }
 function lifecyclePage() {
     const view=onboardingState();
-    const action=view.view==='overview'
-        ? `<button id="ready-refresh" class="button">${icon('refresh')}${busyText('刷新检查','Refresh checks')}</button>`
-        : `<button type="button" class="button" data-onboarding-view="overview">${busyText('返回接入流程','Back to commissioning')}</button>`;
+    const refresh=`<button id="ready-refresh" class="button">${icon('refresh')}${busyText('刷新检查','Refresh checks')}</button>`;
+    const action=view.view==='overview' ? refresh
+        : `${view.view==='task'?refresh:''}<button type="button" class="button" data-onboarding-view="overview">${busyText('返回接入流程','Back to commissioning')}</button>`;
     const station = activeStation();
     const mount = station && !station.standalone && view.view === 'overview' ? window.serialArmStations.mountHtml(station, stationSelection.groupId) : '';
     return pageHead(pageLabel(),'',action)+`<div class="readiness-workspace onboarding-workspace">${mount}${newArmStagesHtml()}</div>`;
@@ -2840,6 +2840,27 @@ function profileChanges() {
     for(const key of ['core','hardware','profile_entry'])visit(saved[key],editor[key],[key]);
     for(const [id,error] of Object.entries(state.profileFieldErrors || {}))if(!changes.some(item=>item.id===id))changes.push({path:id.split('.'),id,before:profileGet(saved,id.split('.')),after:state.profileRawInputs?.[id],group:profileGroupForField(id),error});
     return changes;
+}
+function syncProfileEditor(editor) {
+    const previous=state.profileEditor;
+    state.capabilityProfile=structuredClone(editor);
+    state.capabilityProfileError='';
+    if(previous) {
+        const changed=['core_sha','hardware_sha','profile_sha','core_path','hardware_path','profile_path']
+            .some(key=>previous[key]!==editor[key]);
+        if(!changed)return;
+        // Retain the original revision so a pending draft cannot overwrite an external edit
+        if(profileChanges().length) {
+            state.profileError=busyText('磁盘配置已变更，当前草稿已保留，请核对后点击还原以重新加载',
+                'Configuration changed on disk. Your draft is intact. Review it before resetting to reload');
+            return;
+        }
+    }
+    state.profileInteractionGoal=null;
+    state.profileEditor=editor;
+    state.profileDirty=false;
+    state.profileReviewSelection=[];
+    clearProfileFormState();
 }
 function profileAssignPath(root,path,value) {
     let target=root;
@@ -10631,10 +10652,10 @@ async function completeNavigation(request) {
             const readiness = await api.request('readiness', { config }); if (!current()) return;
             state.readiness = readiness;
         }
-        if (['profile_setup','hardware','studio_directory'].includes(page) && state.config.profile && !state.profileEditor) {
+        if (['profile_setup','hardware','studio_directory'].includes(page) && state.config.profile &&
+            (!state.profileEditor || (previousPage!==page && state.profileEditor.core_sha))) {
             const editor = await api.request('profile_editor_load', { config }); if (!current()) return;
-            state.profileInteractionGoal = null; state.profileEditor = editor;
-            state.profileDirty = false; clearProfileFormState();
+            syncProfileEditor(editor);
         }
         if (['run', 'model', 'workbench', 'geometry', 'calibration', 'diagnostics','hardware','profile_setup','lifecycle','events','studio_directory'].includes(page)) await operation(inspect);
         if (!current()) return;
@@ -10651,7 +10672,7 @@ async function completeNavigation(request) {
         }
         if (['workbench','calibration'].includes(page)) {
             state.capabilityProfile = null; state.capabilityProfileError = '';
-            try { const editor = await api.request('profile_editor_load', { config }); if (!current()) return; state.capabilityProfile = editor; if(!state.profileEditor)state.profileEditor=structuredClone(editor); }
+            try { const editor = await api.request('profile_editor_load', { config }); if (!current()) return; syncProfileEditor(editor); }
             catch (error) { state.capabilityProfileError = error.message || String(error); }
         }
         if (['model', 'workbench', 'geometry', 'calibration','profile_setup','lifecycle','hardware'].includes(page) && !state.modelData && state.info?.available?.model) await operation(() => loadModelData());
@@ -10767,7 +10788,7 @@ function bindPage() {
     document.querySelectorAll('[data-commissioning-path]').forEach(button=>button.onclick=()=>switchCommissioningPath(button.dataset.commissioningPath));
     if ($('approve-gain-mode')) $('approve-gain-mode').onclick = showGainAdmission;
     if ($('ready-control')) $('ready-control').onclick = () => studioNavigate('workbench:control');
-    if ($('ready-refresh')) $('ready-refresh').onclick = () => operation(async()=>{state.readiness=await api.request('readiness',{config:state.config});render();});
+    if ($('ready-refresh')) $('ready-refresh').onclick = () => operation(async()=>{if(await recheckCommissioningFeedback())render();});
     if ($('profile-return-ready')) $('profile-return-ready').onclick = () => operation(returnToPreparation);
     document.querySelectorAll('[data-profile-complete]').forEach(button=>button.onclick=()=>completeProfileFields(button.dataset.profileComplete));
     document.querySelectorAll('[data-profile-group]').forEach(button => button.onclick = () => {

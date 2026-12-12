@@ -232,9 +232,7 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
         if (page === 'workbench' || page === 'profile_setup') {
             try {
                 const editor = await api.request('profile_editor_load', { config });
-                state.capabilityProfile = editor;
-                if (!state.profileEditor) state.profileEditor = structuredClone(editor);
-                state.capabilityProfileError = '';
+                syncProfileEditor(editor);
             } catch (error) {
                 if (page === 'profile_setup') throw error;
                 state.capabilityProfileError = error.message;

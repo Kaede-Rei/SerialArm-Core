@@ -9,7 +9,14 @@ function commissioningFeedbackState(step) {
     const offline = snapshot.write_enabled === false || snapshot.backend === 'mock' ||
         (snapshot.write_enabled == null && connection.write_enabled === false);
     const error = state.commissioningFeedbackError || '';
-    const blockers = connection.feedback_blockers || [];
+    const runtime = state.profileEditor?.core?.control?.runtime;
+    const saved = state.profileEditor?.saved_values?.core?.control?.runtime;
+    const draftOnly = runtime?.write_enabled === true && saved?.write_enabled === false;
+    const blockers = (connection.feedback_blockers || []).map(item =>
+        item.id === 'hardware_access' && draftOnly ? { ...item,
+            message: '硬件命令写入仅在草稿中开启，请先审阅并保存这项改动',
+            message_en: 'Hardware writes are enabled only in the draft. Review and save this change first'
+        } : item);
     const status = (tone, label, description, action = '', actionLabel = '', details = {}) => ({
         tone, label, description, action, actionLabel, blockers, error, ...details
     });

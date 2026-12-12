@@ -411,6 +411,25 @@ async function testCommissioningViews(){
  const location=()=>JSON.parse(document.querySelector('.setup-highlight [data-profile-field]')?.dataset.profileField || '[]').join('.');
  assert(state.profileGroup==='motion'&&location()==='core.control.runtime.control_path','Configure execution path opens and highlights the path selector');
  await returnToPreparation();
+ const access=['core','control','runtime','write_enabled'];
+ const accessTarget={page:'profile_setup',group:'motion',field:access.join('.')};
+ const original=await read(),external=structuredClone(original);
+ external.core.control.runtime.write_enabled=false;
+ await api.request('profile_editor_save',{config:state.config,payload:{...external,selected_paths:[access]}});
+ await openSetupTarget(accessTarget);
+ assert(location()===access.join('.')&&state.profileEditor.core.control.runtime.write_enabled===false&&
+    state.profileEditor.core_sha!==original.core_sha,'reopening a clean editor refreshes the hardware write switch after an external save');
+ document.querySelector('.setup-highlight [data-profile-field]').click();
+ const draft=state.profileEditor;
+ await returnToPreparation();
+ onboardingOpenTask('model_connection','MIT');
+ await $('ready-refresh').onclick();
+ assert(document.querySelector('[data-feedback-blockers]')?.textContent.includes('草稿')&&state.profileEditor===draft,'a draft-only ON explains why disk access is still off');
+ await openSetupTarget({...accessTarget,commissioning_task:'model_connection',commissioning_path:'MIT'});
+ await saveProfileSelected([access]);
+ assert(state.page==='lifecycle'&&(await read()).core.control.runtime.write_enabled===true&&
+    !state.readiness.connection_readiness.feedback_blockers.some(item=>item.id==='hardware_access'),'saving ON removes the hardware access blocker and returns to the task');
+ onboardingState().view='overview';render();
  const before=await writes();
  await switchPath('MIT');
  state.session={state:'running',mode:'workbench'};render();
@@ -447,6 +466,9 @@ async function testCommissioningViews(){
  await switchPath('MIT');assert(!!document.querySelector('[data-commissioning-task=gravity_verification]'),'switching back restores the configured path task');
  const stale=state.profileEditor;
  await api.fixtureReadiness('clear_tracking_limits');
+ await openSetupTarget(accessTarget);
+ assert(state.profileEditor===stale&&state.profileError.includes('草稿')&&profileChanges().length>0,'external edits preserve the draft, conflict warning and original revision');
+ await returnToPreparation();
  await switchPath('CSP');
  assert(state.profileEditor===stale&&state.readiness.commissioning.selected_path==='MIT'&&(await read()).core.control.runtime.control_path==='MIT'&&document.querySelector('[data-commissioning-path=MIT].active'),'a disk conflict keeps the draft, checklist, selection and stored path unchanged');
  if(priorityErrorOpen)acknowledgePriorityError();

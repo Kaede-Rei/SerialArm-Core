@@ -46,7 +46,7 @@ class Inspector:
         return {'profile': 'review', 'profile_file': str(profile_path), 'hardware_plugin': 'test_backend',
                 'resources': {'core': str(core_path), 'hardware': str(hardware_path), 'description': core['model']['urdf_path']},
                 'checks': [{'name': key, 'ok': True} for key in ('core', 'hardware', 'description')],
-                'fingerprint': hashlib.sha256(core_path.read_bytes()).hexdigest(), 'write_enabled': True, 'devices': []}
+                'fingerprint': hashlib.sha256(core_path.read_bytes()).hexdigest(), 'write_enabled': core['control']['runtime']['write_enabled'], 'devices': []}
     def validate_model_config(self, *args): return {'valid': True}
     def profiles(self, _config): return {'profile_file': str(profile_path)}
 
