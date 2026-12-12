@@ -3405,16 +3405,32 @@ async function preloadProfileModel() {
     const source = state.modelData || await loadModelData();
     if (!source || state !== owner || stationSelection !== selection || graphicsState.effectiveMode === 'rescue') return;
     const station = activeStation();
-    const reference = station ? await stationDetailedPreview(station,selection,source,'comparison') : null;
-    if (state !== owner || stationSelection !== selection || state.modelData !== source) return;
-    const payload = reference?.payload || source;
+    const initial = standalonePreviewPayload(station,source);
+    const current = () => state === owner && stationSelection === selection && state.modelData === source;
+    let sceneError;
+    const scene = station ? stationDetailedPreview(station,selection,source,'comparison',initial)
+        .catch(error => { sceneError = error; throw error; }) : null;
+    const payload = initial || (await scene)?.payload || source;
+    if (!current()) return;
     const host = previewRetentionHost(), record = previewRecord(host,payload);
     try {
-        const view = await prepareModelPreview(payload,host);
+        // Keep the view hidden until both geometry and the native scene sample are ready
+        const [view,reference] = await Promise.all([prepareModelPreview(payload,host),scene]);
+        if (!current() || graphicsState.current !== record || (reference && stationPreview.record?.comparison !== reference)) {
+            if (initial && modelView?.payload === initial) disposeModelPreview();
+            return;
+        }
         if (!view && record.fault) throw Object.assign(new Error(record.fault.message),{category:record.fault.category});
+        if (view && modelView === view && view.container === host) {
+            if (initial) view.updatePose(reference.native);
+            view.pause();
+        }
+    } catch (error) {
+        if (initial && (modelView?.payload === initial || modelPreviewPreparation?.payload === initial)) disposeModelPreview();
+        if (!current() || graphicsState.current !== record) return;
+        if (error !== sceneError) failModelPreview(record,error,null,error.category === 'model'?'model':'renderer');
+        throw error;
     }
-    catch (error) { if (state === owner && stationSelection === selection && state.modelData === source) failModelPreview(record,error,null,error.category === 'model'?'model':'renderer'); throw error; }
-    if (modelView?.payload === payload && modelView.container === host) modelView.pause();
 }
 async function preloadAvailableProfileModel() {
     if (!state.info?.available?.model) return null;

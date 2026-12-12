@@ -19,7 +19,7 @@ app.whenReady().then(async()=>{
  const allowed=new Set(meshes);let reads=0;
  ipcMain.handle('ghost-fixture-resource',(_event,file)=>{
   if(!allowed.has(file))throw Error('Unexpected fixture resource');reads++;
-  return {data:fs.readFileSync(file).toString('base64'),extension:'.stl'};
+  return {data:baseline ? fs.readFileSync(file).toString('base64') : Uint8Array.from(fs.readFileSync(file)).buffer,extension:'.stl'};
  });
  fs.writeFileSync(path.join(temporary,'preload.cjs'),"const{contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('ghostFixture',{read:file=>ipcRenderer.invoke('ghost-fixture-resource',file)});");
  fs.writeFileSync(path.join(temporary,'index.html'),'<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; style-src \'self\' \'unsafe-inline\'; script-src \'self\';"><style>body{margin:0;background:#f5f5f7}#view{width:100vw;height:100vh}</style></head><body><div id="view"></div><script type="module" src="fixture.mjs"></script></body></html>');
@@ -74,6 +74,14 @@ app.whenReady().then(async()=>{
  window.ghostResult=output;
  window.ghostCleanup=async()=>{
   if(!${baseline}){
+   // Outside the timed section, compare crease and boundary ordering byte for byte
+   for(const [mesh,outline] of view.ghostEdges){
+    const expected=new THREE.EdgesGeometry(mesh,25);
+    const original=new Uint8Array(expected.getAttribute('position').array.buffer);
+    const actual=new Uint8Array(outline.getAttribute('position').array.buffer);
+    check(original.length===actual.length&&original.every((x,i)=>actual[i]===x),'Worker preserves exact Three.js outlines');
+    expected.dispose();
+   }
    const oldEdges=[...view.ghostEdges.values()];let disposedEdges=0;for(const edge of oldEdges)edge.addEventListener('dispose',()=>disposedEdges++);
    const primitive={model:{links:[{name:'replacement',visuals:[{geometry:{type:'box',size:[.1,.1,.1]},origin:{}}]}],joints:[]},native:{state:{frames:[{name:'replacement',position:[0,0,0],quaternion:[0,0,0,1]}]}}};
    check(await view.setModel(primitive),'Replacement model prepares its own resources');

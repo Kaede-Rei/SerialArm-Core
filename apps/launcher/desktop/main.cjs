@@ -341,16 +341,20 @@ async function start() {
         clipboard.writeText(text);
         return true;
     });
-    ipcMain.handle('launcher:model-resource', (event, file) => {
+    ipcMain.handle('launcher:model-resource', async (event, file) => {
         trusted(event);
         if (typeof file !== 'string' || file.length > 8192 || /[\0\n]/.test(file)) throw new Error('Invalid model resource path');
         const resolved = path.resolve(file);
         const extension = path.extname(resolved).toLowerCase();
         if (!['.stl', '.glb'].includes(extension)) throw new Error('Unsupported model resource type');
         if (!allowedModelResources.has(resolved) && !sceneModelResources.has(resolved)) throw new Error('Model resource was not resolved by the active model');
-        const stat = fs.statSync(resolved);
+        const stat = await fs.promises.stat(resolved);
         if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('Model resource is unavailable or too large');
-        return { path: resolved, extension, data: fs.readFileSync(resolved).toString('base64') };
+        const bytes = await fs.promises.readFile(resolved);
+        // Only expose this file, even if Node allocated the Buffer from a shared pool
+        const data = bytes.byteLength === bytes.buffer.byteLength ? bytes.buffer
+            : bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        return { path: resolved, extension, data };
     });
     ipcMain.handle('launcher:terminal-menu', (event, options = {}) => {
         trusted(event);

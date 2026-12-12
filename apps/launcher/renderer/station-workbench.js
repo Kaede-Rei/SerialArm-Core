@@ -374,7 +374,16 @@ function stationReferenceInput(reference, positions = null) {
     return input;
 }
 
-async function stationDetailedPreview(station, selection, source, slot) {
+// A standalone arm uses its own URDF at the origin. Its geometry is known
+// before the collision scene is built, unlike a composed station
+function standalonePreviewPayload(station, source) {
+    if (!station?.standalone || station.models.length !== 1 || station.groups.length !== 1 ||
+        stationPreview.record?.stationId === station.id) return null;
+    const model = station.models[0];
+    return stationCombinedModel(station, source.native.state.frames, {source, modelId:model.id, mount:model.mount});
+}
+
+async function stationDetailedPreview(station, selection, source, slot, initialPayload = null) {
     const record = await ensureStationScene(station);
     const group = station.groups.find(item => item.id === selection.groupId);
     const existing = record[slot];
@@ -383,7 +392,7 @@ async function stationDetailedPreview(station, selection, source, slot) {
     // needs its own pose, such as an edited pose in the model inspector.
     const other = record[slot === 'viewer' ? 'comparison' : 'viewer'];
     const shared = other && other.source === source && other.groupId === group.id
-        ? other.shared : {payload:null};
+        ? other.shared : {payload:initialPayload};
     const index = station.models.findIndex(item => item.id === group.model);
     const reference = {record, shared, source, groupId: group.id, modelId: group.model,
         mount: station.models[index].mount || {xyz: [0.6 * index, 0, 0], rpy: [0, 0, 0]}};
@@ -397,6 +406,7 @@ async function stationDetailedPreview(station, selection, source, slot) {
         reference.frames = frames;
         reference.native = stationReferenceNative(source?.native, frames, reference.modelId);
         reference.payload = shared.payload ||= stationCombinedModel(record.scene, frames, reference);
+        if (initialPayload && reference.payload === initialPayload) initialPayload.native = reference.native;
         return reference;
     }).catch(error => {
         if (record[slot] === reference) delete record[slot];

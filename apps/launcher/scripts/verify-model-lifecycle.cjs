@@ -41,6 +41,8 @@ function fixtureApi(){
    if(name==='model'){if(flags.modelError)throw Error('Fixture native model load failure');return {...structuredClone(data.model),profile:arg.config.profile};}
    if(name==='model_preview')return structuredClone(data.model.native);
    if(name==='scene_configure'){
+    while(flags.holdScene)await new Promise(resolve=>setTimeout(resolve,10));
+    if(flags.sceneError)throw Error('Fixture scene configuration failure');
     scene={revision:1,models:arg.models.map(({id})=>({id,model:data.model.model})),
      groups:arg.groups.map(({id,model})=>({id,model,write_enabled:false,joints:data.model.model.joints.filter(joint=>joint.controlled)}))};
     return scene;
@@ -50,7 +52,7 @@ function fixtureApi(){
    if(name==='hardware_inspect')return {plugin:'serial_arm_hardware_damiao',drivers:[]};
    return fail(name);
   },
-  modelResource:async(file)=>{const p=path.resolve(file);if(!data.model.mesh_files.includes(p))return fail('modelResource outside fixture');reads[p]=(reads[p]||0)+1;await new Promise(r=>setTimeout(r,12));if(flags.resourceError)throw Error('Fixture mesh read failure');return {path:p,extension:path.extname(p).toLowerCase(),data:fs.readFileSync(p).toString('base64')};},
+  modelResource:async(file)=>{const p=path.resolve(file);if(!data.model.mesh_files.includes(p))return fail('modelResource outside fixture');reads[p]=(reads[p]||0)+1;await new Promise(r=>setTimeout(r,12));if(flags.resourceError)throw Error('Fixture mesh read failure');return {path:p,extension:path.extname(p).toLowerCase(),data:Uint8Array.from(fs.readFileSync(p)).buffer};},
   graphics:{status:async()=>({effectiveMode:mode,requestedMode:mode,requiresRestart:false,status:'ready'}),report:async()=>({}),setMode:async(value)=>{mode=value;return {};}},
   fixtureStats:async()=>({calls,reads}),fixtureFlags:async(value)=>{flags={...flags,...value};},
   fixtureViewport:async(size)=>ipcRenderer.invoke('lifecycle-fixture-viewport',size),
@@ -216,10 +218,16 @@ async function verifyLifecycle(){
  check(previousLegacy.disposed&&state.config.profile==='fixture_model_copy'&&modelView?.payload.profile===state.config.profile&&modelView.paused,'Legacy Profile selector also preloads the selected model');
  const beforeRefresh=modelView,beforeRefreshStats=await serialArm.fixtureStats();await refreshProfiles();await settle();
  check(modelView===beforeRefresh&&JSON.stringify((await serialArm.fixtureStats()).reads)===JSON.stringify(beforeRefreshStats.reads),'Legacy Profile refresh reuses unchanged preloaded geometry');
+ await serialArm.fixtureFlags({holdScene:true});
  const scopedOpen=blockingOperation('Opening Profile',()=>openLibraryEntry('scoped'));
  await new Promise(r=>setTimeout(r,45));
  check(!document.querySelector('#operation-overlay').hidden&&/Preloading/.test(document.querySelector('#operation-message').textContent),
   'Opening a scoped Profile shows preload while resources are read');
+ const waitUntil=performance.now()+2500;
+ while(total(await serialArm.fixtureStats())===total(beforeRefreshStats)&&performance.now()<waitUntil)await new Promise(r=>setTimeout(r,15));
+ check(total(await serialArm.fixtureStats())>total(beforeRefreshStats)&&state.blockingBusy&&modelView?.paused,
+  'Standalone mesh reads overlap pending scene configuration without showing a view');
+ await serialArm.fixtureFlags({holdScene:false});
  await scopedOpen; const scopedView=modelView,scopedCanvas=modelView?.canvas;
  check(state.page==='lifecycle'&&stationSelection&&scopedView?.modelLoaded&&scopedView.paused,
   'Scoped Profile opens with its paused scene renderer prepared');
@@ -231,6 +239,11 @@ async function verifyLifecycle(){
  check(JSON.stringify(stats.reads)===JSON.stringify(scopedStats.reads)&&stats.calls.filter(c=>c.name==='scene_configure').length===1,
   'Scoped navigation reuses prepared scene and mesh resources');
  check(stats.calls.every(c=>allowed.includes(c.name)),'Fixture makes only isolated read-only requests, no device command',stats.calls.filter(c=>!allowed.includes(c.name)));
+ await goto('lifecycle'); invalidateStationScene();
+ await serialArm.fixtureFlags({sceneError:true});
+ const sceneError=await preloadAvailableProfileModel();
+ check(sceneError?.message.includes('Fixture scene configuration failure')&&!modelView&&!graphicsState.current?.fault,
+  'Scene failure discards the pending preview without reporting a renderer fault');
  clearInterval(fixtureFreshness);
  return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, explicitly selected Electron SwiftShader'};
  function positionsZero(){return studioUiData.editor.joint_names.map(()=>0);}

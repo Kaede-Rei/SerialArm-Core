@@ -5,13 +5,6 @@ import {SmoothModelZoom} from './model-camera-zoom.mjs';
 import {ModelCameraTransition} from './model-camera-transition.mjs';
 import {gravityComMarkers} from './gravity-com-geometry.mjs';
 
-const decode = value => {
-  const raw = atob(value);
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; ++i) bytes[i] = raw.charCodeAt(i);
-  return bytes.buffer;
-};
-
 // URDF RPY is a fixed-axis rotation Rz(yaw) * Ry(pitch) * Rx(roll)
 const originQuaternion = rpy => {
   const [roll, pitch, yaw] = rpy || [0, 0, 0];
@@ -372,19 +365,24 @@ export class SerialArmModelView {
     });
   }
 
-  async meshResource(file,generation) {
+  async meshResource(file,generation,outline) {
     if(!this.meshGeometryCache.has(file)) {
       const pending=(async()=>{
         const resource=await this.resourceReader(file);
         if(this.disposed || generation!==this.modelGeneration || resource.extension!=='.stl')return {resource};
-        const prepared=await this.geometryJob({kind:'stl',resource:resource.data});
+        const bytes=resource.data;
+        const prepared=await this.geometryJob({kind:'stl',resource:bytes,outline},[bytes]);
         if(this.disposed || generation!==this.modelGeneration)return {resource};
         const geometry=new THREE.BufferGeometry();
         for(const [name,attribute] of Object.entries(prepared.geometry.attributes))
           geometry.setAttribute(name,new THREE.BufferAttribute(attribute.array,attribute.itemSize,attribute.normalized));
         if(prepared.geometry.index)geometry.setIndex(new THREE.BufferAttribute(prepared.geometry.index.array,1));
-        const edges=new THREE.BufferGeometry();edges.setAttribute('position',new THREE.BufferAttribute(prepared.edges,3));
-        this.ghostEdges.set(geometry,edges);
+        // Collision-only meshes need no outline. A later visual using the
+        // same STL can still prepare its edges through prepareGhostEdges
+        if(prepared.edges) {
+          const edges=new THREE.BufferGeometry();edges.setAttribute('position',new THREE.BufferAttribute(prepared.edges,3));
+          this.ghostEdges.set(geometry,edges);
+        }
         return {resource:{extension:resource.extension},geometry};
       })();
       this.meshGeometryCache.set(file,pending);
@@ -510,12 +508,12 @@ export class SerialArmModelView {
       else if (g.type === 'cylinder') object = new THREE.Mesh(new THREE.CylinderGeometry(g.radius, g.radius, g.length, 32), material(item.rgba, collision));
       else if (g.type === 'sphere') object = new THREE.Mesh(new THREE.SphereGeometry(g.radius, 32, 18), material(item.rgba, collision));
       else if (g.type === 'mesh') {
-        const loaded=await this.meshResource(g.path,generation),resource=loaded.resource;
+        const loaded=await this.meshResource(g.path,generation,!collision),resource=loaded.resource;
         if (!current()) return;
         if (resource.extension === '.stl') {
           object = new THREE.Mesh(loaded.geometry, material(item.rgba, collision));
         } else if (resource.extension === '.glb') {
-          const data = decode(resource.data);
+          const data = resource.data;
           const gltf = await new Promise((resolve,reject)=>new GLTFLoader().parse(data, '', resolve, reject)); object = gltf.scene;
           if (!current()) { disposeObject(object); return; }
           // The URDF material owns the display appearance; release the imported
