@@ -449,6 +449,41 @@ class Inspector:
         probe = Path(prefix) / 'bin' / 'serial_arm_rl_probe'
         return probe if probe.is_file() and os.access(probe, os.X_OK) else None
 
+    @staticmethod
+    def _rl_chain_configured(root, model):
+        """Mirror RL's base-to-tool selection without launching the comparison probe"""
+        names = model.get('joint_names')
+        base, tool = model.get('base_frame'), model.get('tool_frame')
+        if (root.tag != 'robot' or not isinstance(names, list) or not names
+                or not all(isinstance(v, str) and v for v in (base, tool, *names))
+                or len(set(names)) != len(names) or base == tool):
+            return False
+        links = {link.get('name') for link in root.findall('link')}
+        if base not in links or tool not in links:
+            return False
+        incoming = {}
+        for joint in root.findall('joint'):
+            parent, child = joint.find('parent'), joint.find('child')
+            if (parent is None or child is None or parent.get('link') not in links
+                    or child.get('link') not in links or child.get('link') in incoming):
+                return False
+            incoming[child.get('link')] = (parent.get('link'), joint)
+        # RL maps by name and fixes unselected axes, so neither XML order nor
+        # unrelated branches of a multi-chain robot constrain the selection
+        remaining, visited = set(names), set()
+        while tool != base:
+            if tool not in incoming or tool in visited:
+                return False
+            visited.add(tool)
+            tool, joint = incoming[tool]
+            if joint.find('mimic') is not None:
+                return False
+            if joint.get('type') in ('revolute', 'continuous', 'prismatic'):
+                remaining.discard(joint.get('name'))
+            elif joint.get('type') != 'fixed':
+                return False
+        return not remaining
+
     def compare_rl(self, config, positions=None, fingerprint=None):
         probe = self.rl_probe(self.manifest())
         if not probe:
@@ -759,31 +794,37 @@ class Inspector:
         except ValueError:
             moveit_configured = False
         moveit_installed = ros_installed and bool(moveit_package and ament_ready(moveit_package))
+        urdf_path = (core.get('model') or {}).get('urdf_path')
+        model_path = (Path(resources['core']).parent / urdf_path).resolve() if isinstance(urdf_path, str) and urdf_path else None
+        rl_installed = bool(self.rl_probe(m))
+        rl_configured = False
+        joint_units = {}
+        if model_path and model_path.is_file():
+            try:
+                root = ET.parse(model_path).getroot()
+                rl_configured = self._rl_chain_configured(root, core['model'])
+                for node in root.findall('joint'):
+                    linear = node.get('type') == 'prismatic'
+                    joint_units[node.get('name')] = {'position': 'm' if linear else 'rad',
+                        'velocity': 'm/s' if linear else 'rad/s', 'effort': 'N' if linear else 'Nm'}
+            except ET.ParseError:
+                pass
         available = {
             'terminal': terminal_installed and terminal_configured,
             'model': okay.get('core', False) and bool(self.model_probe()),
-            'rl': okay.get('core', False) and bool(self.rl_probe(m)),
+            'rl': rl_installed and rl_configured,
             'workbench': okay.get('core', False) and bool(self.machine_terminal())
                          and (write_enabled is False or okay.get('hardware', False) and not connection_problem),
             'hardware': ros_installed and ros_configured and ros_packages and not adapter_problems['hardware'],
         }
         available['moveit'] = available['hardware'] and moveit_configured and moveit_installed and not adapter_problems['moveit']
         adapter_status = {
+            'rl': {'installed': rl_installed, 'configured': rl_configured},
             'terminal': {'installed': terminal_installed, 'configured': terminal_configured},
             'hardware': {'installed': ros_installed, 'configured': ros_configured},
             'moveit': {'installed': moveit_installed, 'configured': ros_configured and moveit_configured},
         }
-        model_path = (Path(resources['core']).parent / core['model']['urdf_path']).resolve() if core.get('model') else None
         model_digest = hashlib.sha256(model_path.read_bytes()).hexdigest() if model_path and model_path.is_file() else ''
-        joint_units = {}
-        if model_path and model_path.is_file():
-            try:
-                for node in ET.parse(model_path).getroot().findall('joint'):
-                    linear = node.get('type') == 'prismatic'
-                    joint_units[node.get('name')] = {'position': 'm' if linear else 'rad',
-                        'velocity': 'm/s' if linear else 'rad/s', 'effort': 'N' if linear else 'Nm'}
-            except ET.ParseError:
-                pass
         correction = (core.get('model') or {}).get('gravity_correction_path')
         correction_path = (Path(resources['core']).parent / correction).resolve() if correction else None
         correction_digest = hashlib.sha256(correction_path.read_bytes()).hexdigest() if correction_path and correction_path.is_file() else ''
@@ -791,8 +832,8 @@ class Inspector:
             preview_files.update(Path(value) for value in (c['profile_file'], listing['profile_file'], config_entry,
                                  *resources.values()) if value)
             preview_files.add(self.root / '.install/manifest.json')
-            if core.get('model'):
-                preview_files.add(Path(resources['core']).parent / core['model']['urdf_path'])
+            if model_path:
+                preview_files.add(Path(resources['core']).parent / urdf_path)
             if correction:
                 preview_files.add(Path(resources['core']).parent / correction)
         identity_config = {key: value for key, value in c.items() if key not in ('chain_id', 'device_id', 'legacy_default')}

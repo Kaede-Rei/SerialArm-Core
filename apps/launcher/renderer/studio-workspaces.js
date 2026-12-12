@@ -36,6 +36,7 @@ const studioPages = {
     curves: {label:['轨迹曲线','Trajectory curves'], parent:'observation', layout:'directory'},
     events: {label:['事件与故障','Events & faults'], parent:'observation', layout:'monitor'},
     native: {label:['原生调用','Native interfaces'], parent:'integration', layout:'directory'},
+    rl: {label:['RL 适配','Robotics Library (RL)'], parent:'integration', layout:'directory'},
     'run:hardware': {label:['ROS2 接入','ROS2 integration'], parent:'integration', layout:'task'},
     'run:moveit': {label:['MoveIt 联调','MoveIt commissioning'], parent:'integration', layout:'task'},
     delivery: {label:['配置与结果交付','Configuration & results'], parent:'integration', layout:'directory'},

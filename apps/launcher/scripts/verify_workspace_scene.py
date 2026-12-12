@@ -85,6 +85,38 @@ class WorkspaceSceneTests(unittest.TestCase):
             'groups': [{'id': id_, 'model': model, 'config': self.config[profile]} for id_, model, profile in groups],
         })['revision']
 
+    def test_rl_availability_tracks_the_selected_chain(self):
+        inspector = Inspector(ROOT)
+        manifest = Path(self.config['left']['profile_file'])
+        entries = yaml.safe_load(manifest.read_text())['profiles']
+        shared = {'description': entries['left']['description'], 'chains': {
+            side: {'name': side, 'core': entries[side]['core'], 'hardware': {}} for side in ('left', 'right')}}
+        manifest.write_text(yaml.safe_dump({'profiles': {'dual': shared}}))
+        path = manifest.parent / 'fixture/left.yaml'
+        core = yaml.safe_load(path.read_text())
+        original = core['model']
+
+        def check(side, expected, installed=True):
+            with patch.object(inspector, 'rl_probe', return_value=installed):
+                result = inspector.inspect({**self.config['left'], 'profile': 'dual', 'chain_id': side})
+            self.assertEqual(result['adapter_status']['rl'], {'configured': expected, 'installed': installed})
+            self.assertEqual(result['available']['rl'], expected and installed)
+
+        check('left', True, installed=False)
+        for changes, expected in [
+                ({'base_frame': 'torso', 'joint_names': ['l_j7', 'l_j2']}, True),
+                ({'base_frame': 'l_link2', 'joint_names': ['l_j4']}, True),
+                ({'joint_names': ['right_mount']}, False), ({'joint_names': ['r_j1']}, False),
+                ({'joint_names': ['l_j1', 'l_j1']}, False), ({'joint_names': 'l_j1'}, False),
+                ({'tool_frame': None}, False), ({'base_frame': 'unknown'}, False),
+                ({'base_frame': 'torso', 'joint_names': ['left_mount']}, False)]:
+            with self.subTest(changes=changes):
+                path.write_text(yaml.safe_dump({**core, 'model': {**original, **changes}}))
+                check('left', expected)
+        check('right', True)
+        (path.parent / 'shared.urdf').write_text('<robot>')
+        check('right', False)
+
     def test_single_arm_and_independent_reused_names(self):
         version = self.configure([('A', 'split')], [('a', 'A', 'split')])
         result = self.probe.sample({'revision': version, 'models': {'A': placement(0)},

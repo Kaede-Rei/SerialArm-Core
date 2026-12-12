@@ -23,7 +23,75 @@ function studioRevealFromClick(event) {
 }
 document.addEventListener('click',studioRevealFromClick);
 
+function studioRlStatus() {
+    const adapter=state.info?.adapter_status?.rl;
+    if (state.info?.available?.rl) {
+        if (profileSelectionLocked()) return [busyText('会话占用','Session active'),'neutral'];
+        return [busyText('可离线对照','Ready for offline comparison'),'ready'];
+    }
+    if (adapter?.installed===false) return [busyText('未安装','Not installed'),'warning'];
+    if (adapter?.configured===false) return [busyText('模型待配置','Model required'),'warning'];
+    return [busyText('未就绪','Not ready'),'neutral'];
+}
+function studioRlAdvice(info) {
+    return info.adapter_status?.rl?.installed===false?
+        busyText('安装时选择 Robotics Library 组件或添加 --with-rl，然后重新打开 Studio','Select Robotics Library during installation or add --with-rl, then reopen Studio'):
+        !info.available?.rl?busyText('请检查当前控制链的 Core 配置和 URDF','Check the Core configuration and URDF for the selected chain'):
+        profileSelectionLocked()?busyText('结束运行会话后可进行离线对照','End the active session before comparing offline'):
+        busyText('对照 Core 与 RL 的工具位姿及雅可比矩阵，不连接设备','Compare Core and RL tool poses and Jacobians offline');
+}
+function studioRlPose() {
+    return state.modelData && state.modelPositions.length ? busyText('当前预览','Current preview') : busyText('模型零位','Model zero');
+}
+function refreshRlComparison() {
+    const button=$('model-rl-check'), [label,tone]=studioRlStatus();
+    button.disabled=button.hasAttribute('aria-busy') || tone!=='ready';
+    const panel=button.closest('.rl-comparison');
+    if (!panel) return;
+    const badge=panel.querySelector('.integration-status');
+    if (badge.dataset.tone!==tone || badge.textContent!==label) {
+        badge.dataset.tone=tone;
+        badge.textContent=label;
+        panel.querySelector('.hint').textContent=studioRlAdvice(state.info || {});
+    }
+    const pose=panel.querySelector('[data-rl-pose]');
+    if (pose.textContent!==studioRlPose()) {
+        pose.textContent=studioRlPose();
+        $('model-rl-result').replaceChildren();
+    }
+}
+function studioRlContent() {
+    const [label,tone]=studioRlStatus(), info=state.info||{}, model=info.model_identity || {};
+    const rows=items=>`<dl class="integration-native-interfaces">${items.map(([name,value,pose])=>
+        `<div><dt>${esc(name)}</dt><dd><code${pose?' data-rl-pose':''}>${esc(value || '—').replaceAll('::','::<wbr>')}</code></dd></div>`).join('')}</dl>`;
+    return `<div class="studio-integration studio-integration-child"><div class="integration-child-grid">
+        <section class="integration-child-surface rl-comparison">
+            <header><span class="integration-symbol">${icon('model')}</span><h2>Robotics Library</h2>
+                <span class="integration-status" data-tone="${tone}">${esc(label)}</span></header>
+            <p class="hint">${esc(studioRlAdvice(info))}</p>
+            ${rows([['Profile',info.profile || state.config.profile],
+                [busyText('控制链','Chain'),[model.base_frame,model.tool_frame].filter(Boolean).join(' → ')],
+                [busyText('关节顺序','Joint order'),Array.isArray(model.joint_names)?model.joint_names.join(' · '):''],
+                [busyText('对照姿态','Pose'),studioRlPose(),true]])}
+            <div class="integration-child-actions">
+                <button type="button" id="model-rl-check" class="button primary" aria-controls="model-rl-result" ${tone==='ready'?'':'disabled'}>${busyText('RL 离线对照','Offline RL check')}</button>
+                ${studioRouteButton('model','button',busyText('模型预览','Model preview'))}
+            </div>
+            <div id="model-rl-result" role="status"></div>
+        </section>
+        <section class="integration-child-surface">
+            <header><span class="integration-symbol">${icon('adapter')}</span><h2>${busyText('C++ 适配接口','C++ adapter')}</h2></header>
+            ${rows([['CMake','find_package(serial_arm_rl CONFIG REQUIRED)'],
+                [busyText('链接目标','Link target'),'serial_arm::rl'],
+                [busyText('运动学','Kinematics'),'serial_arm::robotics_library::Kinematics'],
+                ['RL HAL','serial_arm::robotics_library::JointDevice']])}
+            <p class="hint">${busyText('HAL 默认只读，位置参考需由控制循环显式接入','HAL is read-only by default. The control loop must explicitly accept position references')}</p>
+            <div class="integration-child-actions">${studioRouteButton('native')}${studioRouteButton('delivery')}</div>
+        </section>
+    </div></div>`;
+}
 function studioIntegrationContent(route) {
+    if(route==='rl')return studioRlContent();
     if(route==='native'){
         const interfaces=[
             ['C++','serial_arm::load_robot_profile_core'],
@@ -65,13 +133,18 @@ function studioIntegrationRunHtml(mode) {
 }
 function studioIntegrationOverview() {
     const links=studioCatalog('integration',[
-        [busyText('调用与联调','Interfaces and integration'),['terminal','hardware','moveit'].map(studioIntegrationNode)],
+        [busyText('调用与联调','Interfaces and integration'),['terminal','rl','hardware','moveit'].map(studioIntegrationNode)],
         [busyText('导出','Export'),[studioCatalogEntry('delivery',busyText('配置文件、实验结果和接入记录','Configuration, experiments and commissioning records'))]]
     ],'studio-integration');
     return links+`<details class="wb-adapters"><summary>${busyText('接入状态与配置文件','Adapter status and configuration')}</summary>
         ${studioAdapterStatus()}${studioIntegrationFiles(null)}</details>`;
 }
 function studioIntegrationNode(mode) {
+    if(mode==='rl'){
+        const [label,tone]=studioRlStatus();
+        return studioCatalogEntry('rl',busyText('Robotics Library 运动学对照与 C++ 接口','Kinematics comparison and C++ adapter'),
+            `<span class="integration-status" data-tone="${tone}">${esc(label)}</span>`);
+    }
     const info=state.info || {},adapter=info.adapter_status?.[mode] || {};
     const native=mode==='terminal',ros=mode==='hardware';
     const route=native?'native':`run:${mode}`;
@@ -121,8 +194,8 @@ function studioIntegrationFiles(destination = 'delivery') {
     </section>`;
 }
 function studioAdapterStatus(mode = null) {
-    const modes=mode?[mode]:['terminal','hardware','moveit'];
-    return `<dl class="studio-adapter-status">${modes.map(key=>`<div><dt>${esc(studioPageLabel('run:'+key))}</dt><dd>${studioAdapterChecks(key)}</dd></div>`).join('')}</dl>`;
+    const modes=mode?[mode]:['terminal','rl','hardware','moveit'];
+    return `<dl class="studio-adapter-status">${modes.map(key=>`<div><dt>${esc(studioPageLabel(key==='rl'?'rl':'run:'+key))}</dt><dd>${studioAdapterChecks(key)}</dd></div>`).join('')}</dl>`;
 }
 function studioAdapterChecks(mode) {
     const info=state.info || {},session=state.session || {};
@@ -132,10 +205,13 @@ function studioAdapterChecks(mode) {
     const specs=[
         [busyText('组件','Component'),status(adapter.installed,busyText('已安装','Installed'),busyText('未安装','Unavailable'))],
         [busyText('配置','Configuration'),status(adapter.configured,busyText('已关联','Linked'),busyText('待完善','Incomplete'))],
+    ];
+    if(mode==='rl')specs.push([busyText('离线对照','Offline comparison'),studioRlStatus()[0]]);
+    else specs.push(
         [busyText('启动检查','Launch check'),info.available?.[mode]?busyText('通过','Passed'):info.unavailable_reasons?.[mode]||busyText('条件未满足','Unavailable')],
         [busyText('进程','Process'),running?t(session.state):busyText('未运行','Not running')],
         [busyText('设备连接','Device connection'),running?busyText('查看进程输出','See process output'):unread],
-        [busyText('联调验证','Integration check'),unread],
-    ];
+        [busyText('联调验证','Integration check'),unread]
+    );
     return `<dl>${specs.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`;
 }

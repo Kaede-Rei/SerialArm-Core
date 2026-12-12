@@ -12,7 +12,7 @@ const workbenchNavigation = (() => {
         'calibration:gravity_verify':'scale','calibration:response':'activity',parking:'park',
         observation:'activity','workbench:monitor':'activity','calibration:observation':'gauge',events:'list',
         hardware:'cpu','hardware:driver':'cable','hardware:mapping':'workflow',diagnostics:'activity',
-        integration:'cable',native:'code','run:terminal':'terminal','run:hardware':'network','run:moveit':'waypoints',
+        integration:'cable',native:'code',rl:'workflow','run:terminal':'terminal','run:hardware':'network','run:moveit':'waypoints',
         delivery:'download',settings:'settings-2', about:'info'
     };
     const groups = [['library','lifecycle','profile_setup'],['models','motion','observation','hardware','integration']];

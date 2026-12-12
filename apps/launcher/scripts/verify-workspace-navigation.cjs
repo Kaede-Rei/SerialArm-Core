@@ -167,6 +167,39 @@ async function verifyWorkspaces(){
  await studioNavigate('about');await waitForPage('about');
  await openSettings();await openSettings();await waitForPage('models');
  await studioNavigate('integration');
+ {
+  const original=api.request, originalInfo=state.info;
+  const requests=[];
+  try {
+   const info=structuredClone(state.info);
+   info.available.rl=true;info.adapter_status.rl={installed:true,configured:true};
+   info.model_identity={base_frame:'base_link',tool_frame:'tool0',joint_names:state.modelData.native.config.joint_names};
+   info.fingerprint='rl-fixture';state.info=info;render();
+   api.request=async(name,payload)=>{
+    if(name!=='rl_compare')return original(name,payload);
+    requests.push(payload);
+    return {rl_version:'0.7.0',base_frame:'base_link',tool_frame:'tool0',within_tolerance:true,position_error_m:0,rotation_error_rad:0,jacobian_error:1e-15};
+   };
+   assert(!!document.querySelector('.studio-integration [data-studio-route="rl"]'),'Integration directory includes Robotics Library');
+   await document.querySelector('.studio-integration [data-studio-route="rl"]').onclick();await waitForPage('rl');
+   assert(!!document.querySelector('#breadcrumb [data-studio-route="integration"]')&&!!document.querySelector('#railbody [data-studio-route="rl"]')&&!$('launch-session'),'RL is a navigable offline tool and has no process launcher');
+   await $('model-rl-check').onclick();
+   assert(requests.length===1&&requests[0].fingerprint===info.fingerprint&&JSON.stringify(requests[0].positions)===JSON.stringify(state.modelPositions)&&
+     $('model-rl-result').querySelector('.passed')&&$('model-rl-result').querySelectorAll('b').length===3,'RL uses current preview and reports three metrics',{requests,model:!!state.modelData,positions:state.modelPositions,html:$('model-rl-result').innerHTML});
+   state.session.state='running';statusUI();
+   assert($('model-rl-check').disabled,'Active session blocks RL');
+   state.session.state='idle';statusUI();
+   assert(!$('model-rl-check').disabled,'End of session restores offline RL without reloading the page');
+   state.session.state='idle';state.info.available.rl=false;state.info.adapter_status.rl.installed=false;render();
+   assert($('model-rl-check').disabled&&document.querySelector('.rl-comparison').textContent.includes('--with-rl'),'Missing RL has an installation hint');
+   await studioNavigate('integration');
+   key('k',{ctrlKey:true});$('wb-query').value='robotics library';$('wb-query').dispatchEvent(new Event('input'));
+   assert($('wb-results').querySelector('[data-jump="rl"]'),'English search locates RL in Chinese UI');
+   $('wb-query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await waitForPage('rl');
+   assert(requests.length===1,'Navigation never executes RL automatically');
+  } finally {api.request=original;state.session.state='idle';state.info=originalInfo;}
+  await studioNavigate('integration');
+ }
  await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
  assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
  document.querySelector('#page [data-studio-route="delivery"]').click();await waitForPage('delivery');

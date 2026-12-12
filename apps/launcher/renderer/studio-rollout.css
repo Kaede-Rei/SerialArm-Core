@@ -22,6 +22,9 @@
 .integration-child-surface > header h2,.studio-settings-surface > header h2 { margin:0; font-size:16px; font-weight:600; }
 .integration-child-surface > header .integration-symbol,.studio-settings-surface > header .integration-symbol { flex:none; }
 .integration-child-surface > .hint { margin:10px 0 12px; }
+.rl-comparison > header { flex-wrap:wrap; }
+.rl-comparison .integration-status { margin-inline-start:auto; }
+.rl-comparison #model-rl-result:not(:empty) { margin:16px 0 0; overflow-wrap:anywhere; }
 .integration-native-interfaces { display:grid; gap:0; margin:12px 0 14px; }
 .integration-native-interfaces > div { display:grid; grid-template-columns:minmax(55px,auto) minmax(0,1fr); gap:8px 16px; align-items:baseline; padding:10px 0; border-block-end:1px solid var(--line); }
 .integration-native-interfaces dt { font-weight:600; }
@@ -50,6 +53,7 @@
 .terminal-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; margin-inline-start:auto; }
 @container integration (min-width:800px) {
   .integration-child-grid { grid-template-columns:minmax(0,1fr) minmax(270px,34%); }
+  .integration-child-grid:has(> .rl-comparison) { grid-template-columns:minmax(0,1fr) minmax(320px,40%); }
   .integration-child-grid .integration-files > dl { grid-template-columns:minmax(0,1fr); }
 }
 

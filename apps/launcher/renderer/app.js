@@ -539,6 +539,7 @@ function statusUI() {
     if($('workspace-serial-port'))refreshConnectionPortControls();
     const process=$('studio-open-process');
     if(process){process.hidden=!['terminal','hardware','moveit'].includes(state.session?.mode)||!active();}
+    if ($('model-rl-check')) refreshRlComparison();
     if($('studio-run-status'))$('studio-run-status').innerHTML=studioAdapterStatus(state.mode);
     const sidebar = $('sidebar-runtime'); if (sidebar) sidebar.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>${busyText(ready?'原生运行时已安装':'原生运行时未安装',ready?'Native runtime installed':'Native runtime unavailable')}<small>${esc(state.info?.profile || state.config.profile || '—')}</small><small>${state.backendError ? esc(localizedError(state.backendError)) : busyText('原生运行时', 'Native runtime')}</small>`;
     const env = $('env-pill'); if (env) env.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>Core ${t(ready ? 'ready' : 'unavailable')}`;
@@ -1714,7 +1715,7 @@ function onboardingOverviewHtml() {
                     <section class="wb-inspection">
                         ${onboardingTaskButton(step,{index:String(index+1),compact:true,path})}
                         ${commissioningConditionsHtml(step,{readOnly:true,modelOnly:phase[0]==='description'})}
-                    </section>`).join(''):`${studioAdapterStatus(state.mode)}${studioRouteButton('integration','button primary')}`}
+                    </section>`).join(''):`${studioAdapterStatus()}${studioRouteButton('integration','button primary')}`}
                 <footer data-commissioning-group="optional">
                     ${evidence.length?`<details><summary>${busyText('检查记录','Inspection records')} · ${evidence.length}</summary>${evidence.map(step=>onboardingTaskButton(step,{compact:true,path})).join('')}</details>`:`<span class="hint">${busyText('尚无检查记录','No inspection records yet')}</span>`}
                     ${next?`<button class="button primary" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(next.control_path || path)}">${next.completed||next.view_only?busyText('查看任务','View task'):busyText('继续此任务','Continue task')}</button>`:''}
@@ -3518,13 +3519,16 @@ async function compareModelKinematics() {
     const button = $('model-rl-check'), output = $('model-rl-result');
     if (!button || !output || button.disabled || profileSelectionLocked()) return;
     const model = state.modelData, context = profileRequestContext(), fingerprint = state.info?.fingerprint;
-    if (!model || !state.modelPositions.length) return;
-    const positions = state.modelPositions.slice();
+    if (!state.info?.available?.rl) return;
+    const preview = !!model && state.modelPositions.length>0;
+    if (!preview && studioRouteKey()!=='rl') return;
+    const positions = preview ? state.modelPositions.slice() : null;
     const current = () => output.isConnected && state.modelData === model && profileContextCurrent(context)
         && !profileSelectionLocked() && state.info?.fingerprint === fingerprint
-        && positions.length === state.modelPositions.length && positions.every((v,i) => v === state.modelPositions[i]);
+        && (!positions || (positions.length === state.modelPositions.length && positions.every((v,i) => v === state.modelPositions[i])));
     const label = button.textContent;
     button.disabled = true;
+    button.setAttribute('aria-busy','true');
     button.textContent = busyText('正在对照', 'Checking');
     output.replaceChildren();
     try {
@@ -3546,7 +3550,8 @@ async function compareModelKinematics() {
                 'Check the control chain, joint positions and installed RL tool, then reload the model'),
             technical: error.serialarm?.technical || error.message}, true);
     } finally {
-        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.disabled = profileSelectionLocked() || !state.info?.available?.rl;
         button.textContent = label;
     }
 }
@@ -3571,6 +3576,7 @@ async function loadModelData(positions = null) {
         if (generation !== modelLoadGeneration || source !== modelSourceKey() || identity !== JSON.stringify(state.modelIdentity)) return null;
         state.modelData = data; state.modelPreviewSourceKey = source;
         state.modelPositions = data.native.state.positions.slice();
+        if ($('model-rl-check')) refreshRlComparison();
         if (!state.modelSelection) state.modelSelection = data.model.links[0]?.name || '';
         return data;
     } finally { if (generation === modelLoadGeneration) state.modelLoading = false; }
@@ -8687,7 +8693,7 @@ function workspaceLayoutHtml(content, {overlay='', note=workspaceModelNoteHtml()
 function studioLayoutOptions() {
     const route=studioRouteKey();
     const context = usesStationPreview() ? [stationSelection.stationId] : profileWorkspaceIdentity();
-    return {key:JSON.stringify([...context,route]),position:'right',previewDefault:!['profile_setup','lifecycle'].includes(route) && innerWidth >= 1000,taskMinimum:route==='profile_setup'?560:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
+    return {key:JSON.stringify([...context,route]),position:'right',previewDefault:!['profile_setup','lifecycle','rl'].includes(route) && innerWidth >= 1000,taskMinimum:route==='profile_setup'?560:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
 }
 function workspacePreviewVisible() {
     const host = $('workbench-viewport');
@@ -10903,11 +10909,11 @@ function bindPage() {
         $('go-run').onclick = () => studioNavigate('integration');
         $('add-root').onclick = () => operation(async () => { if (!capture()) return; const context = profileRequestContext(), dir = await api.selectResources(); if (dir && profileContextCurrent(context) && !profileSelectionLocked()) { state.config.resource_paths = [state.config.resource_paths, dir].filter(Boolean).join(':'); await inspect(); render(); } });
     }
+    if ($('model-rl-check')) $('model-rl-check').onclick = compareModelKinematics;
     if (state.page === 'model') {
         bindStationTree();
         workbenchModel.bind();
         if ($('model-reload')) $('model-reload').onclick = () => blockingOperation(busyText('正在重新加载模型', 'Reloading model'), async () => { if (stationSelection) invalidateStationScene(); await loadModelData(); render(); });
-        if ($('model-rl-check')) $('model-rl-check').onclick = compareModelKinematics;
         if ($('model-zero')) $('model-zero').onclick = () => { state.modelPositions = state.modelPositions.map(() => 0); document.querySelectorAll('[data-model-joint]').forEach((input, i) => { input.value = '0'; const number = document.querySelector(`[data-model-number="${i}"]`); if (number) number.value = '0.000'; const value = $('joint-value-' + i); if (value) value.textContent = jointDisplayValue(0,state.modelData?.native?.config?.joint_names?.[i]); }); queuePreview(); };
         document.querySelectorAll('[data-model-layer]').forEach(input => input.onchange = () => { state.modelLayers[input.dataset.modelLayer] = input.checked; modelView?.setLayers(state.modelLayers); });
         document.querySelectorAll('[data-model-inertia-source]').forEach(input => input.onchange = () => { if (!input.checked) return; state.modelInertiaSource = input.value; modelView?.setInertiaSource(input.value); const legend = $('model-com-legend'); if (legend) legend.innerHTML = `<i class="${input.value === 'core' ? 'legend-effective' : 'legend-com'}"></i>${input.value === 'core' ? 'Core COM' : 'Link COM'}`; });
