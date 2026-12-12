@@ -251,7 +251,10 @@ async function start() {
     win = new BrowserWindow({
         width: prefs.bounds?.width || 1300, height: prefs.bounds?.height || 900, minWidth: 1000, minHeight: 720,
         frame: false, backgroundColor: '#0a0a10', show: false,
-        webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true }
+        webPreferences: {
+            preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
+            additionalArguments: ['--serial-arm-version=' + app.getVersion()]
+        }
     });
     bridge.on('event', emitRuntimeEvent);
     graphics.attach(win.webContents);

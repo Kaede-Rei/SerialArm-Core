@@ -101,11 +101,11 @@ class Plan:
                 if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
                     suggested = version.removeprefix('v')
                     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', suggested):
-                        suggested = '0.6.0'
+                        suggested = '1.2.3'
                     raise ValueError(
                         f'ROS package.xml 版本格式错误：{path}\n'
                         f'当前值：{version!r}，应为纯数字 X.Y.Z，例如 {suggested}\n'
-                        'Git Tag 可以使用 v0.6.0，但 package.xml 的 <version> 不允许带 v'
+                        f'Git Tag 可以使用 v{suggested}，但 package.xml 的 <version> 不允许带 v'
                     )
         missing = [name for name in self.packages if name not in found]
         if missing:

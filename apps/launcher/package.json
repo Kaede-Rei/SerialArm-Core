@@ -1,5 +1,6 @@
 {
   "name": "serial-arm-launcher",
+  "version": "0.6.4",
   "private": true,
   "license": "GPL-3.0-only",
   "description": "SerialArm desktop profile, diagnostics and runtime launcher",

@@ -8,6 +8,7 @@ import os
 
 import numpy as np
 
+from ._serial_arm import __version__
 from ._serial_arm import ActuatorInfo
 from ._serial_arm import ActuatorCtrlCmd
 from ._serial_arm import ActuatorState

@@ -1,6 +1,9 @@
 const {contextBridge, ipcRenderer} = require('electron');
 contextBridge.exposeInMainWorld('serialArm', {
-  versions: { electron: process.versions.electron, chromium: process.versions.chrome },
+  versions: {
+    studio: process.argv.find(arg => arg.startsWith('--serial-arm-version='))?.split('=')[1],
+    electron: process.versions.electron, chromium: process.versions.chrome
+  },
   request: async (method, params) => {
     const result = await ipcRenderer.invoke('launcher:request', method, params);
     if (result && typeof result === 'object' && result.__serialarm_error) {

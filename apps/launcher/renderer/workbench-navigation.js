@@ -342,6 +342,7 @@ document.addEventListener('studio-reference-joint',event=>markMatrixAxis(event.d
 function workbenchAbout() {
     const versions=window.serialArm.versions || {};
     const rows=[
+        [busyText('软件版本','Studio version'),versions.studio],
         ['Electron',versions.electron],['Chromium',versions.chromium],
         [busyText('三维渲染','3D rendering'),graphicsModeLabel(graphicsState.effectiveMode)],
         [busyText('许可证','License'),'GPL-3.0-only']

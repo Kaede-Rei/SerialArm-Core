@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(serial_arm_core VERSION 0.6.3 LANGUAGES CXX)
+project(serial_arm_core VERSION 0.6.4 LANGUAGES CXX)
 
 # =============================================================================
 # 全局 C++ / CMake 配置
@@ -318,6 +318,7 @@ if(SERIAL_ARM_BUILD_PYTHON)
     )
 
     target_compile_features(_serial_arm PRIVATE cxx_std_17)
+    target_compile_definitions(_serial_arm PRIVATE SERIAL_ARM_VERSION="${PROJECT_VERSION}")
     serial_arm_enable_warnings(_serial_arm)
 
     if(ament_cmake_FOUND)
