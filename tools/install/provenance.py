@@ -24,7 +24,8 @@ def profile_defaults(root):
         ('dm_arm_description', 'robots/dm_arm/description',
          ('core/dm_arm.yaml', 'hardware.yaml', 'ros2_controllers.yaml')),
         ('seeed_b601_dm_description', 'robots/seeed_b601_dm/description',
-         ('core/Seeed-B601-DM.yaml', 'core/Seeed-B601-DM-Soft.yaml', 'hardware.yaml', 'hardware_soft.yaml')),
+         ('core/Seeed-B601-DM.yaml', 'core/Seeed-B601-DM-Soft.yaml', 'hardware.yaml', 'hardware_soft.yaml',
+          'ros2_controllers.yaml')),
     )
     base = Path(root).resolve() / 'src/robot_supports'
     defaults = {}

@@ -1,0 +1,15 @@
+# 仅供 MoveIt 规划使用，执行边界由 Core 和驱动独立检查
+# https://github.com/Seeed-Projects/reBotArmController_ROS2/blob/4a2b31b569d7856ea310b90f24f7de82374dbc75/src/rebotarm_moveit_config/config/joint_limits.yaml
+default_velocity_scaling_factor: 0.2
+default_acceleration_scaling_factor: 0.2
+joint_limits:
+  joint1: &arm_limits
+    has_velocity_limits: true
+    max_velocity: 1.0
+    has_acceleration_limits: true
+    max_acceleration: 1.0
+  joint2: *arm_limits
+  joint3: *arm_limits
+  joint4: *arm_limits
+  joint5: *arm_limits
+  joint6: *arm_limits

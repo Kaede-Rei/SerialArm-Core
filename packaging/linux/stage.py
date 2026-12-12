@@ -124,7 +124,7 @@ def read_manifest(root, with_ros2=False):
     if with_ros2:
         required.add('serial_arm_ros2_control')
     if data.get('moveit'):
-        required.add('dm_arm_with_gripper')
+        required.update(('dm_arm_with_gripper', 'seeed_b601_dm_moveit_config'))
     if not required.issubset(set(data.get('packages') or [])):
         fail('Manifest does not include the selected Core, robot resources or adapters')
     components = {'core', 'terminal', 'python'} | ({'ros2'} if with_ros2 else set())
@@ -480,7 +480,8 @@ def core_version(root):
                       'robot_supports/hardware/damiao', 'robot_supports/protocol/damiao_usb2can',
                       'robot_supports/robots/dm_arm/description',
                       'robot_supports/robots/dm_arm/moveit_config/dm_arm_with_gripper',
-                      'robot_supports/robots/seeed_b601_dm/description'):
+                      'robot_supports/robots/seeed_b601_dm/description',
+                      'robot_supports/robots/seeed_b601_dm/moveit_config/seeed_b601_dm_moveit_config'):
         path = root / 'src' / directory / 'package.xml'
         check(path, (ET.parse(path).getroot().findtext('version') or '').strip())
     for directory in ('serial_arm/core', 'serial_arm/bringup/robotics_library',

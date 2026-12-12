@@ -36,6 +36,13 @@ profiles:
       package: seeed_b601_dm_description
       urdf: model/urdf/ReBot_Arm_DM.urdf
       srdf: model/urdf/ReBot_Arm_DM.srdf
+      ros2_control_xacro: model/urdf/ReBot_Arm_DM.ros2_control.xacro
+      ros2_fixed_joints: [finger_left, finger_right]
+    controllers:
+      package: seeed_b601_dm_description
+      config: config/ros2_controllers.yaml
+    moveit:
+      package: seeed_b601_dm_moveit_config
 
   Seeed-B601-DM-Soft:
     core:
@@ -49,3 +56,10 @@ profiles:
       package: seeed_b601_dm_description
       urdf: model/urdf/ReBot_Arm_DM_Soft_Gripper.urdf
       srdf: model/urdf/ReBot_Arm_DM_Soft_Gripper.srdf
+      ros2_control_xacro: model/urdf/ReBot_Arm_DM_Soft_Gripper.ros2_control.xacro
+      ros2_fixed_joints: [finger_left, finger_right]
+    controllers:
+      package: seeed_b601_dm_description
+      config: config/ros2_controllers.yaml
+    moveit:
+      package: seeed_b601_dm_moveit_config

@@ -10,7 +10,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.actions import Node
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "scripts"))
-from profile_utils import load_profile
+from profile_utils import load_profile, prepare_robot_description
 
 
 def resolve_profile(context):
@@ -37,7 +37,9 @@ def resolve_profile(context):
         'hardware_config': hardware_config, 'serial_port': serial_port,
         'baudrate': str(baudrate), 'bus': bus,
     }).toxml()
-    robot_description_param = ParameterValue(robot_description, value_type=str)
+    robot_description_param = ParameterValue(
+        prepare_robot_description(profile, robot_description), value_type=str
+    )
     controller_manager_name = context.launch_configurations.get(
         "controller_manager_name", "/controller_manager"
     )

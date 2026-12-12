@@ -1,0 +1,34 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Global Options:
+    Fixed Frame: base_link
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Cell Size: 0.1
+      Value: true
+    - Class: moveit_rviz_plugin/MotionPlanning
+      Name: MotionPlanning
+      Robot Description: robot_description
+      Planning Scene Topic: monitored_planning_scene
+      Planning Request:
+        Planning Group: arm
+      Planned Path:
+        Trajectory Topic: display_planned_path
+        Loop Animation: false
+      Value: true
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 1.5
+      Focal Point: {X: 0.15, Y: 0.0, Z: 0.18}
+      Pitch: 0.45
+      Yaw: -0.8
+      Target Frame: base_link

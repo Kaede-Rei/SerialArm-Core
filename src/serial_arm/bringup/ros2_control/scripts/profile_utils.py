@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import yaml
 
@@ -278,3 +279,38 @@ def require_moveit_package(profile, robot_profile):
 
 def resolve_package_path(package, relative_path):
     return str(Path(get_package_share_directory(package)) / relative_path)
+
+
+def prepare_robot_description(profile, xml):
+    """Resolve model-relative meshes and lock explicitly unobserved joints at zero for ROS"""
+    description = profile["description"]
+    if "ros2_fixed_joints" not in description:
+        return xml
+    fixed = description["ros2_fixed_joints"]
+    if not isinstance(fixed, list) or not all(isinstance(name, str) and name for name in fixed):
+        raise ValueError("description.ros2_fixed_joints must be a list of joint names")
+
+    root = ET.fromstring(xml)
+    package = description["package"]
+    model_dir = Path(profile["description_path"]).parent
+    package_dir = Path(get_package_share_directory(package))
+    for mesh in root.iter("mesh"):
+        filename = mesh.get("filename", "")
+        if not filename or "://" in filename or Path(filename).is_absolute():
+            continue
+        path = Path(os.path.normpath(model_dir / filename))
+        if not path.is_relative_to(package_dir) or not path.is_file():
+            raise ValueError(f"Cannot resolve relative mesh '{filename}' within '{package}'")
+        mesh.set("filename", f"package://{package}/{path.relative_to(package_dir).as_posix()}")
+
+    joints = {joint.get("name"): joint for joint in root.findall("joint")}
+    controlled = {joint.get("name") for joint in root.findall("ros2_control/joint")}
+    for name in fixed:
+        if name not in joints or name in controlled:
+            raise ValueError(f"Cannot fix missing or controlled joint '{name}'")
+        joint = joints[name]
+        joint.set("type", "fixed")
+        for child in list(joint):
+            if child.tag not in ("origin", "parent", "child"):
+                joint.remove(child)
+    return ET.tostring(root, encoding="unicode")

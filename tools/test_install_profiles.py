@@ -29,7 +29,8 @@ class ProfileInstall(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('write_enabled: false\n')
         self.defaults = profile_defaults(self.root)
-        self.assertEqual(len(self.defaults), 8)
+        self.assertEqual(len(self.defaults), 9)
+        self.assertIn('share/seeed_b601_dm_description/config/ros2_controllers.yaml', self.defaults)
         self.name = next(key for key in self.defaults if key.endswith('-Soft.yaml'))
         self.soft = self.prefix / self.name
         self.local = 'write_enabled: true\nport: private\n'
