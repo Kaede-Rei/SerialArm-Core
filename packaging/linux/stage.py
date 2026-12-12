@@ -22,6 +22,7 @@ REQUIRED_BINARIES = (
     'serial_arm_scene_probe',
     'serial_arm_model_calibrator',
 )
+RL_PROBE = 'serial_arm_rl_probe'
 DEVELOPMENT_DIRS = {'test', 'tests', '__tests__', '.pytest_cache', '__pycache__'}
 TERMINAL_ASSETS = {
     '@xterm/xterm': ('css/xterm.css', 'lib/xterm.js'),
@@ -31,6 +32,12 @@ TERMINAL_ASSETS = {
 
 def fail(message):
     raise SystemExit('[SerialArm] Error: ' + str(message))
+
+
+def native_entrypoints(prefix):
+    if (prefix / 'bin' / RL_PROBE).is_file():
+        return (*REQUIRED_BINARIES, RL_PROBE)
+    return REQUIRED_BINARIES
 
 
 def copytree(source: Path, target: Path):
@@ -106,7 +113,11 @@ def read_manifest(root, with_ros2=False):
         fail('Launcher sources changed; reinstall the GUI before packaging')
     if data.get('gui_assets_sha256') != gui_assets(root):
         fail('Launcher dependencies changed; reinstall the GUI before packaging')
-    for binary in REQUIRED_BINARIES:
+    with_rl = data.get('rl') is True
+    if (with_rl != ('rl' in data['installed_components']) or
+            with_rl != (prefix / 'bin' / RL_PROBE).is_file()):
+        fail('Robotics Library selection, installed components and probe must agree')
+    for binary in native_entrypoints(prefix):
         exe = prefix / 'bin' / binary
         if not exe.is_file() or not os.access(exe, os.X_OK):
             fail(f'Missing compiled executable: {exe}')
@@ -140,7 +151,7 @@ def check_elf_dependencies(prefix, library_paths=()):
     env = clean_runtime_environment()
     env['LD_LIBRARY_PATH'] = os.pathsep.join(
         [str(prefix / 'lib'), str(prefix / 'lib64'), *map(str, library_paths), env.get('LD_LIBRARY_PATH', '')])
-    for name in REQUIRED_BINARIES:
+    for name in native_entrypoints(prefix):
         result = subprocess.run(['ldd', str(prefix / 'bin' / name)],
                                 env=env, text=True, capture_output=True)
         if '/opt/ros/' in result.stdout:
@@ -338,6 +349,30 @@ print('PYTHON_PAYLOAD_SOLVE_PASS')
         raise ValueError('Isolated packaged Python solver check failed: ' + result.stderr[-2200:])
 
 
+def write_runtime_manifest(payload, manifest):
+    (payload / 'runtime.json').write_text(json.dumps({
+        'installed_components': manifest['installed_components'],
+        'rl': manifest.get('rl') is True,
+        'ros_distro': manifest.get('ros_distro') if manifest.get('ros2') else '',
+    }, indent=2) + '\n')
+
+
+def copy_dependency_notices(root, licenses, manifest):
+    notices = {path.name: path for path in (root / 'packaging/linux/licenses').glob('*.txt')}
+    if not manifest.get('rl'):
+        notices.pop('rl.txt', None)
+    else:
+        # The fallback is the upstream 91df9f2 notice for system-wide RL installations
+        if manifest.get('rl_prefix'):
+            original = Path(manifest['rl_prefix']) / 'share/doc/rl-LICENSE.md'
+            if original.is_file():
+                notices['rl.txt'] = original
+        if 'rl.txt' not in notices or not notices['rl.txt'].read_bytes().strip():
+            fail('Missing Robotics Library license')
+    for name, source_file in sorted(notices.items()):
+        shutil.copy2(source_file, licenses / name)
+
+
 def release_evidence(root, payload, manifest):
     def command(argv):
         result = subprocess.run(argv, cwd=root, capture_output=True, text=True)
@@ -356,8 +391,7 @@ def release_evidence(root, payload, manifest):
         ('three', root / 'apps/launcher/node_modules/three/LICENSE'),
     ):
         shutil.copy2(source_file, licenses / (name + '.txt'))
-    for source_file in sorted((root / 'packaging/linux/licenses').glob('*.txt')):
-        shutil.copy2(source_file, licenses / source_file.name)
+    copy_dependency_notices(root, licenses, manifest)
     for name in ('pinocchio', 'coal', 'eigenpy', 'boost'):
         bundled = licenses / (name + '.txt')
         found = []
@@ -382,7 +416,7 @@ def release_evidence(root, payload, manifest):
 def wrap_native_entrypoints(native):
     real = native / 'libexec' / 'serial-arm'
     real.mkdir(parents=True, exist_ok=True)
-    for name in REQUIRED_BINARIES:
+    for name in native_entrypoints(native):
         executable = native / 'bin' / name
         shutil.move(executable, real / name)
         executable.write_text('#!/usr/bin/env bash\nset -euo pipefail\n'
@@ -507,10 +541,7 @@ def main():
         fail('Active installation changed while preparing the release payload')
     if (root / '.install/manifest.json').read_text(encoding='utf-8') != receipt_text:
         fail('Installation receipt changed while preparing the release payload')
-    (payload / 'runtime.json').write_text(json.dumps({
-        'installed_components': manifest['installed_components'],
-        'ros_distro': manifest.get('ros_distro') if manifest.get('ros2') else '',
-    }, indent=2) + '\n')
+    write_runtime_manifest(payload, manifest)
     release_evidence(root, payload, manifest)
     make_manifest(root, stage, payload)
     print('[SerialArm] Selected release runtime staged successfully')
