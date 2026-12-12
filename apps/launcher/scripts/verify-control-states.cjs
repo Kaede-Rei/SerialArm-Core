@@ -9,7 +9,9 @@ const fixture = buildFixture(fs.mkdtempSync(path.join(os.tmpdir(), 'serialarm-co
 const render = fs.readFileSync(path.join(__dirname, 'render-studio-ui.cjs'), 'utf8');
 const scene = render.slice(render.indexOf('function setScene('), render.indexOf('function snapshot('));
 app.setPath('userData', path.join(fixture.directory, 'controls-user-data'));
-app.commandLine.appendSwitch('force-device-scale-factor', '1');
+// At 1x the pressed transform can antialias every white pixel of the 2px tick
+const bitmapScale = 2;
+app.commandLine.appendSwitch('force-device-scale-factor', String(bitmapScale));
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 app.whenReady().then(async () => {
     fs.mkdirSync(output, { recursive: true });
@@ -29,18 +31,20 @@ app.whenReady().then(async () => {
     const resetPointer = async () => { win.webContents.sendInputEvent({ type: 'mouseMove', x: 0, y: 0 }); await js('getSelection()?.removeAllRanges()'); await pause(180); };
     const press = async selector => { const point = await move(selector, false); win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(160); return point; };
     const release = async point => { win.webContents.sendInputEvent({ type: 'mouseMove', x: 0, y: 0 }); win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: 0, y: 0 }); await js('getSelection()?.removeAllRanges()'); await settle(); };
-    const geometry = () => js(`(()=>{const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};},title=document.querySelector('#profile-guide-title'),status=document.querySelector('.profile-guide-count'),settings=document.querySelector('.profile-settings');return {width:innerWidth,height:innerHeight,rootWidth:document.documentElement.scrollWidth,bodyOverflow:document.querySelector('.studio-page-body').scrollWidth>document.querySelector('.studio-page-body').clientWidth+1,settings:box(settings),head:box(document.querySelector('.profile-page-head .page-heading')),title:box(title),status:box(status),tools:[...document.querySelectorAll('.profile-disclosure-trigger')].map(n=>({id:n.id,...box(n)})),first:box(document.querySelector('.setup-main input:not(:disabled):not([type=checkbox]),.setup-main select:not(:disabled)')),grids:[...document.querySelectorAll('.setup-main .parameter-fields')].filter(n=>n.getBoundingClientRect().width).map(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),paths:[...document.querySelectorAll('.parameter-field-wide')].filter(n=>n.parentElement.matches('.parameter-fields')).map(n=>({field:box(n),grid:box(n.parentElement)}))};})()`);
+    const geometry = () => js(`(()=>{const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};},title=document.querySelector('#profile-guide-title'),status=document.querySelector('.profile-guide-count'),settings=document.querySelector('.profile-settings');return {width:innerWidth,height:innerHeight,rootWidth:document.documentElement.scrollWidth,bodyOverflow:document.querySelector('.studio-page-body').scrollWidth>document.querySelector('.studio-page-body').clientWidth+1,settings:box(settings),editor:box(document.querySelector('.setup-main')),model:box(document.querySelector('.profile-model-fields')),head:box(document.querySelector('.profile-page-head .page-heading')),title:box(title),status:box(status),tools:[...document.querySelectorAll('.profile-disclosure-trigger')].map(n=>({id:n.id,...box(n)})),first:box(document.querySelector('.setup-main input:not(:disabled):not([type=checkbox]),.setup-main select:not(:disabled)')),grids:[...document.querySelectorAll('.setup-main .parameter-fields')].filter(n=>n.getBoundingClientRect().width).map(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),paths:[...document.querySelectorAll('.parameter-field-wide')].filter(n=>n.parentElement.matches('.parameter-fields')).map(n=>({field:box(n),grid:box(n.parentElement)}))};})()`);
     for (const [width, height, theme, language] of [[1300, 900, 'light', 'zh-CN'], [1000, 720, 'light', 'zh-CN'], [2400, 1100, 'light', 'en'], [1300, 900, 'dark', 'en'], [1000, 720, 'dark', 'en'], [2400, 1100, 'dark', 'zh-CN']]) {
         win.setContentSize(width, height); await set('parameters-model', theme, language);
         const initial = await geometry(); check(initial.rootWidth <= width && !initial.bodyOverflow, 'No outer overflow ' + [width, theme, language]);
-        check(initial.settings.width <= 1281 && initial.grids.every(count => count <= 2), 'Bounded reading width and two-column maximum ' + [width, theme, language]);
+        // The workspace spans the page, while the model editor owns the reading width
+        check(Math.abs(initial.model.width - Math.min(initial.editor.width, 1120)) < 1, 'Model fields use the available width up to 1120 px ' + [width, theme, language]);
+        check(initial.grids.length > 0 && initial.grids.every(count => count <= 2), 'Parameter grids have at most two columns ' + [width, theme, language]);
         check(initial.status.left - initial.title.right >= 7 && initial.status.left - initial.title.right <= 13, 'Check title and status stay adjacent ' + [width, theme, language]);
         check(Math.abs(initial.head.left - initial.settings.left) <= 1, 'Parameter title shares content left edge ' + [width, theme, language]);
         check(initial.paths.every(p => Math.abs(p.field.width - p.grid.width) < 1), 'Long paths span their complete field row ' + [width, theme, language]);
         if (width === 1000 && language === 'zh-CN') { await shot('narrow-first-editable'); check(initial.first.bottom < height - 160, 'Narrow first editable input is fully visible above the lower action area ' + JSON.stringify(initial)); }
         const buttonSurface = await js(`[...document.querySelectorAll('.profile-disclosure-trigger')].map(n=>{const s=getComputedStyle(n);return {background:s.backgroundColor,border:s.borderColor,width:parseFloat(s.borderTopWidth)};})`);
         check(buttonSurface.every(s => s.width >= 1 && s.background !== 'rgba(0, 0, 0, 0)' && s.border !== 'rgba(0, 0, 0, 0)'), 'Summary actions have visible button surfaces ' + [width, theme, language]);
-        const punctuation = await js(`[...document.querySelectorAll('#page p,#page .hint')].filter(n=>n.getClientRects().length&&!n.closest('pre,code')).map(n=>n.textContent.trim()).filter(text=>/。|[。；，：！？….!?]$/.test(text))`);
+        const punctuation = await js(`[...document.querySelectorAll('#page p,#page .hint')].filter(n=>n.getClientRects().length&&!n.closest('pre,code')).map(n=>n.textContent.trim()).filter(text=>/\\u3002|[\\u3002；，：！？….!?]$/.test(text))`);
         check(!punctuation.length, 'Paragraph copy has no Chinese periods or terminal punctuation ' + JSON.stringify(punctuation));
         await shot(`parameters-${width}x${height}-${theme}-${language}`);
         await js(`document.querySelectorAll('.profile-disclosure-trigger').forEach(n=>n.click())`); await settle();
@@ -64,7 +68,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector(${JSON.stringify(input)}).setAttribute('aria-invalid','true')`); await pause(180); check((await style(input)).border !== 'rgb(78, 107, 89)', 'Invalid border survives hover');
     await set('settings');
     const checkbox = '#font-ligatures', label = '.compact-checkbox'; await locate(checkbox); await resetPointer();
-    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1; } return { rect, white: counts['255,255,255'] || 0, green: counts['7,193,96'] || 0, hover: counts['6,173,86'] || 0, pressed: counts['5,155,77'] || 0 }; };
+    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1 / (bitmapScale ** 2); } return { rect, white: counts['255,255,255'] || 0, green: counts['7,193,96'] || 0, hover: counts['6,173,86'] || 0, pressed: counts['5,155,77'] || 0 }; };
     for (const checked of [false, true]) {
         await js(`document.querySelector('${checkbox}').checked=${checked}`); await resetPointer();
         const normal = await style(checkbox), pixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-default`);
@@ -93,12 +97,17 @@ app.whenReady().then(async () => {
         report.controls.push({ component: 'selection-card', selected, normal, hover, pressed });
     }
     await set('parameters-model');
-    for (const [component, selector] of [['primary', '#profile-save'], ['secondary', '#profile-reload'], ['navigation', '.nav-item:not(.active)'], ['navigation-selected', '.nav-item.active'], ['disclosure', '.setup-main details > summary']]) {
+    for (const [component, selector] of [['primary', '.button.primary[data-profile-review]'], ['secondary', '#profile-reload'], ['navigation', '.nav-item:not(.active)'], ['navigation-selected', '.nav-item.active'], ['disclosure', '.setup-main details > summary']]) {
         await locate(selector); await resetPointer(); const normal = await style(selector); await move(selector, false); const hover = await style(selector), point = await press(selector), pressed = await style(selector); await shot(component + '-pressed'); await release(point); report.controls.push({ component, normal, hover, pressed });
         if (['secondary', 'navigation', 'disclosure'].includes(component)) check(hover.backgroundRgb.join() !== pressed.backgroundRgb.join(), component + ' has distinct hover and pressed');
         if (component === 'primary') check(normal.color === 'rgb(255, 255, 255)' && hover.background === 'rgb(6, 173, 86)' && pressed.background === 'rgb(5, 155, 77)', 'Primary uses approved fill and white ink in all states');
     }
-    await set('library'); check((await style('.robot-row-avatar')).background === 'rgb(255, 255, 255)', 'Robot asset base stays white'); await move('.robot-row-open'); check((await style('.robot-row-avatar')).background === 'rgb(255, 255, 255)', 'Row hover leaves robot asset white'); await shot('robot-asset-hover');
+    await set('library');
+    const avatar = '.studio-shell-manager .robot-row-avatar';
+    const avatarVisible = () => js(`(()=>{const n=document.querySelector('${avatar}'),s=getComputedStyle(n),icon=n.querySelector('img.association-icon');return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderWidth==='0px'&&icon.naturalWidth>0&&icon.getBoundingClientRect().width>0;})()`);
+    check(await avatarVisible(), 'Robot artwork loads on a transparent borderless base');
+    await move('.studio-shell-manager .robot-row-open');
+    check((await style('.studio-shell-manager .robot-row-open')).hover && await avatarVisible(), 'Row hover preserves the transparent artwork base'); await shot('robot-asset-hover');
     await set('settings', 'dark'); await locate(checkbox); await js(`document.querySelector('#font-ligatures').checked=true`); await resetPointer();
     check((await bitmap(checkbox)).white >= 5, 'Dark checkbox keeps a rendered white tick'); await shot('checkbox-dark');
     await set('model'); await js(`document.querySelector('.model-display-options').open=true`); await settle();
