@@ -161,6 +161,35 @@ class WorkspaceSceneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'invalid URDF link pair'):
             self.configure(instances, groups)
 
+    def test_declared_collision_resource_does_not_silently_fall_back(self):
+        manifest = Path(self.config['split']['profile_file'])
+        data = yaml.safe_load(manifest.read_text())
+        data['profiles']['split']['description']['srdf'] = 'arm.srdf'
+        manifest.write_text(yaml.safe_dump(data))
+        folder = manifest.parent / 'fixture'
+        (folder / 'split.srdf').write_text('<robot name="independent"/>')
+        with self.assertRaisesRegex(ValueError, 'Invalid collision SRDF.*arm.srdf'):
+            self.configure([('A', 'split')], [('a', 'A', 'split')])
+        (folder / 'arm.srdf').write_text('<robot name="other"/>')
+        with self.assertRaisesRegex(ValueError, 'robot name does not match'):
+            self.configure([('A', 'split')], [('a', 'A', 'split')])
+
+    def test_dm_arm_source_matrix_at_zero(self):
+        self.config['DM-Arm'] = {
+            'profile': 'DM-Arm', 'resource_paths': str(ROOT / 'src'),
+            'profile_file': str(ROOT / 'src/robot_supports/profiles/config/robot_profiles.yaml')}
+        revision = self.configure([('A', 'DM-Arm')], [('a', 'A', 'DM-Arm')])
+        self.assertEqual(len(self.probe.native_config['models'][0]['excluded_pairs']), 17)
+        request = {'revision': revision, 'models': {'A': placement(0)},
+                   'groups': {'a': {'known': True, 'positions': [0] * 6}}}
+        current = self.probe.sample(request)['current']
+        self.assertEqual(current['checked'], 19)
+        self.assertFalse(current['contacts'] or current['unavailable'] or current['missing'])
+        request['groups']['a']['known'] = False
+        current = self.probe.sample(request)['current']
+        self.assertFalse(current['checked'])
+        self.assertTrue(current['unavailable'])
+
     def test_standalone_profile_loads_moveit_matrix_for_matching_urdf(self):
         root = Path(self.folder.name)
         urdf = root / 'fixture/split.urdf'

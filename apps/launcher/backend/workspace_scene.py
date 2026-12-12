@@ -180,9 +180,21 @@ class SceneRuntime:
 
     def _approved_pairs(self, info, roots, model):
         urdf = Path(info['model_identity']['urdf_path']).resolve()
+        description = info['profile_entry'].get('description') or {}
         sidecar = urdf.with_suffix('.srdf')
         package = info.get('moveit_package')
-        path = sidecar if sidecar.is_file() else None
+        if 'srdf' in description:
+            # A declared SRDF belongs to the described URDF only. Do not
+            # silently fall back to another model's exclusions or an empty set.
+            relative = description['srdf']
+            if not isinstance(relative, str) or not relative or Path(relative).is_absolute() or '..' in Path(relative).parts:
+                raise ValueError('Invalid collision SRDF package path')
+            source = info['resources'].get('description')
+            if not source or Path(source).resolve() != urdf:
+                raise ValueError('Collision SRDF requires matching Description and Core URDF paths')
+            path = self.inspector.share(description['package'], roots) / relative
+        else:
+            path = sidecar if sidecar.is_file() else None
         if path is None and not package:
             path = self._standalone_srdf(info, roots, urdf)
             if path is None:

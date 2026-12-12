@@ -16,6 +16,7 @@ profiles:
     description:
       package: dm_arm_description                                     # Robot Description 所在 resource package
       urdf: model/dm_arm/urdf/dm_arm.urdf                              # display 使用的 URDF
+      srdf: model/dm_arm/urdf/dm_arm.srdf
       ros2_control_xacro: model/dm_arm/urdf/dm_arm.ros2_control.xacro  # ros2_control Xacro
     controllers:
       package: dm_arm_description          # Controllers 配置所在 resource package
