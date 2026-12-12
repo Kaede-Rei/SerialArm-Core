@@ -3,6 +3,8 @@
 (() => {
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const motionReduced = () => reduced.matches || document.documentElement.dataset.reduceMotion === 'true';
+    // Camera transitions and wheel zoom use the same live setting as the UI
+    const motionPreference = Object.defineProperty(new EventTarget(), 'matches', {get:motionReduced});
     // ATIL quick (900/.7) and panel (560/1) pacing, normalized to damping
     // ratio 1: no bounce, and current value/velocity survive a reversal.
     const quickResponse = 2 * Math.PI / Math.sqrt(900 / .7);
@@ -17,7 +19,7 @@
         const dt = Math.min(.04,Math.max(0,(now - previous) / 1000));
         previous = now;
         for (const [key, motion] of motions) {
-            if (!motion.node.isConnected) { motions.delete(key); continue; }
+            if (!motion.node.isConnected) { motions.delete(key); motion.cancel?.(); continue; }
             if (motion.measureTarget) { motion.target=motion.measureTarget(); motion.staticValue=motion.target; motion.max=Math.max(motion.value,motion.target); }
             // Exact critically damped step avoids frame-rate dependent overshoot.
             const omega = 2 * Math.PI / motion.response;
@@ -67,6 +69,7 @@
     document.addEventListener('pointercancel', release, true);
     window.addEventListener('blur', release);
     function resetMotion() {
+        motionPreference.dispatchEvent(new Event('change'));
         if (!motionReduced()) return;
         pressed = null;
         for (const motion of motions.values()) { const value=motion.staticValue ?? motion.target; motion.apply(value); motion.settled?.(value); }
@@ -145,6 +148,40 @@
             apply:value=>{node.style.blockSize=`${value}px`;},settled:()=>{delete node.dataset.studioLayoutResizing;node.style.removeProperty('block-size');node.style.removeProperty('overflow');}});
         for(const item of scroll){item.node.scrollTop=item.top;item.node.scrollLeft=item.left;}
     }
+    // A retained wrapper clips forms without shrinking their fields or padding.
+    // The grid gap follows the same spring so hiding the last frame cannot jump.
+    const panelWrappers = new WeakMap();
+    function togglePanel(trigger, panel, open = trigger.getAttribute('aria-expanded') !== 'true') {
+        let box = panelWrappers.get(panel);
+        if (!box) {
+            box = document.createElement('div');
+            panel.before(box);
+            box.append(panel);
+            panelWrappers.set(panel,box);
+        }
+        const from = panel.hidden ? 0 : 1;
+        trigger.setAttribute('aria-expanded',String(open));
+        if (!open && panel.contains(document.activeElement)) trigger.focus({preventScroll:true});
+        box.hidden = panel.hidden = false;
+        panel.inert = !open;
+        const gap = parseFloat(getComputedStyle(box.parentElement).rowGap) || 0;
+        const margin = parseFloat(getComputedStyle(panel).marginBlockStart) || 0;
+        box.style.overflow = 'clip';
+        box.style.display = 'flow-root';
+        const finish = () => {
+            box.hidden = panel.hidden = !open;
+            panel.inert = false;
+            box.removeAttribute('style');
+            if (open) box.style.display = 'flow-root';
+        };
+        move(box,open?1:0,{from,response:panelResponse,min:0,max:1,positionEpsilon:.002,velocityEpsilon:.05,
+            apply:value=>{
+                box.style.blockSize = (panel.getBoundingClientRect().height + margin) * value + 'px';
+                box.style.marginBlockEnd = gap * (value - 1) + 'px';
+                box.style.opacity = String(value);
+            },settled:finish,cancel:finish});
+        return open;
+    }
     const geometryChannels = new WeakMap();
     function springGeometry(node, properties, settled) {
         const channels = geometryChannels.get(node) || new Map();
@@ -193,22 +230,49 @@
     // immediately; only the visual height is animated, never the user's action.
     const disclosures = new WeakMap();
     const detailsSupported = CSS.supports('selector(details::details-content)');
+    const floatingDisclosure = 'details:is(.stage-views,.model-display-options)';
+    const poseDisclosure = '.model-inspector > #model-pose-preview';
     function rememberDisclosure(node) {
         let record = disclosures.get(node);
         if (!record) {
             const height=node.getBoundingClientRect().height;
-            record = {open:node.open,height,openHeight:node.open?height:0,closedHeight:node.open?null:height,progress:node.open?1:0,progressChannel:{},summaryGap:parseFloat(getComputedStyle(node.firstElementChild).marginBottom) || 0,inert:new Map()};
+            record = {open:node.open,height,progress:node.open?1:0,progressChannel:{},summaryGap:parseFloat(getComputedStyle(node.firstElementChild).marginBottom) || 0,inert:new Map()};
             disclosures.set(node, record); node.dataset.studioDisclosure = 'true';
         }
         return record;
+    }
+    function lockDisclosureChildren(node, record) {
+        for (const child of node.children) if (child !== node.firstElementChild && !record.inert.has(child)) {
+            record.inert.set(child,child.inert);
+            child.inert = true;
+        }
     }
     function restoreDisclosureChildren(record) {
         for (const [child, inert] of record.inert) child.inert = inert;
         record.inert.clear();
     }
+    function clearDisclosure(node,record) {
+        delete node.dataset.studioDisclosureAnimating;
+        node.style.removeProperty('--studio-disclosure-height'); node.style.removeProperty('--studio-disclosure-gap');
+        restoreDisclosureChildren(record);
+    }
     function animateDisclosure(node, open, currentHeight = null) {
         const record = rememberDisclosure(node), summary = node.firstElementChild;
+        if (!open && node.contains(document.activeElement) && !summary.contains(document.activeElement)) {
+            const trigger=node.id && document.querySelector(`[data-studio-disclosure-target="${CSS.escape(node.id)}"]`);
+            (trigger || summary).focus({preventScroll:true});
+        }
+        // The pose editor replaces the inspector and fills its flex column.
+        // A height spring would expose both bodies at once on the way back.
+        if (node.matches(poseDisclosure)) {
+            const inspector=node.parentElement;
+            prepareContentChange(inspector,open,record.open);
+            record.open=open;node.open=open;
+            finishContentChange(inspector,open);
+            return;
+        }
         const from = motions.get(node)?.value ?? currentHeight ?? record.height;
+        const menu = node.matches(floatingDisclosure);
         // Measuring the native collapsed height temporarily shortens ancestor
         // scroll ranges. Keep that measurement from committing a scroll clamp;
         // the restored presentation height then drives the gradual real clamp.
@@ -216,30 +280,40 @@
         for(let parent=node.parentElement;parent;parent=parent.parentElement)
             if(parent.scrollTop||parent.scrollLeft)scroll.push({node:parent,top:parent.scrollTop,left:parent.scrollLeft});
         const gap = record.open === node.open ? parseFloat(getComputedStyle(summary).marginBottom) || 0 : record.summaryGap;
-        if (!open) {
-            if (node.contains(document.activeElement) && !summary.contains(document.activeElement)) (document.querySelector(`[data-studio-disclosure-target="${node.id}"]`) || summary).focus({preventScroll:true});
-            for (const child of node.children) if (child !== summary && !record.inert.has(child)) { record.inert.set(child,child.inert); child.inert = true; }
-        } else restoreDisclosureChildren(record);
+        if (!open) lockDisclosureChildren(node,record);
+        else restoreDisclosureChildren(record);
         record.open = open; node.open = open;
+        // Floating panels have no in-flow height. Keep their native children
+        // visible but inert while fading out, including on outside dismissal.
+        if (menu) node.dataset.studioDisclosureAnimating='menu';
+        const finishProgress=()=>{
+            record.progress=node.open?1:0;
+            node.style.removeProperty('--studio-disclosure-progress');
+            if(menu) {
+                clearDisclosure(node,record);
+                if(!node.open) node.dispatchEvent(new Event('studio-disclosure-closed'));
+            }
+        };
+        move(node,open?1:0,{channel:record.progressChannel,from:record.progress,response:quickResponse,min:0,max:1,staticValue:open?1:0,positionEpsilon:.002,velocityEpsilon:.05,
+            apply:value=>{record.progress=value;node.style.setProperty('--studio-disclosure-progress',String(value));},settled:finishProgress,cancel:finishProgress});
+        if (menu) return;
         delete node.dataset.studioDisclosureAnimating;
         node.style.removeProperty('--studio-disclosure-height'); node.style.removeProperty('--studio-disclosure-gap');
         const target = node.getBoundingClientRect().height;
-        if (open) record.openHeight = target; else record.closedHeight = target;
-        const chrome = target - (parseFloat(getComputedStyle(node,'::details-content').blockSize) || 0);
+        const intrinsic = () => (node.firstElementChild?.getBoundingClientRect().height || 0) + (open ? parseFloat(getComputedStyle(node,'::details-content').blockSize) || 0 : 0);
+        const chrome = target - intrinsic();
         record.summaryGap = parseFloat(getComputedStyle(summary).marginBottom) || 0;
-        node.dataset.studioDisclosureAnimating = 'true';
+        node.dataset.studioDisclosureAnimating = 'height';
         if (!open) node.style.setProperty('--studio-disclosure-gap',`${gap}px`);
-        move(node,open?1:0,{channel:record.progressChannel,from:record.progress,response:quickResponse,min:0,max:1,staticValue:open?1:0,
-            apply:value=>{record.progress=value;node.style.setProperty('--studio-disclosure-progress',String(value));},settled:()=>node.style.removeProperty('--studio-disclosure-progress')});
-        move(node,target,{from,response:panelResponse,min:record.closedHeight ?? Math.min(from,target),max:Math.max(record.openHeight ?? 0,from,target),staticValue:target,positionEpsilon:.1,velocityEpsilon:.5,
-            // The anonymous content remains naturally sized during height motion.
-            // Follow nested disclosures/live rows instead of freezing an old end height.
-            measureTarget:open?()=>chrome+(parseFloat(getComputedStyle(node,'::details-content').blockSize)||0):null,
+        move(node,target,{from,response:panelResponse,min:0,max:Math.max(from,target),staticValue:target,positionEpsilon:.1,velocityEpsilon:.5,
+            // The summary can reflow in either direction. A previous collapsed
+            // height must never bound a shorter target after the pane resizes.
+            measureTarget:()=>Math.max(0,chrome+intrinsic()),
             apply:value => node.style.setProperty('--studio-disclosure-height',`${value}px`),
+            cancel:()=>clearDisclosure(node,record),
             settled:() => {
-                delete node.dataset.studioDisclosureAnimating;
-                node.style.removeProperty('--studio-disclosure-height'); node.style.removeProperty('--studio-disclosure-gap');
-                record.height = node.getBoundingClientRect().height; restoreDisclosureChildren(record);
+                clearDisclosure(node,record);
+                record.height = node.getBoundingClientRect().height;
             }});
         if(!motionReduced())for(const item of scroll) {
             if(item.node.scrollTop!==item.top)item.node.scrollTop=item.top;
@@ -249,6 +323,22 @@
     let composing = false;
     document.addEventListener('compositionstart', () => { composing = true; }, true);
     document.addEventListener('compositionend', () => { composing = false; }, true);
+    function dismissFloatingDisclosure(event) {
+        for (const node of document.querySelectorAll(floatingDisclosure+'[open]')) {
+            if (event.target instanceof Node && node.contains(event.target)) continue;
+            node.open=false;
+        }
+    }
+    document.addEventListener('pointerdown',dismissFloatingDisclosure,true);
+    document.addEventListener('focusin',dismissFloatingDisclosure,true);
+    window.addEventListener('blur',dismissFloatingDisclosure);
+    document.addEventListener('keydown',event=>{
+        if (event.key!=='Escape' || event.defaultPrevented || composing || event.isComposing || document.querySelector(':popover-open,dialog:modal')) return;
+        const node=document.querySelector(floatingDisclosure+'[open]');
+        if (!node) return;
+        event.preventDefault();event.stopPropagation();
+        node.open=false;node.firstElementChild.focus({preventScroll:true});
+    },true);
     document.addEventListener('click', event => {
         if (event.defaultPrevented || composing || !(event.target instanceof Element)) return;
         const trigger=event.target.closest('[data-studio-disclosure-target]');
@@ -471,11 +561,28 @@
                 apply:value=>{record.value=value;input.style.setProperty('--studio-switch-progress',String(value));}});
         }
     }
+    // A conditional editor can be replaced while its own spring is running.
+    // Transfer only a matching live identity, never replay a completed reveal.
+    function resumeDisclosures() {
+        for (const [old,motion] of motions) {
+            if (!(old instanceof HTMLDetailsElement) || old.isConnected || !old.id) continue;
+            const node=document.getElementById(old.id), previous=disclosures.get(old);
+            if (!previous || !(node instanceof HTMLDetailsElement) || node.firstElementChild?.tagName!=='SUMMARY'
+                || node.hasAttribute('data-layout-preview-managed') || node.className!==old.className || motions.has(node)) continue;
+            const record=rememberDisclosure(node);
+            record.progress=previous.progress;record.progressChannel=previous.progressChannel;
+            previous.progressChannel={};previous.progress=old.open?1:0;
+            old.style.removeProperty('--studio-disclosure-progress');clearDisclosure(old,previous);
+            motions.delete(old);motions.set(node,motion);
+            animateDisclosure(node,node.open);
+        }
+    }
     function enhanceInteractiveMotion() {
+        if (detailsSupported) resumeDisclosures();
         if (detailsSupported) for (const node of document.querySelectorAll('details')) {
             if (node.hasAttribute('data-layout-preview-managed') || node.firstElementChild?.tagName !== 'SUMMARY') continue;
             const record = rememberDisclosure(node);
-            if (record.open !== node.open && motions.has(node)) animateDisclosure(node,node.open);
+            if (record.open !== node.open && (motions.has(node) || node.matches(floatingDisclosure) || node.matches(poseDisclosure))) animateDisclosure(node,node.open);
             // Programmatic reveal for a field/anchor stays synchronous; render
             // and telemetry refreshes do not replay disclosure entrance motion.
             else if (record.open !== node.open) { record.open=node.open; record.progress=node.open?1:0; record.height=node.getBoundingClientRect().height; restoreDisclosureChildren(record); }
@@ -493,20 +600,41 @@
         enhancementQueued = true; queueMicrotask(() => { enhancementQueued=false; enhanceInteractiveMotion(); });
     };
     new MutationObserver(records => {
+        for (const change of records) {
+            const parent=change.target;
+            if (change.type==='childList' && parent instanceof HTMLDetailsElement && !parent.open && parent.dataset.studioDisclosureAnimating && disclosures.has(parent))
+                lockDisclosureChildren(parent,disclosures.get(parent));
+        }
         if (records.some(record=>record.type==='attributes' ? record.target instanceof HTMLDetailsElement || record.target.closest(segmentSelector)
             : [...record.addedNodes].some(node=>node instanceof Element && (node.matches(`details,${segmentSelector}`) || node.querySelector(`details,${segmentSelector}`))))) refreshMotion();
     }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','class','aria-pressed','aria-selected','aria-current','aria-checked','checked']});
     document.addEventListener('change',event=>{if(event.target.matches('input[type=radio],input[role=switch]'))refreshMotion();});
     window.addEventListener('resize',refreshMotion);
     document.fonts.ready.then(refreshMotion); enhanceInteractiveMotion();
+    function animateDialog(node,open) {
+        // The dialog closes synchronously, with only its non-interactive visual left in the top layer
+        move(node,open?1:0,{from:open?0:1,response:quickResponse,min:0,max:1,staticValue:open?1:0,
+            apply:value=>node.style.setProperty('--studio-dialog-progress',String(value)),
+            settled:()=>node.style.removeProperty('--studio-dialog-progress')});
+    }
     function enterSurface(node) {
         if (!node) return;
+        if (node instanceof HTMLDialogElement) {
+            if (!node.hasAttribute('data-studio-spring-dialog')) {
+                node.dataset.studioSpringDialog='true';
+                node.addEventListener('beforetoggle',event=>{
+                    if (event.newState==='closed') animateDialog(node,false);
+                });
+            }
+            animateDialog(node,true);
+            return;
+        }
         node.dataset.studioSpringSurface='true';
         move(node,1,{from:0,response:quickResponse,min:0,max:1,staticValue:1,
             apply:value=>{node.style.opacity=String(.88+.12*value);node.style.setProperty('--studio-surface-opacity',String(value));node.style.translate=motionReduced()?'none':`0 ${(1-value)*4}px`;},
             settled:()=>{node.style.removeProperty('opacity');node.style.removeProperty('--studio-surface-opacity');node.style.removeProperty('translate');delete node.dataset.studioSpringSurface;}});
     }
-    window.serialArmStudio = {anchorPopover,prepareContentChange,finishContentChange,resizeContent,enterSurface,springGeometry,clearGeometry,motionReduced};
+    window.serialArmStudio = {anchorPopover,prepareContentChange,finishContentChange,resizeContent,togglePanel,enterSurface,springGeometry,clearGeometry,motionReduced,motionPreference};
 })();
 
 // Progressive enhancement keeps the original selects and their change handlers

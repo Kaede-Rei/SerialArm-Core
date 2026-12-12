@@ -80,7 +80,7 @@
             <div class="ref-buttons">${button('poses','bookmark',text('本机预览姿态库','Local preview poses'),text('姿态库','Poses'),'button')}
             ${button('reset','undo-2',text('放弃试调','Discard changes'),text('还原','Reset'))}
             ${button('apply','check',text('仅应用于模型预览','Use in the model preview only'),text('应用姿态','Apply pose'),'button primary')}</div>
-            <div class="ref-library" hidden></div>`;
+            <div id="ref-library" class="ref-library" hidden></div>`;
         body.append(panel);
         const get=selector=>panel.querySelector(selector);
         const range=get('#refRange'), input=get('#refAngle'), pin=get('[data-ref="pin"]');
@@ -325,13 +325,17 @@
         marker.onlostpointercapture=marker.onpointercancel=e=>{
             if(drag?.id===e.pointerId&&!drag.released)drag=null;
         };
+        const poses=get('[data-ref="poses"]');
+        poses.setAttribute('aria-controls','ref-library');
+        poses.setAttribute('aria-expanded','false');
         function library(){
             const list=get('.ref-library');
-            list.hidden=!list.hidden;
-            if(list.hidden)return;
+            if(!list.hidden){
+                if(window.serialArmStudio.togglePanel(poses,list))list.querySelector('input').focus();
+                return;
+            }
             const {key,items}=window.workbenchModel.poses(data.native.config);
             let saved=items;
-            window.serialArmStudio.enterSurface(list);
             function rebuild(){
                 list.innerHTML=`<div><input maxlength="40" aria-label="${text('姿态名称','Pose name')}" placeholder="${text('姿态名称','Pose name')}"><button type="button" class="button">${text('保存姿态','Save pose')}</button></div>`;
                 const save=()=>{try{localStorage.setItem(key,JSON.stringify(saved));rebuild();}catch(error){toast(error,true);}};
@@ -343,12 +347,14 @@
                 for(const [i,item] of saved.entries()){
                     const row=document.createElement('div');
                     row.innerHTML='<button type="button">'+esc(item.name)+'</button>'+button('remove','x',text('删除姿态','Delete pose'));
-                    row.firstChild.onclick=()=>{list.hidden=true;change(item.q);};
+                    row.firstChild.onclick=()=>{window.serialArmStudio.togglePanel(poses,list,false);change(item.q);};
                     row.lastChild.onclick=()=>{saved.splice(i,1);save();};
                     list.append(row);
                 }
             }
-            rebuild();list.querySelector('input').focus();
+            rebuild();
+            window.serialArmStudio.togglePanel(poses,list,true);
+            list.querySelector('input').focus();
         }
         panel.addEventListener('click',event=>{
             const axis=event.target.closest('[data-ref-axis]');

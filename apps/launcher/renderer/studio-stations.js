@@ -317,10 +317,10 @@
                 <h1>${tr('机械臂组合', 'Robot groups')}</h1>
                 <div class="studio-station-page-actions">
                     <button type="button" class="button" data-station-back>${tr('返回机械臂列表', 'Back to robots')}</button>
-                    <button type="button" class="button primary" data-station-new aria-expanded="false">${icon('plus')}${tr('新建组合', 'New robot group')}</button>
+                    <button type="button" class="button primary" data-station-new aria-expanded="false" aria-controls="station-create">${icon('plus')}${tr('新建组合', 'New robot group')}</button>
                 </div>
             </header>`}
-            ${picker ? '' : `<form class="studio-station-new-form" data-station-create hidden>
+            ${picker ? '' : `<form class="studio-station-new-form" id="station-create" data-station-create hidden>
                 <label class="field"><span>${tr('组合名称', 'Robot group name')}</span><input name="name" required maxlength="80"></label>
                 <button type="submit" class="button primary">${tr('创建组合', 'Create robot group')}</button>
             </form>`}
@@ -358,9 +358,7 @@
         const register = record.querySelector('[data-station-register]');
         panelToggle.disabled = !canEdit(stationId) || (!existing && !register);
         panelToggle.onclick = () => {
-            panel.hidden = !panel.hidden;
-            panelToggle.setAttribute('aria-expanded', String(!panel.hidden));
-            if (!panel.hidden) (existing?.elements.device || registerToggle)?.focus();
+            if (window.serialArmStudio.togglePanel(panelToggle, panel)) (existing?.elements.device || registerToggle)?.focus();
         };
         let saving = false;
         const assertEditable = () => {
@@ -390,9 +388,7 @@
         });
         if (!register) return;
         registerToggle.onclick = () => {
-            register.hidden = !register.hidden;
-            registerToggle.setAttribute('aria-expanded', String(!register.hidden));
-            if (!register.hidden) register.elements.profile.focus();
+            if (window.serialArmStudio.togglePanel(registerToggle, register)) register.elements.profile.focus();
         };
         bindSubmit(register, async () => {
             assertEditable();
@@ -445,9 +441,7 @@
         if (toggle && createForm) {
             toggle.disabled = !canEdit();
             toggle.onclick = () => {
-                createForm.hidden = !createForm.hidden;
-                toggle.setAttribute('aria-expanded', String(!createForm.hidden));
-                if (!createForm.hidden) createForm.elements.name.focus();
+                if (window.serialArmStudio.togglePanel(toggle, createForm)) createForm.elements.name.focus();
             };
             createForm.onsubmit = event => {
                 event.preventDefault();

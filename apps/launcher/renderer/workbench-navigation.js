@@ -232,6 +232,7 @@ const workbenchNavigation = (() => {
         if(!modal||!$('command')||modal.open)return;
         $('wb-query').value='';
         modal.showModal();
+        window.serialArmStudio.enterSurface(modal);
         $('wb-query').focus();
         results();
     }
@@ -245,7 +246,7 @@ const workbenchNavigation = (() => {
     function bindShell(){
         if(!$('command'))return;
         window.serialArmStudio.anchorPopover($('wb-session'),$('wb-status'));
-        $('command').onclick=()=>{search();window.serialArmStudio.enterSurface($('wb-search'));};
+        $('command').onclick=search;
         $('wb-query').oninput=results;
         $('wb-query').onkeydown=event=>{
             if(event.key==='ArrowDown'||event.key==='ArrowUp'){

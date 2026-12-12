@@ -120,6 +120,7 @@ async function verifyWorkspaces(){
   key('ArrowRight',{altKey:true});await waitForPage('models');
  }
  key('k',{ctrlKey:true});
+ assert($('wb-search').hasAttribute('data-studio-spring-dialog'),'Keyboard search uses the common dialog spring');
  assert($('wb-search').open&&document.activeElement===$('wb-query'),'Search shortcut opens and focuses the command dialog');
  $('wb-query').value='kinematics';
  $('wb-query').dispatchEvent(new Event('input'));

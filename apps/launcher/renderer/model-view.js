@@ -155,8 +155,9 @@ export class SerialArmModelView {
       this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
       this.controls.mouseButtons.RIGHT = THREE.MOUSE.PAN;
       this.controls.target.set(0,0,0.2);
-      this.smoothZoom = new SmoothModelZoom(this.controls);
-      this.cameraTransition = new ModelCameraTransition(this.controls);
+      const preference = globalThis.serialArmStudio?.motionPreference;
+      this.smoothZoom = new SmoothModelZoom(this.controls, preference);
+      this.cameraTransition = new ModelCameraTransition(this.controls, preference);
       this.installCameraTools();
       this.root = new THREE.Group();
       this.scene.add(this.root);

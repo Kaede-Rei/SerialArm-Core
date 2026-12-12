@@ -235,10 +235,17 @@ window.workbenchModel = (() => {
         dismiss.onclick=()=>grid.querySelector('[data-layout-action=inspector]')?.click();
         const options=grid.querySelector('.stage-layers');
         const toolbar=grid.querySelector('.model-toolbar');
+        // Keep the real controls mounted through a visible, inert exit
+        function placeToolbar() {
+            if (!options.open && options.dataset.studioDisclosureAnimating) return;
+            const slot=grid.querySelector(options.open?'.stage-layer-slot':'.stage-inspector-slot');
+            if (slot && toolbar && toolbar.parentElement!==slot) slot.append(toolbar);
+        }
+        options.addEventListener('studio-disclosure-closed',placeToolbar);
         const summaries=[...grid.querySelectorAll('.model-tools details')];
         for(const item of summaries)item.addEventListener('toggle',()=>{
             if(item.open)for(const other of summaries)if(other!==item)other.open=false;
-            if(item===options)grid.querySelector(item.open?'.stage-layer-slot':'.stage-inspector-slot').append(toolbar);
+            if(item===options)placeToolbar();
         });
         grid.addEventListener('click',e=>{
             for(const item of summaries)if(!item.contains(e.target))item.open=false;

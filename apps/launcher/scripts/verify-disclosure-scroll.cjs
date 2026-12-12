@@ -15,8 +15,137 @@ function disclosureChecks(){
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),frame=()=>new Promise(requestAnimationFrame);
  const result={cases:[],checks:[]};
  const check=(ok,name,evidence)=>{if(!ok)throw Error(name+' '+JSON.stringify(evidence||''));result.checks.push(name);};
- const settle=async node=>{const deadline=performance.now()+2000;do{await frame();}while(node.hasAttribute('data-studio-disclosure-animating')&&performance.now()<deadline);check(!node.hasAttribute('data-studio-disclosure-animating'),'disclosure settles to natural layout');};
+ const animating=node=>node.hasAttribute('data-studio-disclosure-animating');
+ const settle=async node=>{
+  const deadline=performance.now()+2000;
+  let frames=0;
+  do{await frame();frames++;}while(animating(node)&&performance.now()<deadline);
+  check(!animating(node),'disclosure settles to natural layout',{id:node.id,classes:node.className,open:node.open,frames,height:node.offsetHeight,content:getComputedStyle(node,'::details-content').blockSize,style:node.style.cssText});
+ };
  return (async()=>{
+  // Exercise an in-flight conditional redraw without changing any profile data
+  const host=document.createElement('div');
+  host.style.cssText='position:fixed;left:10px;top:10px;width:320px';
+  host.innerHTML='<details id="test-redraw"><summary style="height:120px">Outer</summary><details><summary>Inner</summary><div style="height:68px"></div></details><div inert style="height:64px"></div></details>';
+  document.body.append(host);await frame();
+  const parent=host.firstElementChild,inner=parent.querySelector('details');
+  parent.firstElementChild.click();await frame();inner.firstElementChild.click();
+  inner.lastElementChild.style.height='168px';await frame();
+  check(animating(parent)&&animating(inner),'nested disclosures run independent springs');
+  await settle(parent);await settle(inner);
+  check(parent.offsetHeight>=120+168+64,'parent follows the growing nested content');
+  parent.firstElementChild.click();await frame();
+  parent.firstElementChild.style.height='26px';
+  const replacement=document.createElement('button');
+  parent.append(replacement);await frame();
+  check(replacement.inert&&inner.inert,'re-rendered controls stay inert before collapse completes');
+  let lastHeight=parent.offsetHeight;
+  const until=performance.now()+2000;
+  while(animating(parent)&&performance.now()<until){lastHeight=parent.offsetHeight;await frame();}
+  check(!animating(parent)&&parent.offsetHeight<120&&Math.abs(lastHeight-parent.offsetHeight)<=1,'shorter collapsed header retargets without a final jump',{height:parent.offsetHeight,lastHeight});
+  check(!inner.inert&&!replacement.inert&&replacement.previousElementSibling.inert,'collapse restores original inert states');
+  parent.firstElementChild.click();await frame();await frame();
+  const mid=parent.offsetHeight;
+  host.innerHTML='<details id="test-redraw" open><summary style="height:26px">Outer</summary><div style="height:225px"></div></details>';
+  const redraw=host.firstElementChild;
+  await Promise.resolve();await Promise.resolve();
+  check(animating(redraw)&&Math.abs(redraw.offsetHeight-mid)<2&&!animating(parent),'keyed conditional redraw continues at the presented height',{mid,height:redraw.offsetHeight});
+  await settle(redraw);
+  check(redraw.offsetHeight>=251&&!redraw.style.getPropertyValue('--studio-disclosure-height'),'replacement settles at its own natural height',{height:redraw.offsetHeight});
+  redraw.firstElementChild.click();await frame();
+  host.remove();await frame();await frame();
+  check(!redraw.lastElementChild.inert&&!animating(redraw),'removed closing disclosure leaves no stale clipping or inert state');
+  window.disclosureScrollScene('model','light');await pause(350);
+  // Exercise production group forms and the pose shelf without starting WebGL
+  const fixture=document.createElement('div');
+  fixture.style.cssText='position:fixed;left:0;top:0;width:470px';
+  const stations=window.serialArmStations;
+  stations.create('Panel '+innerWidth);
+  fixture.innerHTML=stations.libraryHtml(state.library,{icon:wbIcon})+
+   '<div data-workspace-preview><div class="workspace-preview-body"><div class="studio-workspace-preview"><div id="fixture-model"></div></div></div></div>';
+  document.body.append(fixture);
+  stations.bindLibrary(fixture,{library:state.library,icon:wbIcon,bindMenu(){}});
+  const model={container:fixture.querySelector('#fixture-model'),canvas:document.createElement('canvas'),
+   layers:{},select(){},renderer:{setClearAlpha(){}},grid:{scale:{setScalar(){}}}};
+  window.serialArmReference.attach(model,model.container);
+  for(const selector of ['[data-station-new]','[data-station-add-toggle]','[data-station-register-toggle]','[data-ref="poses"]']){
+   const button=fixture.querySelector(selector),panel=fixture.querySelector('#'+CSS.escape(button.getAttribute('aria-controls')));
+   check(button.clientWidth&&panel.hidden,selector+' starts collapsed');
+   button.click();
+   const box=panel.parentElement,height=()=>box.getBoundingClientRect().height;
+   const nextHeight=async from=>{
+    const deadline=performance.now()+500;
+    do {await frame();} while(height()===from&&box.style.blockSize&&performance.now()<deadline);
+   };
+   await nextHeight(0);
+   const mid=height();
+   check(mid>0&&mid<panel.offsetHeight&&button.ariaExpanded==='true',selector+' springs open',{mid,full:panel.offsetHeight,width:innerWidth,style:box.style.cssText,expanded:button.ariaExpanded});
+   button.click();
+   check(panel.inert&&!panel.hidden&&button.ariaExpanded==='false'&&Math.abs(height()-mid)<1,selector+' reverses without a jump');
+   await frame();button.click();
+   const rest=async()=>{
+    const deadline=performance.now()+1500;
+    while(box.style.blockSize&&performance.now()<deadline)await frame();
+    check(!box.style.blockSize&&!panel.inert,selector+' settles');
+   };
+   await rest();const full=height();
+   button.click();await nextHeight(full);
+   check(panel.inert&&height()>0&&height()<full,selector+' springs closed',{current:height(),full,inert:panel.inert});
+   await rest();
+   check(panel.hidden&&!height(),selector+' collapsed');
+   document.documentElement.dataset.reduceMotion='true';
+   button.click();check(!panel.hidden&&!box.style.blockSize,selector+' immediate open');
+   button.click();check(panel.hidden&&!height(),selector+' immediate close');
+   if(selector==='[data-station-add-toggle]')button.click();
+   delete document.documentElement.dataset.reduceMotion;
+  }
+  model.referenceDisplay.detach();fixture.remove();
+  const views=document.querySelector('.model-tools .stage-views'),layers=document.querySelector('.model-tools .stage-layers');
+  check(views&&layers,'production model contains both floating menus');
+  const startMenu=async menu=>{
+   menu.firstElementChild.click();
+   const deadline=performance.now()+1000;
+   do{await frame();}while(animating(menu)&&Number(getComputedStyle(menu.lastElementChild).opacity)===0&&performance.now()<deadline);
+  };
+  for(const menu of [views,layers]){
+   const summary=menu.firstElementChild,panel=summary.nextElementSibling;
+   await startMenu(menu);
+   const alpha=Number(getComputedStyle(panel).opacity);
+   check(animating(menu)&&menu.open&&alpha>0&&alpha<1&&getComputedStyle(menu).overflow!=='clip','floating menu springs in without clipping',{alpha,menu:menu.className,open:menu.open,connected:menu.isConnected,animating:animating(menu),style:menu.style.cssText,transition:getComputedStyle(panel).transition,overflow:getComputedStyle(menu).overflow});
+   summary.click();
+   check(!menu.open&&panel.inert&&Math.abs(Number(getComputedStyle(panel).opacity)-alpha)<.01,'floating reversal preserves opacity and disables interactions',{alpha,now:getComputedStyle(panel).opacity,style:menu.style.cssText,inert:panel.inert,open:menu.open});
+   summary.click();await settle(menu);
+   check(menu.open&&!panel.inert,'reopening restores the panel');
+   const toolbar=menu===layers&&panel.querySelector('.model-toolbar');
+   if(menu===layers)check(toolbar,'model toolbar is mounted in the open layer menu');
+   summary.focus();summary.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await frame();
+   check(!menu.open&&animating(menu)&&panel.inert&&document.activeElement===summary,'Escape springs out with focus on its summary');
+   if(toolbar)check(panel.contains(toolbar),'layer menu keeps its toolbar mounted until the exit is complete');
+   await settle(menu);
+   if(toolbar)check(toolbar.closest('.stage-inspector-slot'),'closed layer menu returns the mounted toolbar to the inspector');
+   check(!panel.inert&&getComputedStyle(menu,'::details-content').contentVisibility==='hidden','closing restores native menu visibility and inert state');
+  }
+  await startMenu(views);
+  document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await frame();
+  check(!views.open&&animating(views),'outside dismissal uses the same closing spring');
+  await settle(views);await startMenu(views);
+  window.dispatchEvent(new Event('blur'));await frame();
+  check(!views.open&&animating(views),'window blur dismisses the open model menu');
+  document.documentElement.dataset.reduceMotion='true';await frame();
+  check(!animating(views)&&!views.lastElementChild.inert,'reduced motion removes a floating exit in progress');
+  views.firstElementChild.click();
+  check(views.open&&!animating(views)&&Number(getComputedStyle(views.lastElementChild).opacity)===1,'reduced motion opens a floating menu synchronously');
+  views.firstElementChild.click();delete document.documentElement.dataset.reduceMotion;
+  const pose=document.querySelector('.model-inspector > #model-pose-preview'),body=pose.parentElement.querySelector('.stage-body');
+  pose.firstElementChild.click();await frame();
+  check(pose.open&&pose.hasAttribute('data-studio-content-enter')&&!animating(pose),'pose editor fills and fades the inspector without clipping its controls');
+  pose.firstElementChild.click();await frame();
+  check(!pose.open&&body.hasAttribute('data-studio-content-enter')&&!animating(pose),'returning to the model fades the whole inspector body');
+  await pause(400);pose.open=true;await frame();
+  check(pose.hasAttribute('data-studio-content-enter')&&!animating(pose),'programmatic pose editing uses the same inspector transition');
+  document.documentElement.dataset.reduceMotion='true';await frame();
+  check(!pose.hasAttribute('data-studio-content-enter')&&!body.hasAttribute('data-studio-content-enter'),'reduced motion clears the inspector presentation');
+  pose.open=false;await frame();delete document.documentElement.dataset.reduceMotion;
   for(const scene of ['parameters-motion','parameters-csp']){
    window.disclosureScrollScene(scene,'light');await document.fonts.ready;await pause(350);
    const detail=document.querySelector('.setup-main details.calibration-locks');
@@ -100,9 +229,9 @@ function disclosureChecks(){
 }
 app.whenReady().then(async()=>{
  fs.mkdirSync(output,{recursive:true});
- const win=new BrowserWindow({width:1280,height:900,show:false,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
+ const win=new BrowserWindow({width:1280,height:900,show:false,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false,offscreen:process.argv.includes('--hidden')}});
  const deadline=setTimeout(()=>{console.error('Disclosure checks exceeded 60 seconds');app.exit(1);},60000);
- await win.loadFile(fixture.index);win.showInactive();
+ await win.loadFile(fixture.index);if(!process.argv.includes('--hidden'))win.showInactive();
  await win.webContents.executeJavaScript(`term?.dispose();term=null;fit=null;window.Terminal=undefined;window.studioFixtureRescue=true;window.disclosureScrollScene=${scene};void 0`);
  const report={source:'Production renderer, CSS and motion; device-rejecting offline fixture',runtime:process.versions.electron,viewports:[]};
  for(const width of [1280,680]){

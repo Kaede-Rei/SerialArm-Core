@@ -131,9 +131,29 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #railfoot{display:grid;flex:none;padding:13px;border-top:1px solid var(--edge);margin:0}
 #railfoot #settings-nav{gap:10px;padding:0 10px;height:38px}
 #railfoot #settings-nav.active{background:var(--paper)}
-[data-layout-nav=rail] #studio-navigation :is(.group,.tree-children,.tree-expander,.nav-item span){display:none}
-[data-layout-nav=rail] #railbody{padding:13px 9px}
-[data-layout-nav=rail] #studio-navigation .tree-line .tree-label{padding:0;justify-content:center}
+/* Keep the tree mounted during the width spring, including a fast reversal */
+[data-layout-nav=rail]:not([data-layout-nav-moving]) #studio-navigation :is(.group,.tree-children,.tree-expander,.nav-item span){display:none}
+[data-layout-nav=rail]:not([data-layout-nav-moving]) #railbody{padding:13px 9px}
+[data-layout-nav=rail]:not([data-layout-nav-moving]) #studio-navigation .tree-line .tree-label{padding:0;justify-content:center}
+[data-layout-nav-moving] #studio-navigation {
+ --nav-label-opacity:clamp(0,calc((var(--studio-nav-progress) - .28) / .72),1)
+}
+[data-layout-nav-moving] #railbody{overflow-x:hidden;padding-top:calc(13px * (1 - var(--studio-nav-progress)))}
+[data-layout-nav-moving] #studio-navigation #railbody nav{min-width:calc(var(--studio-nav-expanded-width) - 20px)}
+[data-layout-nav-moving] #studio-navigation #railbody nav>.tree-node>.tree-line>.tree-label {
+ max-height:calc(35px + 3lh * var(--studio-nav-progress));overflow:hidden
+}
+[data-layout-nav-moving] #studio-navigation nav>.tree-node:has(>.tree-children)>.tree-line { margin-bottom:calc(2px * var(--studio-nav-progress)) }
+[data-layout-nav-moving] #studio-navigation #railbody .group {
+ opacity:var(--nav-label-opacity);white-space:nowrap;overflow:hidden;
+ height:calc(1.5em * var(--studio-nav-progress));margin-block:calc(var(--group-gap,20px) * var(--studio-nav-progress)) calc(7px * var(--studio-nav-progress))
+}
+[data-layout-nav-moving] #studio-navigation #railbody nav:first-child .group{margin-top:calc(15px * var(--studio-nav-progress))}
+[data-layout-nav-moving] #studio-navigation .tree-expander{opacity:var(--nav-label-opacity)}
+[data-layout-nav=rail][data-layout-nav-moving] #studio-navigation nav>.tree-node>.tree-children{grid-template-rows:0fr;opacity:0;pointer-events:none}
+@starting-style {
+ [data-layout-nav-moving] #studio-navigation nav>.tree-node.opened>.tree-children{grid-template-rows:0fr;opacity:0}
+}
 [data-layout-nav=drawer] #studio-navigation{background:var(--sidebar);box-shadow:var(--pop-shadow)}
 .app.atil-shell .studio-layout-divider{background:none}
 .app.atil-shell .studio-layout-divider::after{width:3px;height:36px;top:50%;left:50%;bottom:auto;border-radius:4px;background:var(--brand-solid);opacity:.22;transform:translate(-50%,-50%);transition:opacity .18s}
@@ -183,7 +203,7 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
  #bar #profile-picker-open{max-width:25vw}
 }
 @media(max-height:790px){
- #studio-navigation .group{margin-top:12px}
+ #studio-navigation .group{--group-gap:12px;margin-top:12px}
  #studio-navigation .tree-line button.tree-label{min-height:32px;height:auto}
  #page.studio-page > .page-head{padding:12px 0}
  #tabs{height:44px}

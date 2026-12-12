@@ -289,6 +289,33 @@ async function verifyLifecycle(workbenchModelOnly=false){
   check(buttons.LEFT===buttons.RIGHT,'Pan changes the primary pointer binding');
   click('[data-stage="rotate"]');
   check(buttons.LEFT!==buttons.RIGHT,'Orbit restores the rotation binding');
+  const prefs=document.documentElement.dataset,previous=prefs.reduceMotion;
+  const {smoothZoom,cameraTransition,camera,controls}=modelView;
+  const wheel=()=>{
+   const box=firstCanvas.getBoundingClientRect();
+   firstCanvas.dispatchEvent(new WheelEvent('wheel',{deltaY:-30,cancelable:true,
+    clientX:box.left+box.width/2,clientY:box.top+box.height/2}));
+  };
+  try {
+   if(!window.serialArmStudio.motionReduced()){
+    modelView.setCameraView('right');
+    check(cameraTransition.active,'Ordinary camera changes use a spring');
+    prefs.reduceMotion='true';await Promise.resolve();
+    check(!cameraTransition.active&&camera.position.clone().sub(controls.target).normalize().x>.999,
+     'The application preference finishes an in-flight camera change');
+    prefs.reduceMotion='false';wheel();
+    check(smoothZoom.active,'Turning motion back on restores wheel smoothing');
+   }
+   prefs.reduceMotion='true';await Promise.resolve();
+   check(!smoothZoom.active,'The application preference finishes in-flight wheel zoom');
+   const distance=camera.position.distanceTo(controls.target);
+   wheel();
+   check(!smoothZoom.active&&camera.position.distanceTo(controls.target)<distance,'Reduced motion zooms without animation');
+   modelView.resetView();
+   check(!cameraTransition.active,'Reduced motion fits the camera immediately');
+  } finally {
+   if(previous===undefined)delete prefs.reduceMotion;else prefs.reduceMotion=previous;
+  }
   click('.stage-views summary');click('[data-stage="view-front"]');
   await wait(()=>!modelView.cameraTransition.active,'front view');
   const dir=modelView.camera.position.clone().sub(modelView.controls.target).normalize();
@@ -315,7 +342,8 @@ async function verifyLifecycle(workbenchModelOnly=false){
   const visual=find('.stage-layers [data-model-layer="visual"]');
   visual.click();
   check(!state.modelLayers.visual&&!modelView.layers.visual,'Layer menu hides actual visual meshes');
-  visual.click();click('.stage-layers summary');await settle();
+  visual.click();click('.stage-layers summary');
+  await wait(()=>!find('.stage-layers').hasAttribute('data-studio-disclosure-animating'),'layer menu exit');
   check(find('.stage-inspector-slot').contains(visual)&&modelView.layers.visual,'Closing the menu returns the live layer switch to the inspector');
   const rows=parts.querySelectorAll('.tree-row-link');
   const selected=rows[1].querySelector('[data-model-select]'),eye=rows[2].querySelector('[data-model-visible="links"]');

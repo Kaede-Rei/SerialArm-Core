@@ -231,11 +231,20 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 /* JS drives current height with the ATIL panel spring. Native open semantics
    and mounted editors are retained; hidden children are inert while closing. */
 @supports selector(details::details-content) {
-  details[data-studio-disclosure-animating] { box-sizing:border-box; height:var(--studio-disclosure-height); overflow:clip; }
+  :root details[data-studio-disclosure-animating="height"] { box-sizing:border-box; height:var(--studio-disclosure-height); overflow:clip; }
   details[data-studio-disclosure-animating]::details-content { content-visibility:visible; }
-  details[data-studio-disclosure-animating]:not([open]) > summary { margin-bottom:var(--studio-disclosure-gap,0px); }
+  :root details[data-studio-disclosure-animating="height"]:not([open]) > summary { margin-block-end:var(--studio-disclosure-gap,0px); }
+  /* View and layer menus float outside the trigger's box */
+  :root details[data-studio-disclosure]:is(.stage-views,.model-display-options):is([open],[data-studio-disclosure-animating]) > div {
+    transition:none; opacity:var(--studio-disclosure-progress); translate:0 calc((var(--studio-disclosure-progress) - 1) * 5px);
+  }
 }
-.studio-popover[data-motion-anchored] { transition:display 220ms allow-discrete,overlay 220ms allow-discrete; }
+html:not([data-reduce-motion=true]) :is(.studio-popover,.wb-menu)[data-motion-anchored] {
+  transition:display 220ms allow-discrete,overlay 220ms allow-discrete;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduce-motion=true]) :is(.studio-popover,.wb-menu)[data-motion-anchored] { transition:none; }
+}
 .callout { border-color: color-mix(in srgb,var(--brand-solid) 17%,transparent); }
 .mode-card, .lifecycle-step, .library-card { border-radius: 8px; }
 .mode-card h3 { font-weight: 550; }
@@ -1086,4 +1095,22 @@ code,pre,.mono-block,.launch-command,.joint-number,.summary-name,
 :is(.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory)[data-studio-segmented] > button:is(.active,.selected,[aria-selected="true"],[aria-current]) { background:transparent; box-shadow:none; }
 [data-studio-spring-surface] { animation:none !important; transition:none !important; }
 .toast { animation:none; }
-dialog[data-studio-spring-surface]::backdrop { opacity:var(--studio-surface-opacity,1); transition:none; }
+dialog[data-studio-spring-dialog] {
+  --studio-dialog-rest:0;
+  opacity:var(--studio-dialog-progress,var(--studio-dialog-rest));
+  transform:none;
+  translate:0 calc(5px * (1 - var(--studio-dialog-progress,var(--studio-dialog-rest))));
+  transition:display 220ms allow-discrete,overlay 220ms allow-discrete;
+}
+dialog[data-studio-spring-dialog][open] { --studio-dialog-rest:1; }
+dialog[data-studio-spring-dialog]::backdrop {
+  opacity:var(--studio-dialog-progress,var(--studio-dialog-rest));
+  transition:display 220ms allow-discrete,overlay 220ms allow-discrete;
+}
+dialog[data-studio-spring-dialog]:not([open]),
+dialog[data-studio-spring-dialog]:not([open])::backdrop { pointer-events:none; }
+html[data-reduce-motion=true] dialog[data-studio-spring-dialog],
+html[data-reduce-motion=true] dialog[data-studio-spring-dialog]::backdrop { transition:none; }
+@media (prefers-reduced-motion:reduce) {
+  dialog[data-studio-spring-dialog],dialog[data-studio-spring-dialog]::backdrop { transition:none; }
+}
