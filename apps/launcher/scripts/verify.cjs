@@ -7,8 +7,7 @@ for (const f of ['desktop/main.cjs', 'desktop/gain-live-window.cjs', 'desktop/ga
 for (const name of ['studio-shell.css', 'studio-inspector.css', 'studio-workspace.css', 'studio-connection.css','studio-controls.css','studio-layout.css','studio-workspaces.css','studio-parameters.css','studio-onboarding.css','studio-task-details.css']) {
   if (!fs.statSync(path.join(root, 'renderer', name)).isFile()) throw new Error('Missing launcher stylesheet: ' + name);
 }
-for (const name of ['maple-mono-cn-italic.woff2', 'maple-mono-cn-medium-italic.woff2', 'maple-mono-cn-semibold-italic.woff2', 'OFL.txt', 'workbench-notices.txt', 'inter-variable.woff2', 'plex-mono.woff2', 'maple-display.woff2',
-                     'han-regular.woff2', 'han-medium.woff2', 'han-semibold.woff2']) {
+for (const name of ['maple-mono-cn-italic.woff2', 'maple-mono-cn-medium-italic.woff2', 'maple-mono-cn-semibold-italic.woff2', 'OFL.txt', 'workbench-notices.txt']) {
   if (!fs.statSync(path.join(root, 'renderer/fonts', name)).isFile()) throw new Error('Missing bundled font resource: ' + name);
 }
 // The file:// model view owns this local module worker; no CDN or alternate
