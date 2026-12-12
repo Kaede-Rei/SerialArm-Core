@@ -45,6 +45,10 @@ const dynamicGroups = new Map([
   ['geometry_fixed_', ['state', 'begin', 'capture', 'solve', 'validate', 'discard', 'report', 'preview_tcp', 'export_tcp', 'apply_tcp']],
   ['geometry_repeat_', ['status', 'record_begin', 'record_stop', 'load', 'save', 'play', 'stop']],
 ]);
+for (const method of ['trajectory_plan_prepare', 'trajectory_plan_sample', 'trajectory_plan_cancel']) {
+  if (!literalMethods.has(method) || !allowed.has(method) || !bridge.includes("'" + method + "'"))
+    throw new Error('Incomplete trajectory IPC route: ' + method);
+}
 for (const [prefix, operations] of dynamicGroups) {
   if (!literalMethods.has(prefix)) throw new Error('Missing renderer request family: ' + prefix);
   if (!bridge.includes(`method.startswith('${prefix}')`)) throw new Error('Missing Python Bridge route: ' + prefix);

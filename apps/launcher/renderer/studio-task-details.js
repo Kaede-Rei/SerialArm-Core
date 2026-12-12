@@ -104,20 +104,20 @@ function bindStudioTeachDetails(root) {
     const panel=root.querySelector('.teach-replay-panel');if(!panel||panel.dataset.taskDetailsReady)return;
     panel.dataset.taskDetailsReady='true';
     const sections=[...panel.querySelectorAll(':scope > .workspace-section')];if(sections.length!==3)return;
-    const [recording,library,playback]=sections, selected=state.teachTrajectories.find(item=>item.id===state.teachSelectedId);
+    const [recording,library,playback]=sections, selected=activeTrajectoryRecord();
     const heading=document.createElement('div');heading.className='task-record-heading';
     const back=document.createElement('button');back.type='button';back.className='button';back.textContent=busyText('返回轨迹列表','Back to trajectories');
     const title=document.createElement('h3');title.textContent=selected?.name||busyText('记录详情','Record details');heading.append(back,title);
     const detail=document.createElement('section');detail.className='teach-record-detail';
     const list=library.querySelector('.teach-trajectory-list'), timeline=library.querySelector('.teach-timeline');
-    const selectedPath=timeline?.previousElementSibling?.matches('.teach-storage-location')?timeline.previousElementSibling:null;
+    const selectedPath=selected?.directory && timeline?.previousElementSibling?.matches('.teach-storage-location')?timeline.previousElementSibling:null;
     const detailActions=document.createElement('div');detailActions.className='workspace-actions';
     for(const id of ['teach-export','teach-rename','teach-delete']){const action=library.querySelector(`#${id}`);if(action)detailActions.append(action);}
     detail.append(heading);if(selectedPath)detail.append(selectedPath);detail.append(detailActions);detail.append(playback);panel.append(detail);
     const preview=document.createElement('section');preview.className='teach-record-preview';
     const previewTitle=document.createElement('h3');previewTitle.textContent=selected?.name||busyText('轨迹预览','Trajectory preview');preview.append(previewTitle);
     const previewInfo=document.createElement('p');previewInfo.className='hint';previewInfo.textContent=selected?`${Number(selected.duration_s).toFixed(1)} s · ${selected.samples} ${busyText('点','samples')}`:busyText('选择轨迹可离线预览，连接工作台后可载入回放','Select a trajectory to preview it offline, then connect the workspace to load it for playback');preview.append(previewInfo);
-    if(list.querySelector('[data-teach-select]')){
+    if(selected || list.querySelector('[data-teach-select]')){
         const split=document.createElement('div');split.className='teach-record-browser';list.before(split);split.append(list,preview);
     }
     const identity=studioTaskViewKey('teach-detail'), selectionKey=identity+':selected';

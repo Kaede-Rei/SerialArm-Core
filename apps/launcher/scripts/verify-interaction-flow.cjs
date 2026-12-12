@@ -63,6 +63,7 @@ async function verify(){
  const oldProfile=state.config.profile;state.config.profile='another-profile';state.motionSpeedKey=null;restoreWorkbenchSpeed();assert(state.speedScale===.2,'another Profile has the common twenty-percent default');state.config.profile=oldProfile;
  updateWorkbenchSpeed('35');assert(motionLimitsHtml().includes('1.89')&&motionLimitsHtml().includes('10.8'),'effective velocity scales while acceleration remains the real configured limit');
  const register=driverServoParametersHtml();assert(register.includes('12')&&register.includes('未读取')&&!register.includes('undefined'),'read-only driver parameters distinguish missing readings from zero');
+ state.telemetryReceivedAt=Date.now();
  const table=document.createElement('div');table.innerHTML=observerEffortTableHtml();
  assert(table.querySelector('[data-observer-signal="residual_raw"]').textContent.includes('.4')&&table.querySelector('[data-observer-signal="tau_ext_estimate"]').textContent.includes('.3')&&table.querySelector('[data-observer-signal="tau_ext_hat"]').textContent.includes('.1'),'raw, continuous estimate and controller input use distinct telemetry fields');
  state.telemetry.joint.tau_ext_estimate[0]=.7;table.innerHTML=observerEffortTableHtml();assert(table.querySelector('[data-observer-signal="tau_ext_estimate"]').textContent.includes('.7'),'observer formatter updates the continuous estimate without reusing controller input');
@@ -117,6 +118,121 @@ async function verify(){
  assert(failed.includes('实测验收未通过')&&failed.includes('释放后持续漂移')&&failed.includes('重新连接'),'failed receipts expose the actual reason and reconnect requirement');
  const passed=measurementFeedbackHtml({response_validated:true,receipt:{summary:{},artifact_path:'/offline/passed.json'}},'response');
  assert(passed.includes('实测验收通过')&&!passed.includes('实测验收未通过'),'only a qualified receipt presents acceptance as passed');
+ const original=api.request, graphics=graphicsAvailabilityProblem;
+ const records=['A','B'].map(id=>({id,name:'Path '+id,content_revision:'v'+id,kind:'contact_first',compatible:true,
+   samples:3,duration_s:2,start:names.map(()=>0),end:names.map(()=>0),scope:{joints:names}}));
+ const phase=(id,kind='contact_first')=>({phase:'ready',has_trajectory:true,loaded_id:id,content_revision:'v'+id,source_kind:kind,
+   start:names.map(()=>0),end:names.map(()=>0),samples:3,duration_s:2});
+ const sent=[];
+ let finishLoad,finishFrame,finishPlay,finishPrepare;
+ const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
+ api.request=async (method,p)=>{
+    if(method==='geometry_repeat_load')return new Promise(resolve=>{finishLoad=()=>resolve(phase(p.id));});
+    if(method==='trajectory_preview'){
+      const frame={joint_names:names,positions:names.map(()=>p.id==='A'?.1:.2),model_preview_available:true,time_s:1,duration_s:2};
+      if(p.id==='B' && !finishFrame)return new Promise(resolve=>{finishFrame=()=>resolve(frame);});
+      return frame;
+    }
+    if(method==='trajectory_plan_prepare'){
+      if(p.execution==='contact_first')await new Promise(resolve=>{finishPrepare=resolve;});
+      return {id:p.id,execution:p.execution,plan_id:'plan-'+p.id,content_revision:'v'+p.id,duration_s:2,joint_names:names};
+    }
+    if(method==='trajectory_plan_sample')return {plan_id:p.plan_id,time_s:p.time_s,positions:names.map(()=>p.time_s)};
+    if(method==='trajectory_plan_cancel')return {cancelled:true};
+    if(method==='geometry_repeat_play'){
+      sent.push(p);await new Promise(resolve=>{finishPlay=resolve;});
+      return {...phase(p.id),phase:'playing',plan_id:p.plan_id};
+    }
+    if(method==='workbench_request'&&p.method==='teach_replay_play'){
+      sent.push(p.params);return {...phase(p.params.id,'general'),phase:'playing',plan_id:p.params.plan_id};
+    }
+    if(method==='geometry_repeat_stop')return phase('B');
+    return original(method,p);
+ };
+ // No GPU dependency in the transport fixture. The production view tests cover rendering.
+ graphicsAvailabilityProblem=()=>'';
+ try {
+  for(const reduced of [false,true]){
+    document.documentElement.dataset.reduceMotion=String(reduced);
+    Object.assign(state,{page:'geometry',geometryTab:'repeat',geometryTrajectories:records,geometrySelectedId:'A',
+      geometryRepeatSupported:true,geometryContactReady:false,geometryLoadedId:'',replaySource:null});
+    state.telemetry.teach_replay={phase:'idle'};
+    renderedPage='';shell();await tick();
+    const select=id=>{const field=$('geometry-traj');field.value=id;field.dispatchEvent(new Event('change',{bubbles:true}));};
+    const loading=$('geometry-load-traj').onclick();
+    finishFrame=null;
+    select('B'); finishLoad(); await loading; await tick();
+    const locked=()=>['geometry-save-traj','geometry-repeat-return','geometry-repeat-play'].every(id=>$(id).disabled);
+    assert(state.geometryLoadedId==='A'&&activeTrajectoryRecord()?.id==='B'&&locked(),'A receipt cannot authorize preview B');
+    assert(['Path A','Path B','仅预览'].every(s=>$('geometry-source-status').textContent.includes(s)),'Loaded and preview-only names are visible');
+    select('A');finishFrame();await tick();
+    assert(currentTrajectoryFrame()?.id==='A'&&currentTrajectoryFrame()?.positions[0]===.1,'Delayed B sample cannot overwrite A');
+    select('B');const loadB=$('geometry-load-traj').onclick();finishLoad();await loadB;await tick();
+    assert(geometryReplayControls().play&&geometryReplayControls().save&&state.geometryLoadedId==='B','Matching B enables save and playback');
+    const frozen=()=>['geometry-traj','geometry-repeat-drag','geometry-repeat-record','geometry-repeat-mark'].every(id=>$(id).disabled);
+    const preparing=geometrySafetyConfirm('withdraw');
+    select('A');
+    assert(frozen()&&state.geometrySelectedId==='B'&&$('geometry-traj').value==='B'&&!$('geometry-repeat-stop').disabled,'Preparing B locks conflicting edits while allowing stop');
+    finishPrepare();await preparing;
+    assert($('confirm-dialog').open&&currentTrajectoryFrame()?.plan?.options.kind==='withdraw','Withdrawal confirmation samples the prepared forward plan');
+    $('geometry-confirm-released').click();$('geometry-confirm-start').click();await tick();
+    select('A');
+    assert(frozen()&&state.geometrySelectedId==='B'&&$('geometry-traj').value==='B'&&!$('geometry-repeat-stop').disabled,'Starting B rejects an attempted change before acknowledgement');
+    if (reduced) {
+      const owner=state;
+      try {
+        state={...owner,workbenchEpoch:owner.workbenchEpoch+1,replayStarting:'other',telemetry:structuredClone(owner.telemetry)};
+        finishPlay();await tick();
+        assert(owner.replayStarting===null&&state.replayStarting==='other'&&state.telemetry.teach_replay.phase==='ready','Receipt clears only its original group after a workspace switch');
+      } finally {state=owner;}
+    } else {
+      finishPlay();await tick();
+      assert(state.telemetry.teach_replay.phase==='playing'&&!state.replayStarting,'Acknowledged playback no longer waits for admission');
+    }
+    assert(sent.at(-1)?.id==='B'&&sent.at(-1)?.plan_id==='plan-B'&&sent.at(-1)?.kind==='withdraw','Only the confirmed B plan reaches the simulated transport');
+    await stopReplay(true);
+    assert(geometryReplayControls().play,'Manual stop restores access');
+    state.session.replay_unknown=true;refreshReplayActions();select('A');
+    assert(frozen()&&state.geometrySelectedId==='B'&&!$('geometry-repeat-stop').disabled,'Unknown geometry admission blocks conflicting edits');
+    delete state.session.replay_unknown;refreshReplayActions();
+    state.geometrySelectedId='';state.telemetry.teach_replay=phase('');bindReplaySource(state.telemetry.teach_replay,'contact_first');
+    assert(geometryReplayControls().play&&geometryReplayControls().save,'Unsaved contact teaching retains independent actions');
+    state.page='workbench';state.workbenchTab='replay';state.teachTrajectories=[{...records[0],input_type:'timed',kind:'general'}];state.teachSelectedId='A';
+    const status=phase('A','general');state.telemetry.teach_replay=status;bindReplaySource(status,'general');
+    assert(!teachControls(status).canSave,'Timed paths cannot be saved as teaching recordings');
+    delete state.teachTrajectories[0].input_type;
+    assert(teachControls(status).canSave,'Legacy teaching recordings retain save support');
+    state.teachTrajectories[0].input_type='timed';
+    status.phase='playing';renderedPage='';shell();await tick();
+    const controls=[...document.querySelectorAll('[data-teach-select],#teach-import,#teach-delete,#teach-event-edit,#teach-timing-mode,[data-teach-arrival]')];
+    const camera=$('workbench-viewport'),refresh=$('teach-refresh');refresh.focus({preventScroll:true});
+    assert(controls.length===9&&controls.every(node=>node.disabled),'Playback locks all trajectory editors');
+    for(const end of ['ready','failed']){
+      status.phase=end;updateWorkbenchLive();
+      assert(controls.every(node=>node.isConnected&&!node.disabled)&&$('teach-rate').disabled,'Local recovery after '+end+' preserves strict timing');
+      assert(refresh===document.activeElement&&camera===$('workbench-viewport'),'Local recovery keeps focus and viewport');
+      status.phase='recording';updateWorkbenchLive();assert(controls.every(node=>node.disabled),'Recording locks all trajectory editors');
+    }
+    state.teachSelectedId='';state.telemetry.teach_replay=phase('','general');bindReplaySource(state.telemetry.teach_replay,'general');
+    render();await tick();
+    assert(teachViewContext().execution==='general'&&teachControls(state.telemetry.teach_replay).canSave,'Unsaved ordinary teaching can prepare and save');
+    const current=teachViewContext(),plan=await prepareTeachPlan(current);
+    state.telemetryReceivedAt=Date.now();
+    assert(replayMayStart(), 'Fresh unsaved playback available '+replayStartProblem());
+    document.querySelector('[data-workspace-preview]').open=true;
+    await teachSafetyConfirm(current.direction);
+    assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed');
+    $('teach-released').click();$('teach-confirm-start').click();await tick();
+    assert(sent.at(-1)?.id===''&&sent.at(-1)?.plan_id===plan.plan_id,'Unsaved recording submits its own verified plan');
+    state.telemetry.teach_replay=phase('','general');
+    state.session.replay_unknown=true;refreshReplayActions();
+    assert($('teach-play').disabled&&$('teach-start-reason').textContent.includes('未知'),'Unknown admission blocks duplicate starts');
+    delete state.session.replay_unknown;
+  }
+ } finally {
+    delete document.documentElement.dataset.reduceMotion;
+    graphicsAvailabilityProblem=graphics;api.request=original;
+ }
  return {checks};
 }
 const timeout=setTimeout(()=>{console.error('Interaction-flow fixture timed out');app.exit(1);},60000);

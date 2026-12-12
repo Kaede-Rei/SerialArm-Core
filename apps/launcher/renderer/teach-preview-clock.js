@@ -39,7 +39,8 @@ class TeachPreviewClock {
     }
     request(fraction) {
         this.pending = {fraction, generation: this.generation};
-        if (!this.running) return this.pump();
+        if (!this.running) this.completion = this.pump();
+        return this.completion;
     }
     async pump() {
         this.running = true;
