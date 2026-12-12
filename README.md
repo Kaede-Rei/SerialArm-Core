@@ -154,6 +154,7 @@ cd SerialArm-Core
 | [安装说明](docs/install.md) | 发行包、源码安装、可选组件与图形诊断 |
 | [使用指南](docs/guide.md) | 模型导入、首次连接、控制、示教、标定与导出 |
 | [开发说明](docs/development.md) | 系统架构、源码目录、构建、驱动扩展与发布入口 |
+| [Robotics Library 适配层](docs/robotics-library.md) | 可选的 RL 运动学模型、Studio 离线对照与 C++ 关节接口 |
 | [API 参考](docs/reference/api.md) | C++、Python、控制接口与扩展契约 |
 | [发布历史](Release-History.md) | 已发布的变更记录 |
 | [标定参考](docs/reference/calibration.md) | 自动增益、重力与完整动力学辨识的数据、算法、验证和命令 |

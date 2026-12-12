@@ -47,7 +47,7 @@ AppImage 需要 `libfuse2` 等系统运行库；发行包携带原生非系统�
 | 2 / `standalone` | Core、Terminal、模型工具和 GUI，不依赖 ROS2，DM-Arm 支持可选 |
 | 3 / `python` | Core 与 Python Binding，使用独立 Python 环境 |
 | 4 / `ros2` | Core、Terminal、Python Binding、ROS2 Adapter、DM-Arm、MoveIt 和 GUI |
-| 5 / `dev` | 全部组件，包含 ROS2 / MoveIt |
+| 5 / `dev` | Core、Terminal、Python Binding、ROS2、MoveIt 和 GUI |
 | 6 / `custom` | Core 起步，逐项选择组件，自动补齐依赖 |
 
 预设按用途区分，不按编号逐级包含；`standalone` 默认不安装 Python Binding，可用 `--with-python` 添加
@@ -55,6 +55,8 @@ AppImage 需要 `libfuse2` 等系统运行库；发行包携带原生非系统�
 ROS2 预设要求宿主已安装 ROS2；ROS2 Adapter 依赖 Python Binding，仓库内置的 MoveIt 配置还依赖 DM-Arm 支持
 
 选项 2、4、5 默认启用 DM-Arm，包含达妙驱动与机械臂示例，选项 2 可在向导中取消；其他机械臂选择 `--robot none` 后安装所需驱动和资源，按 [使用指南](guide.md) 创建 Profile
+
+[Robotics Library 适配层](robotics-library.md) 在各预设中默认关闭，已准备 RL 开发包时可加 `--with-rl`，私有安装可加 `--rl-prefix DIR`，在 Studio 的关节预览中对照正运动学和雅可比矩阵
 
 ### 常用命令
 

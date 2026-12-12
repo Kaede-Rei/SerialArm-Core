@@ -158,6 +158,7 @@ The detailed guides are currently maintained in Chinese
 | [Installation](docs/install.md) | Packages, source installation, optional components and graphics diagnostics |
 | [User guide](docs/guide.md) | Model import, first connection, control, teaching, calibration and export |
 | [Development](docs/development.md) | Architecture, source layout, builds, driver integration and packaging |
+| [Robotics Library adapter](docs/robotics-library.md) | Optional RL kinematics, offline comparisons in Studio and C++ joint interfaces |
 | [API reference](docs/reference/api.md) | C++, Python, control interfaces and extension contracts |
 | [Release history](Release-History.md) | Published changes |
 | [Calibration reference](docs/reference/calibration.md) | Data, algorithms, validation and commands for automatic gains, gravity and full dynamics identification |
