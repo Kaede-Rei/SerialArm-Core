@@ -150,21 +150,30 @@ class NativeSession:
                 self.emit({'event': 'native_log', 'data': line[-8192:],
                            'session_id': session_id, 'session_pid': proc.pid})
 
-    def request(self, method, params=None, timeout=8, cancel_event=None, *, notify_timeout=True):
+    def request(self, method, params=None, timeout=8, cancel_event=None, *, notify_timeout=True, expected_session=None):
         if not isinstance(method, str) or not method or len(method) > 128: raise ValueError('invalid native request method')
         if params is None: params = {}
         if not isinstance(params, dict): raise ValueError('native request params must be an object')
         with self.mutex:
             if not self.proc or self.state.get('state') not in ('running', 'stopping'):
                 raise ValueError(self.state.get('exit_error') or 'workspace session is not running')
+            if expected_session is not None and expected_session != self.state.get('session_id'):
+                raise ValueError('轨迹所属会话已经改变')
             if cancel_event is not None and cancel_event.is_set():
-                raise ValueError('park interrupted by operator')
+                raise ValueError('轨迹准备已撤销' if method.startswith('teach_replay_') else 'park interrupted by operator')
+            if method == 'teach_replay_play':
+                if self.state.get('replay_unknown'):
+                    raise ValueError('回放启动状态未知，请先核对当前会话')
+                timeout = min(timeout, (params['deadline_ns'] - time.monotonic_ns()) / 1e9)
+                if timeout <= 0:
+                    raise TimeoutError('回放启动已过期')
             # A timed-out command may still execute later in the native process
             # Never queue another hardware action until the operator reconnects
             if self.state.get('recovery_required'):
                 raise RuntimeError('native session is unresponsive; force disconnect after making hardware safe')
             self.seq += 1
             number = self.seq
+            session = self.state.get('session_id')
             event = threading.Event()
             request = {'event': event, 'message': None}
             self.pending[number] = request
@@ -179,8 +188,18 @@ class NativeSession:
                 # The transport timeout does not cancel a native hardware call
                 # Treat its result and the current actuator state as unknown
                 self.pending.pop(number, None)
-                if method in ('teach_replay_prepare', 'teach_replay_sample'):
-                    raise TimeoutError('read-only trajectory preview timed out')
+                if session != self.state.get('session_id'):
+                    raise TimeoutError('轨迹所属会话已经改变')
+                if method == 'status' and expected_session is not None:
+                    raise TimeoutError('未能核对回放启动前的设备状态')
+                if method in ('teach_replay_prepare', 'teach_replay_sample', 'teach_replay_cancel', 'teach_replay_status'):
+                    raise TimeoutError('轨迹预览或状态核对超时')
+                if method == 'teach_replay_play':
+                    # The missed reply may follow a successful admission. Keep
+                    # status and stop available until an ordered read resolves it.
+                    self.state.update(replay_unknown=True, replay_sequence=number)
+                    self.emit({'event': 'session', **self.state})
+                    raise TimeoutError('回放启动状态未知，请先核对当前会话')
                 if self.state.get('state') == 'running':
                     self.state['recovery_required'] = True
                     self.state['recovery_reason'] = method
@@ -189,7 +208,16 @@ class NativeSession:
             raise TimeoutError('native session request timed out; state unknown, force disconnect after making hardware safe')
         message = request['message'] or {}
         if message.get('error'): raise ValueError(message['error'])
-        return message.get('result')
+        result = message.get('result')
+        if method in ('status', 'teach_replay_status', 'teach_replay_stop'):
+            status = result.get('teach_replay') if method == 'status' else result
+            with self.mutex:
+                if (self.state.get('replay_unknown') and session == self.state.get('session_id')
+                        and number > self.state['replay_sequence'] and isinstance(status, dict) and status.get('phase')):
+                    self.state.pop('replay_sequence')
+                    self.state['replay_unknown'] = False
+                    self.emit({'event': 'session', **self.state})
+        return result
 
 
     def telemetry(self):

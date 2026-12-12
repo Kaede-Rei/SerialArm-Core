@@ -975,6 +975,11 @@ public:
         JointImpedanceMode mode;
         bool contact;
         std::optional<std::array<double,3>> tcp;
+        std::string options;
+        ControlPath control_path;
+        JointImpedanceMode initial_mode;
+        std::unique_ptr<teach_record::ReplayLogger> logger;
+        std::int64_t deadline_ns{};
     };
 
     int run_machine() {
@@ -1007,11 +1012,44 @@ public:
         std::future<PreparedReplay> play_task;
         long long play_request=0;
         bool play_cancelled=false;
+        std::optional<PreparedReplay> reviewed;
+        std::string preparation_id;
+        auto revoke=[&] {
+            reviewed.reset();
+            if(play_task.valid() && !play_cancelled) {
+                play_cancelled=true;
+                emit_reply(play_request,"null","replay preparation cancelled before motion");
+            }
+            preparation_id.clear();
+        };
         auto finish_preparation=[&] {
             if(!play_task.valid() || play_task.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
             try {
                 auto candidate=play_task.get();
-                if(!play_cancelled){admit_teach_play(std::move(candidate));emit_reply(play_request,machine_teach_replay_json());}
+                // Also reap abandoned starts if no subsequent motion is admitted
+                retired_replay_logs_.erase(std::remove_if(retired_replay_logs_.begin(),retired_replay_logs_.end(),
+                    [](const auto& old){return old->status().ready;}),retired_replay_logs_.end());
+                if(candidate.logger) {
+                    // Disk initialization belongs to a confirmed request only.
+                    // Return to the command loop for the final admission decision.
+                    preparation_id.clear();
+                    if(!play_cancelled) {
+                        try {
+                            admit_teach_play(candidate);
+                            emit_reply(play_request,machine_teach_replay_json());
+                        } catch(const std::exception& e) {
+                            emit_reply(play_request,"null",e.what());
+                        }
+                    }
+                    if(candidate.logger) {
+                        candidate.logger->finish();
+                        retired_replay_logs_.push_back(std::move(candidate.logger));
+                    }
+                } else if(!play_cancelled) {
+                    const auto summary=trajectory::summary_json(*candidate.session->plan);
+                    reviewed.emplace(std::move(candidate));
+                    emit_reply(play_request,summary);
+                }
             } catch(const std::exception& e){if(!play_cancelled)emit_reply(play_request,"null",e.what());}
         };
         std::thread telemetry([&]() {
@@ -1110,20 +1148,21 @@ public:
                     if(request["id"]) id = request["id"].as<long long>();
                     if(!request["method"] || !request["method"].IsScalar()) throw std::runtime_error("method is required");
                     const std::string method = request["method"].as<std::string>();
-                    if(play_task.valid() && !play_cancelled) {
-                        if(method=="hold" || method=="deactivate" || method=="shutdown" || method=="teach_replay_stop" ||
-                           method=="teach_replay_load" || method=="teach_replay_record_begin") {
-                            play_cancelled=true;
-                            emit_reply(play_request,"null","replay preparation cancelled before motion");
-                            if(method=="teach_replay_stop"){
-                                emit_reply(id,machine_teach_replay_json());
-                                continue;
-                            }
-                        } else if(method!="status" && method!="teach_replay_status" && method!="teach_replay_prepare" &&
-                                  method!="teach_replay_sample" && method!="model_calibration_gain_plan")
-                            throw std::runtime_error("a replay is already being prepared");
-                    }
                     const YAML::Node params = request["params"];
+                    if(method=="teach_replay_cancel") {
+                        const auto token=params["request_id"].as<std::string>("");
+                        const bool match=!token.empty() && token==preparation_id;
+                        if(match)revoke();
+                        emit_reply(id,match?"true":"false");
+                        continue;
+                    }
+                    // Changes of command ownership, configuration or recording revoke
+                    // both an outstanding computation and an unconsumed confirmation.
+                    if(method!="status" && method!="teach_replay_status" && method!="teach_replay_sample" &&
+                       method!="teach_replay_play" && method!="teach_replay_prepare" &&
+                       method!="model_calibration_gain_plan" && method!="model_calibration_status" &&
+                       method!="calibration_status" && method!="get_admittance" && method!="candidate_overrides")
+                        revoke();
                     machine_calibration_poll();
                     if(parking_running.load() && method != "status" && method != "get_admittance" &&
                        method != "candidate_overrides" && method != "model_calibration_status" && method != "model_calibration_gain_plan" &&
@@ -1294,12 +1333,23 @@ public:
                     }
                     else if(method == "teach_replay_status") { emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_prepare") {
+                        if(params["request_id"]) {
+                            if(play_task.valid())throw std::runtime_error("previous replay preparation is finishing");
+                            revoke();
+                            const auto token=params["request_id"].as<std::string>();
+                            if(token.empty())throw std::runtime_error("missing preparation identity");
+                            play_task=prepare_teach_play(params);
+                            preparation_id=token;
+                            play_request=id;
+                            play_cancelled=false;
+                            continue;
+                        }
                         if(preview_task.valid() && preview_task.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
                             throw std::runtime_error("a read-only trajectory preparation is still running");
                         const auto directory=params["directory"].as<std::string>();
                         RobotCfg cfg;
                         {std::lock_guard<std::mutex> guard(mutex_);cfg=robot_.get_config();}
-                        preview_task=std::async(std::launch::async,[this,&emit_reply,id,directory,cfg=std::move(cfg),options=YAML::Clone(params)](){
+                        preview_task=std::async(std::launch::async,[this,&emit_reply,id,directory,cfg=std::move(cfg),options=YAML::Clone(params["options"]?params["options"]:params)](){
                             try {
                                 auto plan=serial_arm::trajectory::prepare_directory(directory,cfg,options);
                                 std::atomic_store(&prepared_plan_,plan);
@@ -1308,22 +1358,36 @@ public:
                         });
                     }
                     else if(method == "teach_replay_sample") {
+                        const auto plan_id=params["plan_id"].as<std::string>();
                         auto preview=std::atomic_load(&prepared_plan_);
-                        if(!preview || preview->id!=params["plan_id"].as<std::string>())
+                        if(reviewed && reviewed->session->plan->id==plan_id)preview=reviewed->session->plan;
+                        if(!preview || preview->id!=plan_id)
                             throw std::runtime_error("prepared trajectory has changed");
                         emit_reply(id,serial_arm::trajectory::sample_json(*preview,params["time_s"].as<double>()));
                     }
-                    else if(method == "teach_replay_record_begin") { machine_teach_record_begin(); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_record_begin") { machine_teach_record_begin(params); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_stop") { machine_teach_record_stop(); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_mark") { machine_teach_record_mark(params); emit_reply(id,machine_teach_replay_json()); }
                     else if(method == "teach_replay_save") { machine_teach_save(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
-                    else if(method == "teach_replay_load") { machine_teach_load(params["path"].as<std::string>(),params["manifest_path"].as<std::string>("")); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_load") { machine_teach_load(params); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_play") {
-                        finish_preparation();
-                        if(play_task.valid())throw std::runtime_error("the previous replay preparation is finishing");
-                        play_request=id;play_cancelled=false;play_task=prepare_teach_play(params);
+                        if(!reviewed || !params["confirmed"].as<bool>(false) ||
+                           params["request_id"].as<std::string>("")!=preparation_id ||
+                           params["plan_id"].as<std::string>("")!=reviewed->session->plan->id ||
+                           !params["options"] || YAML::Dump(params["options"])!=reviewed->options)
+                            throw std::runtime_error("missing or stale replay confirmation");
+                        require_loaded_source(params);
+                        auto candidate=std::move(*reviewed);
+                        reviewed.reset(); // consume once, even on admission failure
+                        candidate.deadline_ns=params["deadline_ns"].as<std::int64_t>();
+                        require_start_deadline(candidate.deadline_ns);
+                        play_request=id;
+                        play_task=std::async(std::launch::async,open_replay_log,std::move(candidate));
                     }
-                    else if(method == "teach_replay_stop") { machine_teach_replay_stop(); emit_reply(id, machine_teach_replay_json()); }
+                    else if(method == "teach_replay_stop") {
+                        if(teach_replay_phase_==3 || teach_replay_phase_==4)machine_teach_replay_stop();
+                        emit_reply(id,machine_teach_replay_json());
+                    }
                     else if(method == "model_calibration_teach_begin") {
                         machine_model_calibration_teach_begin(params);
                         emit_reply(id, machine_model_calibration_status_json());
@@ -1420,6 +1484,15 @@ public:
                         if(gravity_verify_active_) machine_gravity_verify_cancel();
                         if(machine_calibration_kind_ != "none") machine_calibration_cancel();
                         if(model_calibration_task_active()) { machine_model_calibration_cancel(); if(model_calibration_worker_.joinable()) model_calibration_worker_.join(); }
+                        // Shutdown has revoked admission and the robot is inactive.
+                        // Finish slow planning or log I/O inside the shutdown budget,
+                        // before the transport starts its short process-exit timer.
+                        if(preview_task.valid())preview_task.wait();
+                        if(play_task.valid()) {
+                            play_task.wait();
+                            finish_preparation();
+                        }
+                        retired_replay_logs_.clear();
                         emit_reply(id, "true");
                         shutdown_complete.store(true);
                     }
@@ -1430,7 +1503,9 @@ public:
                 catch(const std::exception& error) {
                     emit_reply(id, "null", error.what());
                 }
-                if(buffered_input.empty())finish_preparation();
+                // Drain commands already queued on the pipe before admitting motion.
+                pollfd pending{STDIN_FILENO,POLLIN,0};
+                if(buffered_input.empty() && ::poll(&pending,1,0)==0)finish_preparation();
             }
         }
         catch(...) {
@@ -2384,6 +2459,9 @@ private:
         out << "{\"phase\":\"" << (teach_replay_phase_ == 1 ? "recording" : teach_replay_phase_ == 2 ? "ready" : teach_replay_phase_ == 3 ? "playing" : teach_replay_phase_ == 4 ? "failed" : "idle") << '"';
         out << ",\"error\":\"" << machine_json_escape(teach_replay_error_) << '"';
         out << ",\"completed\":" << teach_replay_completed_.load();
+        out<<",\"loaded_id\":";machine_json_string(out,teach_loaded_id_);
+        out<<",\"source_kind\":";machine_json_string(out,teach_source_kind_);
+        out<<",\"content_revision\":";machine_json_string(out,teach_revision_);
         if(teach_replay_plan_) {
             const auto& plan=*teach_replay_plan_;
             out << ",\"plan\":{\"direction\":\"" << plan.direction << "\",\"cycles\":" << plan.cycles
@@ -2549,7 +2627,15 @@ private:
         e.first=e.last=teach_record_->positions.size()-1;
         teach_record_->events.push_back(std::move(e));
     }
-    void machine_teach_record_begin() {
+    void require_loaded_source(const YAML::Node& request) const {
+        if(request["loaded_id"].as<std::string>()!=teach_loaded_id_ ||
+           request["content_revision"].as<std::string>()!=teach_revision_ ||
+           request["source_kind"].as<std::string>()!=teach_source_kind_ ||
+           request["context"].as<std::string>()!=teach_context_)
+            throw std::runtime_error("replay source or session has changed");
+    }
+
+    void machine_teach_record_begin(const YAML::Node& params) {
         machine_require_no_calibration("teach record");
         if(teach_replay_phase_.load() == 1 || teach_replay_phase_.load() == 3)
             throw std::runtime_error("a teaching or playback operation is active");
@@ -2568,6 +2654,11 @@ private:
             teach_record_->time_source="observed";teach_record_->pause_policy="preserve";
             teach_record_origin_=last_cycle_monotonic_ns_;
             teach_record_session_=std::to_string(teach_record_origin_);
+            teach_loaded_id_.clear();
+            teach_revision_="recording-"+teach_record_session_;
+            teach_source_kind_=params["source_kind"].as<std::string>("general");
+            teach_context_=params["context"].as<std::string>("");
+            if(teach_source_kind_=="contact_first")teach_record_->pause_policy="geometry";
             teach_record_first_cycle_=cycle_counter_;
             teach_replay_record_stop_.store(false);teach_replay_phase_.store(1);teach_replay_completed_.store(0);
             capture_teach_sample_locked(1);
@@ -2579,7 +2670,10 @@ private:
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto phase=teach_replay_phase_.load();
-            if((phase!=1 && phase!=4) || !teach_record_)throw std::runtime_error("not recording a trajectory");
+            // Phase 4 also covers interrupted playback. Never mutate a
+            // finalized source while a retry is reading its immutable snapshot.
+            if((phase!=1 && phase!=4) || !teach_record_ || teach_replay_trajectory_)
+                throw std::runtime_error("not recording a trajectory");
             if(phase==1 && robot_.get_state()==RobotState::ACTIVE)capture_teach_sample_locked(4);
             teach_replay_record_stop_.store(true);
             recorded=teach_record_;
@@ -2638,13 +2732,17 @@ private:
         meta<<"]}";meta.close();if(!meta)throw std::runtime_error("failed to write recording manifest");
     }
 
-    void machine_teach_load(const std::string& filename,const std::string& manifest) {
+    void machine_teach_load(const YAML::Node& params) {
+        const auto filename=params["path"].as<std::string>(), manifest=params["manifest_path"].as<std::string>("");
+        const auto loaded_id=params["loaded_id"].as<std::string>(""), revision=params["content_revision"].as<std::string>("");
+        const auto kind=params["source_kind"].as<std::string>("general"), context=params["context"].as<std::string>("");
         if(teach_replay_phase_.load()==1 || teach_replay_phase_.load()==3)throw std::runtime_error("stop active recording or replay before loading");
         if(teach_replay_worker_.joinable())teach_replay_worker_.join();
         auto parsed=std::make_shared<teach_record::Record>(teach_record::read_record(filename,manifest,cfg_.joint_names,dynamics_.get_info().joint_types));
         FrictionCalibrationTrajectory trajectory{parsed->positions,parsed->sample_dt};
         if(!friction_trajectory_inside_safe_replay_range(trajectory,false))throw std::runtime_error(friction_trajectory_range_error(trajectory,false));
         std::lock_guard<std::mutex> lock(mutex_);
+        teach_loaded_id_=loaded_id;teach_revision_=revision;teach_source_kind_=kind;teach_context_=context;
         teach_record_=std::move(parsed);replay_session_.reset();teach_replay_plan_.reset();teach_replay_completed_.store(0);
         teach_replay_trajectory_=std::move(trajectory);teach_replay_phase_.store(2);teach_replay_error_.clear();teach_replay_fault_interrupted_=false;
     }
@@ -2705,11 +2803,16 @@ private:
         finish_replay_locked();
     }
 
-    std::future<PreparedReplay> prepare_teach_play(const YAML::Node& params) {
+    std::future<PreparedReplay> prepare_teach_play(const YAML::Node& request) {
+        require_loaded_source(request);
+        const auto params=request["options"];
+        if(!params.IsMap())throw std::runtime_error("missing replay options");
         const auto direction=params["direction"].as<std::string>();
         const auto replay_mode=machine_parse_impedance_mode(params["mode"].as<std::string>());
         const int cycles=params["cycles"].as<int>();
-        if(!params["confirmed"].as<bool>(false))throw std::runtime_error("workspace and released-hand confirmation required");
+        if((direction=="contact_cycle" && teach_source_kind_!="contact_first") ||
+           (teach_source_kind_=="contact_first" && direction!="contact_cycle" && direction!="forward"))
+            throw std::runtime_error("replay direction does not match the recording purpose");
         machine_require_no_calibration("teach replay");
         if(teach_replay_phase_.load()!=2 && teach_replay_phase_.load()!=4)
             throw std::runtime_error("load or record a trajectory before replay");
@@ -2717,20 +2820,24 @@ private:
         std::shared_ptr<const teach_record::Record> source;
         RobotCfg config;
         std::vector<std::string> types;
+        ControlPath control_path;
+        JointImpedanceMode initial_mode;
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            source=teach_record_; config=robot_.get_config();types=dynamics_.get_info().joint_types;
-            if(!source || robot_.get_state()!=RobotState::ACTIVE || !last_output_)
-                throw std::runtime_error("replay requires an active robot, recording and feedback");
+            source=teach_record_;config=robot_.get_config();types=dynamics_.get_info().joint_types;
+            if(!source || !teach_replay_trajectory_)throw std::runtime_error("no complete recording for replay");
+            control_path=robot_.get_control_path();initial_mode=robot_.get_impedance_mode();
         }
+        // A repeated preparation of identical points still needs a fresh confirmation
+        const auto key=request["request_id"].as<std::string>()+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         return std::async(std::launch::async,[params=YAML::Clone(params),source,config=std::move(config),
-                types=std::move(types),direction,replay_mode,cycles]() mutable -> PreparedReplay {
+                types=std::move(types),direction,replay_mode,cycles,control_path,initial_mode,key]() mutable -> PreparedReplay {
+            const auto options=YAML::Dump(params);
+            params["execution_identity"]=key;
             auto plan=trajectory::build_plan(*source,config,params);
             for(const auto& event:source->events) if(event.type=="dwell" && event.origin!="pause_candidate" &&
                 (!plan->operator_position || !plan->operator_velocity || !plan->operator_settle || !plan->operator_timeout))
                 throw std::runtime_error("process dwell requires explicit arrival tolerances, settle_s and timeout_s");
-            if(params["plan_id"] && params["plan_id"].as<std::string>()!=plan->id)
-                throw std::runtime_error("replay plan identity changed; review the current generated plan");
             const auto route=teach_replay_plan(direction,cycles);
             trajectory::ArrivalLimits arrival;
             arrival.position=plan->arrival_position;
@@ -2749,26 +2856,39 @@ private:
                 tcp=std::array<double,3>{xyz.at(0),xyz.at(1),xyz.at(2)};
             }
             return {source,std::move(config),std::move(types),std::move(session),route,replay_mode,
-                    direction=="contact_cycle",tcp};
+                    direction=="contact_cycle",tcp,options,control_path,initial_mode,nullptr,0};
         });
     }
 
-    // Invoked only on the machine request loop. The read-only preparation
-    // can finish after a stop, load, disable or EOF without starting motion.
-    void admit_teach_play(PreparedReplay prepared) {
+    static void require_start_deadline(std::int64_t deadline_ns) {
+        const auto now=std::chrono::steady_clock::now().time_since_epoch();
+        if(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()>=deadline_ns)
+            throw std::runtime_error("replay start deadline expired");
+    }
+
+    static PreparedReplay open_replay_log(PreparedReplay prepared) {
+        const auto* storage=std::getenv("SERIAL_ARM_PROFILE_STORAGE");
+        const auto directory=(storage && *storage?std::filesystem::path(storage):std::filesystem::current_path()/".install")/
+            "teach-replay-sessions"/prepared.session->session_id;
+        prepared.logger=std::make_unique<teach_record::ReplayLogger>();
+        prepared.logger->start(directory,prepared.session->plan->id,prepared.session->session_id,prepared.config,prepared.tcp);
+        return prepared;
+    }
+
+    // Invoked on the command loop only after explicit confirmation and log setup
+    void admit_teach_play(PreparedReplay& prepared) {
+        require_start_deadline(prepared.deadline_ns);
+        machine_require_no_calibration("teach replay");
         auto& session=prepared.session;
         const auto& types=prepared.joint_types;
         const auto start=session->plan->at(0).state;
-        const auto* storage=std::getenv("SERIAL_ARM_PROFILE_STORAGE");
-        auto directory=(storage && *storage?std::filesystem::path(storage):std::filesystem::current_path()/".install")/
-            "teach-replay-sessions"/session->session_id;
-        auto logger=std::make_unique<teach_record::ReplayLogger>();
-        logger->start(directory,session->plan->id,session->session_id,prepared.config,prepared.tcp);
+        auto& logger=prepared.logger;
         {
             std::lock_guard<std::mutex> lock(mutex_);
             const auto now=Robot::Clock::now();
             const auto stamp=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
-            if(prepared.source!=teach_record_ || (teach_replay_phase_!=2 && teach_replay_phase_!=4) ||
+            if(robot_.get_control_path()!=prepared.control_path || robot_.get_impedance_mode()!=prepared.initial_mode ||
+               prepared.source!=teach_record_ || (teach_replay_phase_!=2 && teach_replay_phase_!=4) ||
                robot_.get_state()!=RobotState::ACTIVE || !last_output_ || !feedback_time_ns_ ||
                stamp<feedback_time_ns_ || (stamp-feedback_time_ns_)*1e-9>session->arrival.feedback_timeout_s ||
                runtime_.source()!=MotionSource::NONE)
@@ -2789,6 +2909,7 @@ private:
             const auto guard=calibration_replay_supervisor::evaluate(start.q,measured.pos,measured.vel,prepared.config.safety.limits.max_vel);
             if(!guard.valid || guard.hard_violation)
                 throw std::runtime_error("replay start following tolerance exceeded at "+cfg_.joint_names.at(guard.worst_joint));
+            require_start_deadline(prepared.deadline_ns);
             const auto mode=runtime_.set_impedance_mode(robot_,prepared.mode);
             if(!mode)throw machine_robot_error("teach replay mode",mode.error());
             clear_command_sources();
@@ -2800,8 +2921,6 @@ private:
         // A previous session may still be computing its contour report.
         // Its writer is joined only after completion or terminal teardown.
         if(logger)retired_replay_logs_.push_back(std::move(logger));
-        retired_replay_logs_.erase(std::remove_if(retired_replay_logs_.begin(),retired_replay_logs_.end(),
-            [](const auto& old){return old->status().ready;}),retired_replay_logs_.end());
         // Only this watchdog waits. Sampling and feedback assessment stay in
         // the periodic executor, including while the source clock is paused.
         teach_replay_worker_=std::thread([this]{
@@ -12106,6 +12225,7 @@ private:
     std::shared_ptr<const serial_arm::trajectory::ReplayPlan> prepared_plan_;
     std::uint64_t teach_record_origin_{},teach_record_first_cycle_{};
     std::string teach_record_session_;
+    std::string teach_loaded_id_,teach_revision_,teach_source_kind_,teach_context_;
     std::string teach_replay_error_;
     bool teach_replay_fault_interrupted_{false};
     bool teach_controls_active_{false};

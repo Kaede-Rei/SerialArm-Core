@@ -163,7 +163,7 @@ class TrajectoryLibrary:
         changes = '、'.join(changed or ['配置来源'])
         available = '可在模型中预览' if model_matches else '可查看和导出'
         return {'compatible': False, 'model_preview_available': model_matches,
-                'incompatibility_reason': f'{changes}已变化，{available}。真机回放前需按当前配置重新采集'}
+                'incompatibility_reason': f'{changes}已变化，{available}，真机回放前需按当前配置重新采集'}
 
     def list(self, scope):
         found = []
@@ -283,13 +283,22 @@ class TrajectoryLibrary:
             self._write_meta(folder,meta)
         return {**record.summary(meta),'directory':str(final)}
 
-    def load(self,scope,record_id,native):
+    def load(self,scope,record_id,native,*,context='',source_kind='general'):
         folder,meta=self.ensure(scope,record_id)
+        paths=tuple(folder/name for name in record.members(meta))
+        versions=file_versions(paths)
         record.update_summary(folder,meta,check_hashes=True)
-        args={'path':str(folder/record.DATA_FILES[meta.get('input_type','teaching')])}
+        revision=meta.get('content_revision') or record.digest(folder/'trajectory.csv')
+        if source_kind=='contact_first' and meta.get('kind')!='contact_first':
+            raise ValueError('该轨迹未标记为触点 B 到安全点 A 的轨迹')
+        args={'path':str(folder/record.DATA_FILES[meta.get('input_type','teaching')]),
+              'loaded_id':record_id,'content_revision':revision,'context':context,'source_kind':source_kind}
         if meta.get('format_version')==2:args['manifest_path']=str(folder/'metadata.json')
-        native.request('teach_replay_load',args,timeout=30)
-        return {**record.summary(meta),'directory':str(folder)}
+        status=native.request('teach_replay_load',args,timeout=30)
+        if (versions!=file_versions(paths) or status.get('phase')!='ready' or status.get('loaded_id')!=record_id or
+                status.get('content_revision')!=revision or status.get('source_kind')!=source_kind):
+            raise ValueError('原生会话未确认当前轨迹版本，请更新 Terminal 并重新载入')
+        return {**record.summary(meta),**status,'directory':str(folder)}
 
     def rename(self,scope,record_id,name):
         folder,meta=self.ensure(scope,record_id,require_compatible=False)

@@ -7,21 +7,25 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend'))
 import bridge
 from machine import NativeSession
+from teach_preview import ReplayReview, ReplaySource
 
 
 RESPONDING_NATIVE = '''
 import json, sys
 for line in sys.stdin:
     request = json.loads(line)
-    if request["method"] == "connect":
+    if request["method"] in ("connect", "teach_replay_play"):
         continue
     result = {"robot_state": "INACTIVE"} if request["method"] == "status" else True
+    if request["method"] == "teach_replay_status":
+        result = {"phase": "playing", "plan_id": "once"}
     print(json.dumps({"id": request["id"], "result": result}), flush=True)
     if request["method"] == "shutdown":
         break
@@ -69,6 +73,61 @@ class NativeSessionTests(unittest.TestCase):
             self.assertEqual(self.events[-1]['recovery_reason'], 'connect')
         finally:
             self.native.stop(force=True)
+
+    def test_replay_timeout_keeps_stop_and_ordered_reconciliation_available(self):
+        # Simulate acceptance with a lost start receipt, independently of
+        # the transport recovery rule for unrelated hardware commands.
+        state = self.start(RESPONDING_NATIVE)
+        params = {'deadline_ns': time.monotonic_ns() + 8_000_000_000}
+        with self.assertRaises(TimeoutError):
+            self.native.request('teach_replay_play', params, timeout=.04)
+        self.assertTrue(self.native.status()['replay_unknown'])
+        self.assertFalse(self.native.status()['recovery_required'])
+        with self.assertRaisesRegex(ValueError, '状态未知'):
+            self.native.request('teach_replay_play', params)
+        with self.assertRaisesRegex(ValueError, '会话'):
+            self.native.request('teach_replay_status', expected_session='old')
+        status = self.native.request('teach_replay_status', expected_session=state['session_id'])
+        self.assertEqual(status, {'phase': 'playing', 'plan_id': 'once'})
+        self.assertFalse(self.native.status()['replay_unknown'])
+        self.assertTrue(self.native.request('teach_replay_stop'))
+
+    def test_loaded_replay_is_one_shot_and_cancellable_before_dispatch(self):
+        native = Mock()
+        native.status.return_value = {'session_id': 'session'}
+        source = ReplaySource('scope', {'loaded_id': '', 'content_revision': 'recording-1',
+                                         'source_kind': 'contact_first'})
+        options = {'kind': 'cycle', 'cycles': 2, 'rate': .2, 'mode': 'RIGID', 'endpoint_dwell_s': 1}
+        with self.assertRaises(ValueError):
+            source.require('scope', 'B', 'contact_first')
+        with self.assertRaises(ValueError):
+            source.require('other', '', 'contact_first')
+        with self.assertRaises(ValueError):
+            source.require('scope', '', 'general')
+        for cancel in (True, False):
+            review = ReplayReview('session', source, options)
+            native.request.side_effect = [{'plan_id': 'once', 'duration_s': 3}, TimeoutError(),
+                                          {'phase': 'playing', 'plan_id': 'once'}]
+            plan = review.prepare(native, ['joint1'])
+            self.assertEqual(native.request.call_args.args[1]['options']['direction'], 'contact_cycle')
+            params = {**options, 'confirmed': True, 'plan_id': plan['plan_id'], 'id': ''}
+            for change in ({'kind': 'withdraw'}, {'endpoint_dwell_s': 0}, {'cycles': 3},
+                           {'mode': 'DRAG'}, {'plan_id': 'old'}, {'confirmed': False}):
+                with self.assertRaises(ValueError):
+                    review.confirm(native, {**params, **change})
+            start = review.confirm(native, params)
+            if cancel:
+                review.cancelled.set()
+                with self.assertRaises(ValueError):
+                    start()
+                self.assertEqual(native.request.call_count, 1)
+            else:
+                self.assertEqual(start(), {'phase': 'playing', 'plan_id': 'once'})
+                self.assertEqual([c.args[0] for c in native.request.call_args_list],
+                                 ['teach_replay_prepare', 'teach_replay_play', 'teach_replay_status'])
+            with self.assertRaises(ValueError):
+                review.confirm(native, params)
+            native.reset_mock()
 
     def test_retry_after_failed_start_discards_old_diagnostics(self):
         with self.assertRaises(ValueError):

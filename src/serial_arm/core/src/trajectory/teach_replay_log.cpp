@@ -228,7 +228,8 @@ struct ReplayLogger::Impl {
 
             }
             std::ofstream report(std::filesystem::path(status.path).parent_path()/"replay-review.json");
-            report<<std::setprecision(17)<<"{\"dropped_frames\":"<<lost.load()<<",\"passes\":[";
+            report<<std::setprecision(17)<<"{\"recorded_frames\":"<<consumed.load()
+                  <<",\"dropped_frames\":"<<lost.load()<<",\"passes\":[";
             bool first=true;
             for(const auto& [pass,m]:passes) {
                 if(!first)report<<',';

@@ -1023,6 +1023,8 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
         plan->peak_velocity = plan->peak_acceleration = plan->peak_jerk = JointVector(n);
     Fingerprint hash;
     hash.str("taught-c2-bernstein-v1");
+    if (o["execution_identity"])
+        hash.str(o["execution_identity"].as<std::string>());
     hash.str(input.input_type);
     hash.str(input.time_source);
     hash.str(input.pause_policy);

@@ -174,7 +174,7 @@ def prepare_normal_disconnect(native, readiness):
         raise ValueError('停放未确认完成并失能，已保留工作台连接')
 
 
-def verify_machine_admission(library, config, method, params, native, *, operator_permissions=()):
+def verify_machine_admission(library, config, method, params, native, *, operator_permissions=(), replay=None):
     # Keep exit and read-only operations available even when the Profile is invalid
     if (method in _READ_ONLY_MACHINE or method in _SAFE_EXIT_MACHINE or
             method == 'admittance_validation' and params.get('active') is False):
@@ -188,7 +188,10 @@ def verify_machine_admission(library, config, method, params, native, *, operato
         raise ValueError('当前 Profile 的硬件写入已关闭，请在参数配置中检查 write_enabled')
     if not readiness.get('control_available'):
         raise ValueError('Core、硬件映射或 Safety 配置无效，请先修正实际加载所需参数')
-    status = native.request('status', {}, timeout=8)
+    if replay is not None:
+        status = native.request('status', {}, timeout=8, cancel_event=replay.cancelled, expected_session=replay.session)
+    else:
+        status = native.request('status', {}, timeout=8)
     robot_state = status.get('robot_state')
     def configured(mode):
         return gain_mode_configured(readiness, mode, status.get('control_path', 'MIT'))
@@ -451,7 +454,7 @@ def main():
     from trajectory_library import TrajectoryLibrary
     trajectories = TrajectoryLibrary(ROOT)
     from concurrent.futures import ThreadPoolExecutor
-    from teach_preview import TeachPreview
+    from teach_preview import TeachPreview, ReplaySource, ReplayReview
     teach_preview = TeachPreview()
     calibration_preview = CalibrationTrajectoryPreview()
     preview_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='teach-preview')
@@ -466,7 +469,75 @@ def main():
     active_workbench_config = None
     active_workbench_fingerprint = None
     active_operator_permissions = ()
-    repeat_source = None
+    loaded = None
+    review = None
+
+    def replay_context():
+        state = native.status()
+        if not active_workbench_config or state.get('state') != 'running':
+            raise ValueError('请先连接当前机械臂工作台')
+        return json.dumps([state['session_id'], active_workbench_fingerprint], sort_keys=True)
+
+    def check_profile(config, requested, fingerprint):
+        current = inspector.inspect(config)
+        selected = inspector.inspect(config_values(requested))
+        if (current['fingerprint'] != fingerprint or any(current.get(k) != selected.get(k)
+                for k in ('profile', 'profile_file', 'resources', 'chain_id', 'device_id', 'fingerprint'))):
+            raise ValueError('所选轨迹的设备或配置与当前会话不一致，请重新连接')
+        return current
+
+    def check_source(record_id, kind):
+        if not loaded:
+            raise ValueError('请先载入当前记录或完成示教')
+        loaded.require(replay_context(), record_id, kind)
+
+    def revoke_review(plan_id=None, notify=False):
+        nonlocal review
+        current = review
+        if not current or (plan_id is not None and current.plan_id != plan_id):
+            return False
+        review = None
+        current.cancelled.set()
+        if notify and native.status().get('session_id') == current.session:
+            return native.request('teach_replay_cancel', {'request_id': current.params['request_id']},
+                                  timeout=2, expected_session=current.session)
+        return True
+
+    def load_record(scope, record_id, kind):
+        nonlocal loaded
+        context = replay_context()
+        revoke_review(notify=True)
+        loaded = None
+        result = trajectories.load(scope, record_id, native, context=context, source_kind=kind)
+        loaded = ReplaySource(context, result)
+        return result
+
+    def save_record(scope, params, kind):
+        check_source(params.get('id'), kind)
+        revoke_review(notify=True)
+        saved = trajectories.save(scope, params.get('name', ''), native, kind=kind)
+        # Persisting can change pause detection and event metadata. Associate
+        # the actual saved representation with the next execution.
+        return load_record(scope, saved['id'], kind)
+
+    def play_review(request, values, kind):
+        check_source(values.get('id'), kind)
+        if not review or review.source is not loaded:
+            raise ValueError('请先准备并确认当前轨迹')
+        current, config = review, active_workbench_config
+        fingerprint, permissions = active_workbench_fingerprint, active_operator_permissions
+
+        def authorize():
+            check_profile(config, values.get('config', config), fingerprint)
+            verify_machine_admission(profile_library, config, 'teach_replay_play', values, native,
+                                     operator_permissions=permissions, replay=current)
+            current.source.require(replay_context(), values.get('id'), kind)
+
+        # Preflight and the start receipt share one deadline. The bridge loop
+        # remains available to cancel while the native status read is pending.
+        start = current.confirm(native, values, authorize)
+        preview_worker.submit(preview_result, request, start)
+
     control_job = None
     export_job = None
     control_cancel = threading.Event()
@@ -529,6 +600,9 @@ def main():
                     raise ValueError('request too large')
                 if method == 'stop' and native.status().get('state') in ('running', 'stopping'):
                     method = 'workbench_stop'
+                if (method in ('workbench_stop', 'geometry_repeat_stop') or
+                        method == 'workbench_request' and params.get('method') in ('deactivate', 'hold', 'teach_replay_stop')):
+                    revoke_review(notify=method == 'workbench_stop' and not params.get('force'))
                 if control_job and control_job.is_alive():
                     allowed = (method in ('status', 'scene_configure', 'scene_sample') or
                         (method == 'workbench_request' and params.get('method') in (_READ_ONLY_MACHINE | {'deactivate', 'hold'})) or
@@ -630,6 +704,11 @@ def main():
                 elif method == 'model_preview': result = model_runtime.preview(inspector, params.get('config', params), params.get('positions'))
                 elif method == 'scene_configure': result = scene.configure(params)
                 elif method == 'scene_sample': result = scene.sample(params)
+                elif method == 'geometry_repeat_play':
+                    play_review(request, params, 'contact_first')
+                    continue
+                elif method == 'geometry_repeat_stop':
+                    result = native.request('teach_replay_stop', {}, timeout=12)
                 elif method.startswith('geometry_repeat_'):
                     # Dedicated GUI -> Electron IPC -> Python Bridge -> native terminal route
                     # Do not trust a saved metadata label as proof of how a live trajectory was recorded
@@ -639,16 +718,9 @@ def main():
                     else:
                         if not active_workbench_config or native.status().get('state') != 'running':
                             raise ValueError('定点重复测试需要先连接当前机械臂工作台')
-                        requested = inspector.inspect(config_values(params.get('config', {})))
-                        connected = inspector.inspect(active_workbench_config)
-                        if (requested['profile'] != connected['profile'] or
-                                requested['profile_file'] != connected['profile_file'] or
-                                requested['resources'] != connected['resources'] or
-                                connected['fingerprint'] != active_workbench_fingerprint):
-                            repeat_source = None
-                            raise ValueError('当前几何实验与正在运行的机械臂 Profile 不一致，请重新连接')
+                        connected = check_profile(active_workbench_config, params.get('config', {}), active_workbench_fingerprint)
                         scope = trajectories.scope(connected, ROOT)
-                        identity = (connected['profile'], connected['profile_file'], connected['fingerprint'])
+                        context = replay_context()
                         status = native.request('teach_replay_status', {}, timeout=8)
                         capabilities = status.get('capabilities') or {}
                         supported = all(capabilities.get(k) is True for k in
@@ -656,54 +728,29 @@ def main():
                         if not supported and op != 'status':
                             raise ValueError('当前运行的 C++ Terminal 尚不支持反向定点循环和终点停留，请重新运行 ./install.sh 重新编译 Terminal 后再连接工作台')
                         if op == 'status':
-                            result = {**status, 'connected': True, 'supported': supported,
-                                      'contact_ready': supported and repeat_source == ('ready', identity) and status.get('phase') == 'ready',
+                            ready = supported and status.get('phase') in ('ready', 'failed') and status.get('has_trajectory')
+                            try:
+                                check_source(status.get('loaded_id'), 'contact_first')
+                            except ValueError:
+                                ready = False
+                            result = {**status, 'connected': True, 'supported': supported, 'contact_ready': bool(ready),
                                       'reason': '' if supported else '已连接的是旧版 C++ Terminal，请重新编译安装后重新连接'}
                         elif op == 'record_begin':
                             verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_record_begin', {}, native,
                                                      operator_permissions=active_operator_permissions)
-                            repeat_source = None
-                            result = native.request('teach_replay_record_begin', {}, timeout=8)
-                            if result.get('phase') == 'recording':
-                                repeat_source = ('recording', identity)
+                            revoke_review()
+                            loaded = None
+                            result = native.request('teach_replay_record_begin', {'source_kind': 'contact_first', 'context': context})
                         elif op == 'record_stop':
-                            if repeat_source != ('recording', identity):
+                            if status.get('source_kind') != 'contact_first' or status.get('phase') != 'recording':
                                 raise ValueError('当前没有从触点 B 开始的有效示教录制')
                             result = native.request('teach_replay_record_stop', {}, timeout=12)
-                            repeat_source = ('ready', identity) if result.get('phase') == 'ready' else None
+                            if result.get('phase') == 'ready':
+                                loaded = ReplaySource(context, result)
                         elif op == 'load':
-                            folder, metadata = trajectories.ensure(scope, params.get('id', ''))
-                            if metadata.get('kind') != 'contact_first':
-                                raise ValueError('该轨迹未标记为触点 B 到安全点 A 的轨迹')
-                            repeat_source = None
-                            trajectories.load(scope, params.get('id', ''), native)
-                            result = native.request('teach_replay_status', {}, timeout=8)
-                            if result.get('phase') != 'ready':
-                                raise ValueError('轨迹载入后原生回放状态不正确')
-                            repeat_source = ('ready', identity)
+                            result = load_record(scope, params.get('id', ''), 'contact_first')
                         elif op == 'save':
-                            if repeat_source != ('ready', identity) or status.get('phase') != 'ready':
-                                raise ValueError('请先完成从触点 B 到安全点 A 的示教或载入专用轨迹')
-                            result = trajectories.save(scope, params.get('name', ''), native, kind='contact_first')
-                        elif op == 'play':
-                            if repeat_source != ('ready', identity) or status.get('phase') != 'ready':
-                                raise ValueError('当前没有可执行的定点重复测试轨迹')
-                            kind = params.get('kind')
-                            if kind not in ('cycle', 'withdraw'):
-                                raise ValueError('无效的几何回放类型')
-                            machine_params = {
-                                'direction': 'contact_cycle' if kind == 'cycle' else 'forward',
-                                'cycles': params.get('cycles', 1) if kind == 'cycle' else 1,
-                                'rate': params.get('rate', 0.2),
-                                'mode': params.get('mode', 'RIGID'),
-                                'endpoint_dwell_s': params.get('endpoint_dwell_s', 0) if kind == 'cycle' else 0,
-                                'confirmed': params.get('confirmed') is True,
-                            }
-                            verify_machine_admission(profile_library, active_workbench_config, 'teach_replay_play', machine_params, native,
-                                                     operator_permissions=active_operator_permissions)
-                            result = native.request('teach_replay_play', machine_params, timeout=8)
-                        elif op == 'stop':
-                            result = native.request('teach_replay_stop', {}, timeout=12)
+                            result = save_record(scope, params, 'contact_first')
                         else:
                             raise ValueError('未知的定点重复测试操作')
                 elif method.startswith('geometry_fixed_'):
@@ -744,17 +791,36 @@ def main():
                             destination=params.get('destination') or None, expected_hashes=params.get('expected_hashes'))
                     else:
                         raise ValueError('未知几何标定操作')
+                elif method == 'trajectory_plan_cancel':
+                    if not params.get('plan_id'):
+                        raise ValueError('缺少待撤销的计划编号')
+                    result = {'cancelled': revoke_review(params['plan_id'], notify=True)}
                 elif method in ('trajectory_plan_prepare', 'trajectory_plan_sample'):
                     session_status = native.status()
                     session = session_status.get('session_id') if active_workbench_config and session_status.get('state') == 'running' else None
                     config = active_workbench_config or config_values(params.get('config', {}))
                     record_id = params.get('id', '')
-                    if method == 'trajectory_plan_prepare':
+                    if method == 'trajectory_plan_prepare' and params.get('execution') is not None:
+                        kind = params['execution']
+                        check_source(record_id, kind)
+                        info = check_profile(config, params.get('config', {}), active_workbench_fingerprint)
+                        if session_status.get('replay_unknown') or (review and review.started and not review.cancelled.is_set()
+                                                                    and not review.finished.is_set()):
+                            raise ValueError('请先核对上一条回放的启动状态')
+                        revoke_review(notify=True)
+                        review = ReplayReview(session, loaded, params.get('options'))
+                        joints = trajectories.scope(info, ROOT)['joints']
+                        action = lambda current=review, joints=joints: current.prepare(native, joints)
+                    elif method == 'trajectory_plan_prepare':
                         action = lambda config=config, rid=record_id, opt=params.get('options', {}), sid=session: teach_preview.prepare(
                             inspector, trajectories, native, config, rid, opt, sid, ROOT)
                     else:
-                        action = lambda rid=record_id, pid=params.get('plan_id'), at=params.get('time_s'), sid=session: teach_preview.sample(
-                            native, rid, pid, at, sid)
+                        plan_id = params.get('plan_id')
+                        executing = bool(review and review.plan_id and plan_id == review.plan_id)
+                        if executing:
+                            check_source(record_id, review.params['source_kind'])
+                        action = lambda rid=record_id, pid=plan_id, at=params.get('time_s'), sid=session, bound=executing: teach_preview.sample(
+                            native, rid, pid, at, sid, executing=bound)
                     preview_worker.submit(preview_result, request, action)
                     continue
                 elif method == 'calibration_trajectory_preview':
@@ -771,7 +837,10 @@ def main():
                     continue
                 elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
                     config = active_workbench_config or config_values(params.get('config', {}))
-                    info = inspector.inspect(config)
+                    if active_workbench_config and method in ('trajectory_load', 'trajectory_save', 'trajectory_rename'):
+                        info = check_profile(config, params.get('config', {}), active_workbench_fingerprint)
+                    else:
+                        info = inspector.inspect(config)
                     scope = trajectories.scope(info, ROOT)
                     record_id = params.get('id', '')
                     if method == 'trajectory_list': result = {'items': trajectories.list(scope), 'directory': str(trajectories.folder(scope))}
@@ -780,18 +849,34 @@ def main():
                     elif method == 'trajectory_edit_events':
                         if native.status().get('state')=='running' and native.request('teach_replay_status',{},timeout=8).get('phase') in ('recording','playing'):
                             raise ValueError('请先结束正在进行的示教或回放')
+                        if loaded and loaded.identity['loaded_id'] == record_id:
+                            revoke_review(notify=True)
                         result=trajectories.edit_events(scope,record_id,params)
+                        if loaded and loaded.identity['loaded_id'] == record_id:
+                            loaded = None
                     elif method == 'trajectory_select':
+                        if review and record_id != review.params['loaded_id']:
+                            revoke_review(notify=True)
                         result = trajectories.select(scope, record_id)
                         metadata = result
                         if params.get('required_kind') and metadata.get('kind', 'general') != params['required_kind']:
                             raise ValueError('所选轨迹用途不匹配，请选择对应示教轨迹')
                     elif method == 'trajectory_import': result = trajectories.import_file(scope, params.get('source',''))
                     elif method == 'trajectory_export': result = trajectories.export(scope,record_id,params.get('destination',''))
-                    elif method == 'trajectory_rename': result = trajectories.rename(scope,record_id,params.get('name',''))
+                    elif method == 'trajectory_rename':
+                        bound = loaded and loaded.identity['loaded_id'] == record_id
+                        if bound:
+                            check_source(record_id, loaded.identity['source_kind'])
+                            revoke_review(notify=True)
+                        result = trajectories.rename(scope,record_id,params.get('name',''))
+                        if bound:
+                            loaded = ReplaySource(replay_context(), {**result, **loaded.identity})
                     elif method == 'trajectory_remove':
                         if native.status().get('state') == 'running' and (native.request('teach_replay_status',{},timeout=8).get('phase') in ('recording','playing')):
                             raise ValueError('请先结束示教或回放，再删除轨迹')
+                        if loaded and loaded.identity['loaded_id'] == record_id:
+                            revoke_review(notify=True)
+                            loaded = None
                         result = trajectories.remove(scope,record_id)
                     else:
                         if not active_workbench_config or native.status().get('state') != 'running':
@@ -799,14 +884,13 @@ def main():
                         if method == 'trajectory_save':
                             if params.get('kind', 'general') != 'general':
                                 raise ValueError('触点起点专用轨迹必须通过几何标定的示教工作流保存')
-                            result = trajectories.save(scope, params.get('name', ''), native, kind='general')
+                            result = save_record(scope, params, 'general')
                         else:
-                            repeat_source = None  # General trajectory loading is independent of the geometry workflow
                             if params.get('required_kind'):
                                 _, metadata = trajectories.ensure(scope,record_id)
                                 if metadata.get('kind','general') != params['required_kind']:
                                     raise ValueError('该轨迹不是从触点向安全位置示教的轨迹，请重新示教')
-                            result = trajectories.load(scope,record_id,native)
+                            result = load_record(scope, record_id, 'general')
                 elif method == 'workbench_start':
                     if manager.status().get('state') in ('running', 'stopping'): raise ValueError('another Launcher session is already running')
                     config = config_values(params.get('config', {}))
@@ -856,7 +940,8 @@ def main():
                     active_workbench_config = config
                     active_workbench_fingerprint = info['fingerprint']
                     active_operator_permissions = operator_permissions
-                    repeat_source = None
+                    loaded = None
+                    revoke_review()
                     try:
                         if not offline:
                             native.request('connect', {}, timeout=15)
@@ -881,6 +966,9 @@ def main():
                     machine_params = params.get('params', {})
                     if not isinstance(machine_params, dict): raise ValueError('控制参数必须是对象')
                     if not active_workbench_config: raise ValueError('没有已绑定 Profile 的控制会话')
+                    if native_method == 'teach_replay_play':
+                        play_review(request, machine_params, 'general')
+                        continue
                     if (native_method not in _READ_ONLY_MACHINE and native_method not in _SAFE_EXIT_MACHINE and
                             not (native_method == 'admittance_validation' and machine_params.get('active') is False)):
                         info = inspector.inspect(active_workbench_config)
@@ -890,14 +978,22 @@ def main():
                                                  operator_permissions=active_operator_permissions)
                         if native_method == 'gravity_verify_begin':
                             gravity_context = (native.status()['session_id'], read_yaml(info['resources']['core']))
+                    if native_method == 'teach_replay_record_begin':
+                        revoke_review()
+                        loaded = None
+                        machine_params = {'source_kind': 'general', 'context': replay_context()}
+                    if native_method.startswith('teach_replay_') and native_method not in (
+                            'teach_replay_record_begin', 'teach_replay_record_stop', 'teach_replay_record_mark',
+                            'teach_replay_stop', 'teach_replay_status'):
+                        raise ValueError('请通过轨迹库准备和载入轨迹')
                     if native_method == 'park':
                         start_control_job(request, lambda machine_params=machine_params: native.request('park', machine_params, timeout=120, cancel_event=control_cancel))
                         continue
                     result = native.request(native_method, machine_params, timeout=45 if native_method in ('model_calibration_teach_stop','model_calibration_import_trajectory') else 8)
                     if gravity_context and isinstance(result, dict) and result.get('gravity_verification'):
                         review_gravity(result, native.status().get('session_id'))
-                    if native_method in ('teach_replay_record_begin', 'teach_replay_record_stop'):
-                        repeat_source = None  # Normal teaching cannot be mistaken for a contact-first recording
+                    if native_method == 'teach_replay_record_stop' and result.get('phase') == 'ready':
+                        loaded = ReplaySource(replay_context(), result)
                 elif method == 'workbench_stop':
                     # Temporary overrides are process-local, but restore explicitly
                     # before disconnect so the outcome is observable and auditable
@@ -905,7 +1001,7 @@ def main():
                     force = params.get('force') is True
                     disconnect_config = active_workbench_config
                     def disconnect(force=force, disconnect_config=disconnect_config):
-                        nonlocal active_workbench_config, active_workbench_fingerprint, active_operator_permissions, repeat_source
+                        nonlocal active_workbench_config, active_workbench_fingerprint, active_operator_permissions, loaded
                         if not force and native.status().get('state') == 'running':
                             admission = profile_library._readiness(disconnect_config) if disconnect_config else {}
                             state_before = native.request('status', {}, timeout=8)
@@ -920,7 +1016,7 @@ def main():
                         active_workbench_config = None
                         active_workbench_fingerprint = None
                         active_operator_permissions = ()
-                        repeat_source = None
+                        loaded = None
                         return result
                     if not force:
                         start_control_job(request, disconnect)
