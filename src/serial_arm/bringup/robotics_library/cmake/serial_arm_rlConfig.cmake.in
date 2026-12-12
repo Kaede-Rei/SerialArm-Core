@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(serial_arm_core CONFIG)
+# Some upstream RL releases probe Iconv with a C-only check
+if(NOT CMAKE_C_COMPILER_LOADED)
+    find_package(Iconv QUIET)
+endif()
+find_dependency(RL CONFIG COMPONENTS HAL MDL)
+include("${CMAKE_CURRENT_LIST_DIR}/serial_arm_rl_targets.cmake")
+check_required_components(serial_arm_rl)
