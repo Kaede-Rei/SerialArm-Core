@@ -34,6 +34,7 @@ OPERATIONS = {
     'model_calibration_assess': '标定结果评估',
     'model': '机器人模型读取',
     'model_preview': '机器人模型预览',
+    'rl_compare': '离线运动学对照',
     'inspect': '机器人配置检查',
     'profile_editor_save': '机器人配置保存',
     'geometry_fixed_begin': '固定点几何标定启动',

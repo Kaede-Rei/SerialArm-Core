@@ -702,6 +702,10 @@ def main():
                 elif method == 'inspect': result = inspector.inspect(params)
                 elif method == 'model': result = model_runtime.model(inspector, params.get('config', params), params.get('positions'))
                 elif method == 'model_preview': result = model_runtime.preview(inspector, params.get('config', params), params.get('positions'))
+                elif method == 'rl_compare':
+                    if any(session.status().get('state') in ('running', 'stopping') for session in (native, manager)):
+                        raise ValueError('请先结束运行会话，再进行离线运动学对照')
+                    result = inspector.compare_rl(params.get('config', {}), params.get('positions'), params.get('fingerprint'))
                 elif method == 'scene_configure': result = scene.configure(params)
                 elif method == 'scene_sample': result = scene.sample(params)
                 elif method == 'geometry_repeat_play':

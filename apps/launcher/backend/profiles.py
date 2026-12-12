@@ -307,7 +307,7 @@ class Inspector:
                 components = ['core', 'terminal', 'python']
                 if (prefix / 'share/serial_arm_ros2_control').is_dir(): components.append('ros2')
                 if (prefix / 'share/dm_arm_with_gripper').is_dir(): components.append('moveit')
-            return {'status': 'verified', 'gui': True,
+            return {'status': 'verified', 'gui': True, 'rl': runtime.get('rl') is True,
                     'ros2': 'ros2' in components, 'moveit': 'moveit' in components,
                     'ros_distro': runtime.get('ros_distro') or os.environ.get('SERIAL_ARM_BUNDLE_ROS_DISTRO', 'humble'),
                     'installed_components': components,
@@ -439,6 +439,52 @@ class Inspector:
 
     def model_probe(self):
         return self._native_tool('serial_arm_model_probe','SERIAL_ARM_MODEL_PROBE')
+
+    @staticmethod
+    def rl_probe(manifest):
+        # Never substitute a development build, an environment override or a PATH tool
+        prefix = manifest.get('native_prefix') or manifest.get('install_prefix')
+        if manifest.get('rl') is not True or not prefix or not Path(prefix).is_absolute():
+            return None
+        probe = Path(prefix) / 'bin' / 'serial_arm_rl_probe'
+        return probe if probe.is_file() and os.access(probe, os.X_OK) else None
+
+    def compare_rl(self, config, positions=None, fingerprint=None):
+        probe = self.rl_probe(self.manifest())
+        if not probe:
+            raise ValueError('未安装 Robotics Library 对照工具，请重新安装该组件')
+        info = self.inspect(config)
+        if fingerprint is not None and fingerprint != info['fingerprint']:
+            raise ValueError('当前机械臂配置已改变，请重新加载模型')
+        core = info['resources'].get('core')
+        if not core or not Path(core).is_file():
+            raise ValueError('未找到当前控制链的模型配置')
+        identity = info['model_identity']
+        names = identity['joint_names']
+        if positions is None:
+            positions = [0.0] * len(names)
+        self.validate_positions(positions)
+        if not names or len(positions) != len(names) or any(isinstance(v, bool) for v in positions):
+            raise ValueError('关节位置与当前控制链不匹配，请重新加载模型')
+        argv = [str(probe), '--config', str(Path(core).resolve()), '--positions',
+                ','.join(format(float(v), '.17g') for v in positions)]
+        run = subprocess.run(argv, capture_output=True, text=True, timeout=8, check=False)
+        try:
+            result = json.loads(run.stdout)
+        except json.JSONDecodeError as error:
+            raise ValueError('Robotics Library 对照工具未返回有效数据') from error
+        if not isinstance(result, dict):
+            raise ValueError('Robotics Library 对照结果格式错误')
+        if run.returncode not in (0, 2) or result.get('ok') is not True:
+            raise ValueError(result.get('error') or '无法完成 Robotics Library 离线对照')
+        if result.get('positions') != positions or any(result.get(key) != identity[key]
+                                                       for key in ('joint_names', 'base_frame', 'tool_frame')):
+            raise ValueError('对照结果与当前模型或关节位置不匹配，请重新加载模型')
+        errors = [result.get(key) for key in ('position_error_m', 'rotation_error_rad', 'jacobian_error')]
+        if result.get('within_tolerance') is not (run.returncode == 0) or not all(
+                type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in errors):
+            raise ValueError('Robotics Library 对照结果缺少有效的误差数据')
+        return result
 
     @staticmethod
     def _numbers(value, count, default):
@@ -716,6 +762,7 @@ class Inspector:
         available = {
             'terminal': terminal_installed and terminal_configured,
             'model': okay.get('core', False) and bool(self.model_probe()),
+            'rl': okay.get('core', False) and bool(self.rl_probe(m)),
             'workbench': okay.get('core', False) and bool(self.machine_terminal())
                          and (write_enabled is False or okay.get('hardware', False) and not connection_problem),
             'hardware': ros_installed and ros_configured and ros_packages and not adapter_problems['hardware'],

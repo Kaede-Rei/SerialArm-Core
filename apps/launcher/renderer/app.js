@@ -3270,10 +3270,54 @@ function modelJointHtml() {
     const controlled = new Map(data.model.joints.filter(joint => joint.controlled).map(joint => [joint.name, joint]));
     return data.native.config.joint_names.map((name, index) => jointSliderRowHtml(name, index, controlled.get(name) || {}, state.modelPositions[index] ?? 0)).join('');
 }
+function modelPoseActions() {
+    const available = state.info?.available?.rl && state.modelData && state.modelPositions.length && !profileSelectionLocked();
+    const compare = available ? `<button type="button" id="model-rl-check" class="button" aria-controls="model-rl-result"
+        title="${busyText('使用 Robotics Library 对照当前控制链的预览姿态','Compare the current chain and preview pose with Robotics Library')}">
+        ${busyText('RL 离线对照','Offline RL check')}</button>` : '';
+    return `<div class="model-pose-actions">${compare}<button id="model-zero" class="button">${busyText('预览零位','Preview zero')}</button></div>
+        ${available ? '<div id="model-rl-result" role="status"></div>' : ''}`;
+}
+async function compareModelKinematics() {
+    const button = $('model-rl-check'), output = $('model-rl-result');
+    if (!button || !output || button.disabled || profileSelectionLocked()) return;
+    const model = state.modelData, context = profileRequestContext(), fingerprint = state.info?.fingerprint;
+    if (!model || !state.modelPositions.length) return;
+    const positions = state.modelPositions.slice();
+    const current = () => output.isConnected && state.modelData === model && profileContextCurrent(context)
+        && !profileSelectionLocked() && state.info?.fingerprint === fingerprint
+        && positions.length === state.modelPositions.length && positions.every((v,i) => v === state.modelPositions[i]);
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = busyText('正在对照', 'Checking');
+    output.replaceChildren();
+    try {
+        const result = await api.request('rl_compare', {config: {...state.config}, positions, fingerprint});
+        if (!current()) return;
+        const metric = (name, value, unit = '') => `<span>${name} <b>${value.toExponential(3)}${unit}</b></span>`;
+        const pass = result.within_tolerance === true;
+        output.innerHTML = `<strong class="${pass ? 'passed' : 'failed'}">RL ${esc(result.rl_version)} · ${t(pass ? 'pass' : 'fail')}</strong>
+            <span>${esc(result.base_frame)} → ${esc(result.tool_frame)}</span>
+            ${metric(busyText('正运动学位置误差','FK position error'), result.position_error_m, ' m')}
+            ${metric(busyText('正运动学角度误差','FK angle error'), result.rotation_error_rad, ' rad')}
+            ${metric(busyText('雅可比矩阵误差','Jacobian error'), result.jacobian_error)}`;
+    } catch (error) {
+        if (!current()) return;
+        toast({...error.serialarm, code: error.serialarm?.code || 'RL_CHECK_FAILED',
+            title: busyText('离线运动学对照失败', 'Offline kinematics check failed'),
+            message: busyText('无法使用 Robotics Library 对照当前姿态', 'Robotics Library could not compare the current pose'),
+            advice: busyText('请核对当前控制链和关节位置，确认已安装对照工具后重新加载模型',
+                'Check the control chain, joint positions and installed RL tool, then reload the model'),
+            technical: error.serialarm?.technical || error.message}, true);
+    } finally {
+        button.disabled = false;
+        button.textContent = label;
+    }
+}
 function modelPage() {
     const available = state.info?.available?.model; const action = `${button('model-reload', state.modelData ? 'modelReload' : 'modelLoad', 'refresh', 'primary')}`;
     const empty = !state.modelData ? `<div class="model-empty"><div>${icon('model')}</div><h3>${available ? t('noModel') : t('modelUnavailable')}</h3><p>${t('offlinePreview')}</p></div>` : '';
-    return pageHead('modelTitle', '', action) + `<section class="model-review"><div class="model-tools"><div class="model-toolbar" aria-label="${busyText('模型图层','Model layers')}"><label><input type="checkbox" data-model-layer="visual" ${state.modelLayers.visual ? 'checked' : ''}>${t('visualLayer')}</label><label><input type="checkbox" data-model-layer="collision" ${state.modelLayers.collision ? 'checked' : ''}>${t('collisionLayer')}</label><label><input type="checkbox" data-model-layer="linkFrames" ${state.modelLayers.linkFrames ? 'checked' : ''}>${t('linkFrameLayer')}</label><label><input type="checkbox" data-model-layer="jointAxes" ${state.modelLayers.jointAxes ? 'checked' : ''}>${t('jointAxisLayer')}</label><label><input type="checkbox" data-model-layer="com" ${state.modelLayers.com ? 'checked' : ''}>${t('comLayer')}</label><label><input type="checkbox" data-model-layer="inertia" ${state.modelLayers.inertia ? 'checked' : ''}>${t('inertiaLayer')}</label><label><input type="checkbox" data-model-layer="labels" ${state.modelLayers.labels ? 'checked' : ''}>${t('labelsLayer')}</label></div>${stationTreeHtml()}<details class="model-display-options"><summary>${busyText('显示与惯性','Display and inertia')}</summary><div class="model-display-options-body"><div class="layer-actions"><button id="model-layers-all" class="tree-action">${t('allLayers')}</button><button id="model-layers-none" class="tree-action">${t('noLayers')}</button></div><span class="inertia-source-options" role="group" aria-label="${state.language === 'en' ? 'Inertia data source' : '惯性数据来源'}"><span>${state.language === 'en' ? 'Inertia source' : '惯性来源'}</span><label><input type="radio" name="model-inertia-source" value="urdf" data-model-inertia-source ${state.modelInertiaSource === 'urdf' ? 'checked' : ''}>${state.language === 'en' ? 'Link / URDF' : 'Link 原始'}</label><label><input type="radio" name="model-inertia-source" value="core" data-model-inertia-source ${state.modelInertiaSource === 'core' ? 'checked' : ''}>${state.language === 'en' ? 'Core reduced' : 'Core 约简'}</label></span><span class="model-legend"><i class="legend-frame"></i>XYZ <i class="legend-axis"></i>Axis <span id="model-com-legend"><i class="${state.modelInertiaSource === 'core' ? 'legend-effective' : 'legend-com'}"></i>${state.modelInertiaSource === 'core' ? 'Core COM' : 'Link COM'}</span><i class="legend-total-com"></i>Total COM</span></div></details></div><div class="model-workspace"><aside class="model-tree" aria-label="${busyText('模型对象','Model objects')}">${modelTreeHtml()}</aside><section class="model-center"><div id="model-viewport">${empty}</div></section><aside class="model-inspector" aria-label="${busyText('检视器','Inspector')}">${modelInspectorHtml()}</aside></div><details class="joint-preview model-pose-controls" id="model-pose-preview"><summary class="joint-preview-head"><b>${t('jointPreview')}</b><span>${busyText('仅用于模型预览','Model preview only')}</span></summary><div class="model-pose-body"><div class="model-pose-actions"><button id="model-zero" class="button">${busyText('预览零位','Preview zero')}</button></div><div class="model-pose-joints">${modelJointHtml()}</div></div></details></section>`;
+    return pageHead('modelTitle', '', action) + `<section class="model-review"><div class="model-tools"><div class="model-toolbar" aria-label="${busyText('模型图层','Model layers')}"><label><input type="checkbox" data-model-layer="visual" ${state.modelLayers.visual ? 'checked' : ''}>${t('visualLayer')}</label><label><input type="checkbox" data-model-layer="collision" ${state.modelLayers.collision ? 'checked' : ''}>${t('collisionLayer')}</label><label><input type="checkbox" data-model-layer="linkFrames" ${state.modelLayers.linkFrames ? 'checked' : ''}>${t('linkFrameLayer')}</label><label><input type="checkbox" data-model-layer="jointAxes" ${state.modelLayers.jointAxes ? 'checked' : ''}>${t('jointAxisLayer')}</label><label><input type="checkbox" data-model-layer="com" ${state.modelLayers.com ? 'checked' : ''}>${t('comLayer')}</label><label><input type="checkbox" data-model-layer="inertia" ${state.modelLayers.inertia ? 'checked' : ''}>${t('inertiaLayer')}</label><label><input type="checkbox" data-model-layer="labels" ${state.modelLayers.labels ? 'checked' : ''}>${t('labelsLayer')}</label></div>${stationTreeHtml()}<details class="model-display-options"><summary>${busyText('显示与惯性','Display and inertia')}</summary><div class="model-display-options-body"><div class="layer-actions"><button id="model-layers-all" class="tree-action">${t('allLayers')}</button><button id="model-layers-none" class="tree-action">${t('noLayers')}</button></div><span class="inertia-source-options" role="group" aria-label="${state.language === 'en' ? 'Inertia data source' : '惯性数据来源'}"><span>${state.language === 'en' ? 'Inertia source' : '惯性来源'}</span><label><input type="radio" name="model-inertia-source" value="urdf" data-model-inertia-source ${state.modelInertiaSource === 'urdf' ? 'checked' : ''}>${state.language === 'en' ? 'Link / URDF' : 'Link 原始'}</label><label><input type="radio" name="model-inertia-source" value="core" data-model-inertia-source ${state.modelInertiaSource === 'core' ? 'checked' : ''}>${state.language === 'en' ? 'Core reduced' : 'Core 约简'}</label></span><span class="model-legend"><i class="legend-frame"></i>XYZ <i class="legend-axis"></i>Axis <span id="model-com-legend"><i class="${state.modelInertiaSource === 'core' ? 'legend-effective' : 'legend-com'}"></i>${state.modelInertiaSource === 'core' ? 'Core COM' : 'Link COM'}</span><i class="legend-total-com"></i>Total COM</span></div></details></div><div class="model-workspace"><aside class="model-tree" aria-label="${busyText('模型对象','Model objects')}">${modelTreeHtml()}</aside><section class="model-center"><div id="model-viewport">${empty}</div></section><aside class="model-inspector" aria-label="${busyText('检视器','Inspector')}">${modelInspectorHtml()}</aside></div><details class="joint-preview model-pose-controls" id="model-pose-preview"><summary class="joint-preview-head"><b>${t('jointPreview')}</b><span>${busyText('仅用于模型预览','Model preview only')}</span></summary><div class="model-pose-body">${modelPoseActions()}<div class="model-pose-joints">${modelJointHtml()}</div></div></details></section>`;
 }
 let modelLoadGeneration = 0;
 function modelSourceKey() {
@@ -9976,7 +10020,9 @@ function refreshCalibrationOrDefer() {
     }
     render();
 }
-function queuePreview() { previewDirty = true; if (previewFrame || previewInFlight) return; previewFrame = requestAnimationFrame(async () => { previewFrame = 0; if (previewInFlight) return; previewInFlight = true; previewDirty = false; try { await previewModel(); } catch (error) { toast(error, true); } finally { previewInFlight = false; if (previewDirty) queuePreview(); } }); }
+function queuePreview() {
+    $('model-rl-result')?.replaceChildren();
+    previewDirty = true; if (previewFrame || previewInFlight) return; previewFrame = requestAnimationFrame(async () => { previewFrame = 0; if (previewInFlight) return; previewInFlight = true; previewDirty = false; try { await previewModel(); } catch (error) { toast(error, true); } finally { previewInFlight = false; if (previewDirty) queuePreview(); } }); }
 function reducedMotion() { return matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.dataset.reduceMotion === 'true'; }
 async function pageExit() { studioRememberTaskScroll(); }
 let workspaceRenderHost = null, workspaceRenderModel = null, workspaceRenderSubview = '';
@@ -10518,6 +10564,7 @@ function bindPage() {
     if (state.page === 'model') {
         bindStationTree();
         if ($('model-reload')) $('model-reload').onclick = () => blockingOperation(busyText('正在重新加载模型', 'Reloading model'), async () => { if (stationSelection) invalidateStationScene(); await loadModelData(); render(); });
+        if ($('model-rl-check')) $('model-rl-check').onclick = compareModelKinematics;
         if ($('model-zero')) $('model-zero').onclick = () => { state.modelPositions = state.modelPositions.map(() => 0); document.querySelectorAll('[data-model-joint]').forEach((input, i) => { input.value = '0'; const number = document.querySelector(`[data-model-number="${i}"]`); if (number) number.value = '0.000'; const value = $('joint-value-' + i); if (value) value.textContent = jointDisplayValue(0,state.modelData?.native?.config?.joint_names?.[i]); }); queuePreview(); };
         document.querySelectorAll('[data-model-layer]').forEach(input => input.onchange = () => { state.modelLayers[input.dataset.modelLayer] = input.checked; modelView?.setLayers(state.modelLayers); });
         document.querySelectorAll('[data-model-inertia-source]').forEach(input => input.onchange = () => { if (!input.checked) return; state.modelInertiaSource = input.value; modelView?.setInertiaSource(input.value); const legend = $('model-com-legend'); if (legend) legend.innerHTML = `<i class="${input.value === 'core' ? 'legend-effective' : 'legend-com'}"></i>${input.value === 'core' ? 'Core COM' : 'Link COM'}`; });
