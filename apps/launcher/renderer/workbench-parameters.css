@@ -7,7 +7,7 @@
   --axis-rule:var(--divide,var(--line));
   --axis-type:var(--mono,monospace);
   background:transparent;
-  padding:0;
+  padding:0 12px 18px 0;
   border:none;
 }
 #page .profile-center .setup-save-context,
@@ -130,3 +130,8 @@
 #page .profile-center .profile-gain-limits { order:1; }
 #page .profile-center .profile-gain-limits summary { font-size:13px; }
 #page .profile-center .dv-axis-name b,#page .profile-center .dv-axis-name span { font-family:var(--axis-type); }
+
+/* Keep a full motor name and the disclosure arrow together at intermediate widths */
+#page .profile-center .profile-motor-table :is(th,td):last-child { min-width:140px }
+#page .profile-center .profile-motor-table td:last-child .parameter-field { min-width:120px }
+#page .profile-center .profile-motor-table td:last-child .ros-select-trigger { white-space:nowrap }

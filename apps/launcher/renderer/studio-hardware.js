@@ -14,24 +14,26 @@ const studioModelHardwareTools = {
     diagnostics: ['diagnostics', '检查资源和连接状态，查看当前会话反馈', 'Check resources and connection status, and inspect session feedback'],
 };
 
+function studioCatalogEntry(key, summary, status='') {
+    return `<button type="button" class="studio-directory-link studio-catalog-entry" data-studio-route="${key}" ${studioNavigationLocked(key)?'disabled':''}>
+        <span class="studio-catalog-icon">${wbIcon(workbenchNavigation.glyphs[key])}</span>
+        <span class="studio-catalog-label"><strong>${esc(studioPageLabel(key))}</strong><small>${esc(summary)}</small></span>${status}${wbIcon('arrow-right')}
+    </button>`;
+}
+function studioCatalog(route, groups, css='') {
+    return `<section class="studio-catalog ${css}" data-studio-catalog="${route}">
+        ${groups.map(([title,items])=>`<section class="studio-catalog-explore"><h2>${title}</h2>${items.join('')}</section>`).join('')}
+        ${workbenchNavigation.recent(route)}</section>`;
+}
 function studioModelHardwareDirectoryHtml(route, children) {
     if (!['models','geometry','hardware'].includes(route)) return '';
-    const routes = children.map(([key]) => key);
-    const entry = (key, featured = false) => {
-        const [symbol, zh, en] = studioModelHardwareTools[key];
-        return `<button type="button" class="studio-directory-link studio-catalog-entry ${featured ? 'studio-catalog-featured' : ''}" data-studio-route="${key}" ${studioNavigationLocked(key) ? 'disabled' : ''}>
-            <span class="studio-catalog-icon">${wbIcon(workbenchNavigation.glyphs[key])}</span><span class="studio-catalog-label"><strong>${esc(studioPageLabel(key))}</strong><small>${esc(busyText(zh,en))}</small></span>${wbIcon('arrow-right')}
-        </button>`;
-    };
-    let body;
-    if (route === 'models') {
-        const tools = routes.filter(key => key.startsWith('calibration:'));
-        body = `<div class="studio-catalog-explore"><h2>${busyText('模型检查','Model inspection')}</h2>${entry('model',true)}${entry('geometry')}</div>
-            <section class="studio-catalog-workflows"><h2>${busyText('标定与辨识','Calibration and identification')}</h2><div class="studio-catalog-grid">${tools.map(key => entry(key)).join('')}</div></section>`;
-    } else {
-        body = `<div class="${route === 'hardware' ? 'studio-catalog-grid' : 'studio-catalog-explore'}">${routes.map(key => entry(key)).join('')}</div>`;
-    }
-    return `<section class="studio-catalog" data-studio-catalog="${route}">${body}</section>`;
+    const routes=children.map(([key])=>key);
+    const entry=key=>studioCatalogEntry(key,busyText(...studioModelHardwareTools[key].slice(1)));
+    if(route==='models')return studioCatalog(route,[
+        [busyText('模型检查','Model inspection'),[entry('model'),entry('geometry')]],
+        [busyText('标定与辨识','Calibration and identification'),routes.filter(key=>key.startsWith('calibration:')).map(entry)]
+    ]);
+    return studioCatalog(route,[[route==='hardware'?busyText('驱动与反馈','Drivers and feedback'):busyText('定位验证','Position checks'),routes.map(entry)]]);
 }
 
 function studioHardwareObjects(editor) {

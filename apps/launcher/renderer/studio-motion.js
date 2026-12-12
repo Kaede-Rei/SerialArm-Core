@@ -55,10 +55,12 @@
         if (motionReduced() || event.button !== 0) return;
         const button = event.target instanceof Element ? event.target.closest('button,label:has(input[type=checkbox]),label:has(input[type=radio])') : null;
         if (!button || button.disabled || button.querySelector('input:disabled') || button.closest('[inert]') || button.dataset.motion === 'none') return;
-        if (!button.matches('.button,.nav-item,.parameter-group,.workspace-subpage-button,.studio-directory-link,.onboarding-task-link,.task-stage-button,.response-workspace-tabs > button,.response-record-item,.studio-record-row,.tree-item,.ros-select-trigger,label:has(input[type=checkbox]),label:has(input[type=radio]),[data-motion="press"]') ||
+        if (!button.matches('.button,.nav-item,.parameter-group,.workspace-subpage-button,.studio-directory-link,.onboarding-task-link,.task-stage-button,.response-workspace-tabs > button,.response-record-item,.studio-record-row,.tree-item,.tree-expander,.history-key,.current-crumb,.dv-mini,.wb-menu button,.ref-buttons button,.ref-axes button,#refCamera button,[data-stage],.ros-select-trigger,label:has(input[type=checkbox]),label:has(input[type=radio]),[data-motion="press"]') ||
             button.matches('.danger,.title-button,[data-layout-action]') ||
             button.closest('.robot-operation-bar,.task-window-actions,#operation-safety-actions')) return;
-        release(); pressed = button; respond(button, button.clientWidth > 160 ? .993 : .985);
+        // Large rows and text keep their native glyph rasterization
+        if (button.matches('.nav-item,.studio-directory-link,.parameter-group,.robot-row-open') || button.clientWidth > 220) return;
+        release(); pressed = button; respond(button, button.clientWidth > 160 ? .993 : .975);
     }
     document.addEventListener('pointerdown', press, true);
     document.addEventListener('pointerup', release, true);
@@ -73,28 +75,13 @@
     reduced.addEventListener('change', resetMotion);
     new MutationObserver(resetMotion).observe(document.documentElement, {attributes:true,attributeFilter:['data-reduce-motion']});
     const contentChanges = new WeakMap();
-    const contentExcluded = '.page-head,nav,[data-studio-subpage-nav],.studio-page-context,.workspace-operation-panel,.robot-operation-bar,.workspace-preview-disclosure,.workbench-model,.model-center,.description-preview,#model-viewport,#workbench-viewport,#description-viewport,#runtime-panel,.xterm,canvas';
+    // Reused geometry views keep their canvas and controls mounted in the page
+    const contentHost = node => node?.matches('.geometry-panel') ? node.closest('#page') || node : node;
     function contentTargets(host) {
-        const targets=[];
-        function visit(node) {
-            if (node.hidden || node.matches(contentExcluded) || !node.getClientRects().length) return;
-            if ([...node.querySelectorAll(contentExcluded)].some(child=>!child.closest('[hidden]') && child.getClientRects().length)) {
-                for (const child of node.children) visit(child);
-            }
-            else targets.push(node);
-        }
-        // Keep the page header, navigation, preview and safety controls fixed.
-        const setup=host.querySelector('.profile-settings');
-        if(setup){
-            for(const selector of ['.setup-save-context','.setup-inspector','.setup-main','.profile-review']){
-                const node=setup.querySelector(selector);if(node)visit(node);
-            }
-            return targets;
-        }
+        if (host.id === 'page') return [host];
+        // Parameter sub-editors can change independently of their parent route
         const panel=host.querySelector('[data-studio-subpage-panel],.setup-main');
-        if(panel)visit(panel);
-        else for(const node of (host.querySelector(':scope > .studio-page-body')||host).children)visit(node);
-        return targets;
+        return panel ? [panel] : [...host.children].filter(node=>!node.hidden);
     }
     function clearContentPresentation(record) {
         for(const node of record.targets||[]) {
@@ -104,6 +91,7 @@
         record.targets=[];
     }
     function prepareContentChange(host,key,previousKey) {
+        host=contentHost(host);
         if(!host)return;
         let record=contentChanges.get(host);
         if(!record){record={key:previousKey,channel:{},targets:[]};contentChanges.set(host,record);}
@@ -123,21 +111,19 @@
         record.key=key;
     }
     function finishContentChange(host,key) {
+        host=contentHost(host);
         if(!host)return;
         let record=contentChanges.get(host);
         if(!record){record={key,channel:{},targets:[]};contentChanges.set(host,record);return;}
         // A locally refreshed subpage also updates its enclosing page key;
         // that bookkeeping must not start a second content transition.
-        if(record.key!==key){
-            record.key=key;
-            if(!record.pending)return;
-        }
-        if(!record.pending&&!motions.has(record.channel))return;
+        record.key=key;
+        if(!record.pending)return;
         record.pending=false;record.targets=contentTargets(host);
         if(record.focus?.selector&&!record.focus.node.isConnected&&document.activeElement===document.body)host.querySelector(record.focus.selector)?.focus({preventScroll:true});
         record.focus=null;
         for(const node of record.targets)node.dataset.studioContentEnter='true';
-        move(host,1,{channel:record.channel,from:record.from,response:panelResponse,min:0,max:1,staticValue:1,
+        move(host,1,{channel:record.channel,from:record.from,response:quickResponse,min:0,max:1,staticValue:1,positionEpsilon:.002,velocityEpsilon:.05,
             apply:value=>{for(const node of record.targets)node.style.setProperty('--studio-content-progress',String(value));},
             settled:()=>clearContentPresentation(record)});
     }
@@ -282,10 +268,10 @@
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);
     });
     const segments = new Map();
-    const segmentSelector = '.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,.studio-shell-sidebar';
+    const segmentSelector = '.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,#railbody';
     function selectionItems(group) {
-        if (group.matches('.studio-shell-sidebar')) return [...group.querySelectorAll('.nav-item')];
-        if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group]')];
+        if (group.matches('#railbody')) return [...group.querySelectorAll('.nav-item')];
+        if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group],[data-profile-sheet]')];
         if (group.matches('.parameter-switch')) return [...group.querySelectorAll(':scope > .switch-value')];
         if (group.matches('.model-tree .tree-section,.control-joint-table tbody')) return [...group.children].filter(node=>node.matches('.tree-row,[data-target-row]'));
         return [...group.children].filter(node=>node instanceof HTMLButtonElement || node.hasAttribute('data-studio-nav-item') || node.tagName==='LABEL'&&node.querySelector('input[type=radio]'));
@@ -308,13 +294,39 @@
         return `${profile}:${group.dataset.studioSubpageNav ? 'nav:'+group.dataset.studioSubpageNav : group.classList[0]}:${itemKey(items[0])}`;
     }
     function selectedItem(group, items) {
+        if (group.id === 'railbody') {
+            // Keep the marker in the same scrollport as the selected leaf. A
+            // folded path or compact rail shows its closest visible ancestor
+            const visible = items.filter(item=>item.hasAttribute('aria-current') && !item.closest('[inert]') && item.getClientRects().length);
+            return visible.at(-1)?.closest('.tree-line');
+        }
         if (group.matches('.parameter-switch')) return items[group.querySelector('input').checked?0:1];
         return items.find(item=>item.matches('[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"]),.active,.selected,.is-selected') || item.querySelector('input[type=radio]:checked'));
     }
     const navigationMotion = new WeakMap(), observedNavigation = new Set();
     const navigationResize = new ResizeObserver(()=>refreshMotion());
+    // An expanding branch moves siblings without resizing the selected button
+    // Coalesce observations and resolve the current tree after any shell swap
+    let treeFrame = 0;
+    const treeResize = new ResizeObserver(() => {
+        if (treeFrame) return;
+        treeFrame = requestAnimationFrame(() => {
+            treeFrame = 0;
+            const group = document.getElementById('railbody');
+            if (!group) return;
+            const items = selectionItems(group);
+            updateNavigation(group,items,selectedItem(group,items));
+        });
+    });
     function updateNavigation(group, items, active) {
         let state = navigationMotion.get(group);
+        if (group.id==='railbody' && state && !group.contains(state.indicator)) {
+            for (const node of state.observed) treeResize.unobserve(node);
+            for (const channel of Object.values(state.channels)) motions.delete(channel);
+            navigationMotion.delete(group);
+            observedNavigation.delete(group);
+            state=null;
+        }
         if (!active && !state) return;
         if (!state) {
             const indicator = document.createElement('span');
@@ -322,10 +334,10 @@
             indicator.setAttribute('aria-hidden','true');
             group.dataset.studioSegmented = 'true';
             group.append(indicator);
-            const observed = [group,...items,...group.querySelectorAll(':scope > .sidebar-project')];
+            const observed = group.id==='railbody' ? [group,...group.querySelectorAll('.tree-children,nav')] : [group,...items];
             state = {indicator, observed, channels:{}, values:{}, target:{}};
             navigationMotion.set(group,state);
-            for (const node of observed) navigationResize.observe(node);
+            for (const node of observed) (group.id==='railbody'?treeResize:navigationResize).observe(node);
             observedNavigation.add(group);
         }
         if (!active) {
@@ -403,7 +415,7 @@
     }
     function updateSegments() {
         for (const group of observedNavigation) if (!group.isConnected) {
-            for (const node of navigationMotion.get(group).observed) navigationResize.unobserve(node);
+            for (const node of navigationMotion.get(group).observed) (group.id==='railbody'?treeResize:navigationResize).unobserve(node);
             observedNavigation.delete(group);
         }
         for (const group of measuredSegments.keys()) if (!group.isConnected) {
@@ -412,7 +424,7 @@
         }
         for (const group of document.querySelectorAll(segmentSelector)) {
             const items=selectionItems(group),active=selectedItem(group,items);
-            if (group.matches('.parameter-groups,.studio-shell-sidebar,[data-studio-nav-axis="vertical"]')) {
+            if (group.matches('.parameter-groups,#railbody,[data-studio-nav-axis="vertical"]')) {
                 if (group.getClientRects().length) updateNavigation(group,items,active);
                 continue;
             }

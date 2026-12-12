@@ -93,10 +93,9 @@ const workbenchParameters = (() => {
         root.querySelector('[data-axis-mode="all"]').disabled=compact;
         for(const b of root.querySelectorAll('[data-axis-mode]')) b.setAttribute('aria-pressed',String((b.dataset.axisMode==='single')===active));
     }
-    function exportSaved() {
-        const {core,hardware,profile_entry}=profileSavedValues();
-        const profile=state.config.profile || state.profileEditor.profile || 'Profile';
-        const snapshot={profile,chain_id:state.config.chain_id || 'main',core,hardware,profile_entry};
+    function downloadSettings(config,{core,hardware,profile_entry}) {
+        const profile=config.profile || 'Profile';
+        const snapshot={profile,chain_id:config.chain_id || 'main',core,hardware,profile_entry};
         const url=URL.createObjectURL(new Blob([JSON.stringify(snapshot,null,2)],{type:'application/json'}));
         const link=document.createElement('a');
         link.download=profile.replace(/[^a-z0-9_一-鿿-]+/gi,'_')+'-settings.json';
@@ -109,7 +108,7 @@ const workbenchParameters = (() => {
         const root=document.querySelector('.profile-center .setup-main');
         if (!root) return;
         widthObserver.observe(root);
-        $('profile-export-settings').onclick=exportSaved;
+        $('profile-export-settings').onclick=()=>downloadSettings(state.config,profileSavedValues());
         for(const button of document.querySelectorAll('[data-profile-sheet]')) button.onclick=()=>switchProfileGroup(button.dataset.profileSheet);
         const names=state.profileEditor.joint_names || [];
         const tables=[...root.querySelectorAll('.profile-control-table')].filter(table=>table.tBodies[0]?.rows.length===names.length && names.length);
@@ -167,5 +166,5 @@ const workbenchParameters = (() => {
         const row=target.closest(rowSelector);
         if(row)selectJoint(row.dataset.parameterJoint,true);
     }
-    return {groups,label,sheet,aliases,scope,bind,refresh,reveal};
+    return {downloadSettings,groups,label,sheet,aliases,scope,bind,refresh,reveal};
 })();

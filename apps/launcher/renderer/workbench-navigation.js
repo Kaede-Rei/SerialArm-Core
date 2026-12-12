@@ -13,7 +13,7 @@ const workbenchNavigation = (() => {
         observation:'activity','workbench:monitor':'activity','calibration:observation':'gauge',events:'list',
         hardware:'cpu','hardware:driver':'cable','hardware:mapping':'workflow',diagnostics:'activity',
         integration:'cable',native:'code','run:terminal':'terminal','run:hardware':'network','run:moveit':'waypoints',
-        delivery:'download',settings:'settings-2'
+        delivery:'download',settings:'settings-2', about:'info'
     };
     const groups = [['library','lifecycle','profile_setup'],['models','motion','observation','hardware','integration']];
     const opened = new Set();
@@ -24,7 +24,7 @@ const workbenchNavigation = (() => {
         return !!studioPages[key] && !(csp ? ['calibration:gain','calibration:gravity_verify'] :
             ['calibration:response','calibration:gravity_consistency']).includes(key);
     }
-    const blocked = key => (!state.config.profile && !['library','settings','description','stations'].includes(key))
+    const blocked = key => (!state.config.profile && !['library','settings','description','stations','about'].includes(key))
         || studioNavigationLocked(key) || (key==='description' && profileSelectionLocked());
     function children(key) {
         if (key === 'library') return ['stations','description'];
@@ -82,7 +82,17 @@ const workbenchNavigation = (() => {
         if(open)opened.add(key);else opened.delete(key);
         node.classList.toggle('opened',open);
         branch.inert=!open;
-        node.querySelector('.tree-expander').setAttribute('aria-expanded',String(open));
+        const arrow=node.querySelector('.tree-expander');
+        arrow.setAttribute('aria-expanded',String(open));
+        arrow.setAttribute('aria-label',(open ? busyText('折叠','Collapse') : busyText('展开','Expand'))+' '+label(key));
+    }
+    function reveal(item) {
+        const group=$('railbody');
+        if(!group || !item?.isConnected || item.closest('[inert]'))return;
+        const box=group.getBoundingClientRect(), row=item.getBoundingClientRect();
+        if(!row.height)return;
+        const drift=row.top<box.top+6 ? row.top-box.top-6 : Math.max(0,row.bottom-box.bottom+8);
+        if(drift)group.scrollTop+=drift;
     }
     function visit(key) {
         if(blocked(key))return;
@@ -90,7 +100,6 @@ const workbenchNavigation = (() => {
         return operation(async()=>{
             if(key==='description')return startIntent('description');
             if(key==='settings')return state.page==='settings' ? undefined : openSettings();
-            if(key==='library'||key==='stations')await refreshLibrary();
             return studioNavigate(key);
         });
     }
@@ -102,32 +111,56 @@ const workbenchNavigation = (() => {
             treeKey=version;
             tree.innerHTML=treeBody();
         }
+        const section=parents[0]||(['stations','description'].includes(route)?'library':route);
+        let selected;
         for(const item of tree.querySelectorAll('[data-tree-key]')){
             const key=item.dataset.treeKey;
             const line=item.firstElementChild,button=line.firstElementChild;
             const current=key===route,ancestor=parents.includes(key)||key==='library'&&['stations','description'].includes(route);
-            if(route!==lastRoute && (ancestor||current))expand(item,true);
-            const highlight=current||(!parents.length&&ancestor);
+            if(route!==lastRoute){
+                if(ancestor||current)expand(item,true);
+                else if(item.parentElement.matches('nav')&&key!==section)expand(item,false);
+            }
+            if(current)selected=line;
+            const highlight=current;
             line.classList.toggle('active',highlight);
             line.classList.toggle('in-path',ancestor);
-            button.classList.toggle('active',highlight||ancestor);
+            button.classList.toggle('active',highlight);
             if(current||ancestor)button.setAttribute('aria-current',current?'page':'location');
             else button.removeAttribute('aria-current');
             button.disabled=blocked(key);
+            const arrow=line.querySelector('.tree-expander');
+            if(arrow){
+                arrow.disabled=button.disabled;
+                arrow.setAttribute('aria-disabled',String(arrow.disabled));
+                arrow.setAttribute('aria-label',(arrow.getAttribute('aria-expanded')==='true' ? busyText('折叠','Collapse') : busyText('展开','Expand'))+' '+label(key));
+            }
             button.onclick=()=>visit(key);
+        }
+        if(selected&&route!==lastRoute){
+            const leaf=selected;
+            requestAnimationFrame(()=>{if(route===lastRoute)reveal(leaf);});
+            Promise.allSettled(tree.getAnimations({subtree:true}).filter(a=>a.transitionProperty==='grid-template-rows').map(a=>a.finished))
+                .then(()=>{if(route===lastRoute)reveal(leaf);});
         }
         lastRoute=route;
     }
     function location() {
-        const key=studioRouteKey(), parents=studioAncestors(key);
+        const key=studioRouteKey()==='start'?'library':studioRouteKey(), parents=studioAncestors(key);
         const historyButton=(offset,name,title)=>`<button class="history-key" data-history="${offset}" title="${title}" aria-label="${title}" ${entries[cursor+offset]?'':'disabled'}>${wbIcon(name)}</button>`;
         return `<span id="arrows">${historyButton(-1,'arrow-left',busyText('后退','Back')+' Alt + ←')}${historyButton(1,'arrow-right',busyText('前进','Forward')+' Alt + →')}</span>
           <i class="rule"></i><span id="crumbpath">${parents.map(p=>studioRouteButton(p,'studio-crumb crumb')+wbIcon('chevron-right')).join('')}
-          <button class="current-crumb" aria-current="page" aria-haspopup="true">${esc(studioPageLabel(key))}${wbIcon('chevron-down')}</button></span>`;
+          <button class="current-crumb" aria-current="page" aria-haspopup="true">${esc(label(key))}${wbIcon('chevron-down')}</button></span>`;
+    }
+    function recent(section) {
+        const prior=entries.slice(0,cursor+1).reverse().find(({key})=>studioAncestors(key)[0]===section&&allowed(key)&&!studioPages[key]?.direct);
+        if(!prior)return '';
+        const text=busyText('继续上次的','Resume ')+label(prior.key);
+        return `<button class="wb-resume" data-studio-route="${prior.key}" ${blocked(prior.key)?'disabled':''}>${wbIcon('clock')}${esc(text)}</button>`;
     }
     function sync(){
         if(!$('breadcrumb'))return;
-        const key=studioRouteKey();
+        const key=studioRouteKey()==='start'?'library':studioRouteKey();
         const target=JSON.stringify([profileWorkspaceIdentity(),stationSelection?.stationId,stationSelection?.groupId]);
         if(identity!==target){entries=[];cursor=-1;identity=target;lastRoute='';opened.clear();}
         const record=state.geometryRecordId||null;
@@ -167,6 +200,7 @@ const workbenchNavigation = (() => {
         const bounds=anchor.getBoundingClientRect();
         menu.style.left=Math.max(8,Math.min(bounds.left,innerWidth-360))+'px';
         menu.style.top=(bounds.bottom+5)+'px';
+        window.serialArmStudio.anchorPopover(menu,anchor);
         menu.showPopover();
         menu.querySelector('button:enabled')?.focus();
     }
@@ -203,7 +237,8 @@ const workbenchNavigation = (() => {
     }
     function bindShell(){
         if(!$('command'))return;
-        $('command').onclick=search;
+        window.serialArmStudio.anchorPopover($('wb-session'),$('wb-status'));
+        $('command').onclick=()=>{search();window.serialArmStudio.enterSurface($('wb-search'));};
         $('wb-query').oninput=results;
         $('wb-query').onkeydown=event=>{
             if(event.key==='ArrowDown'||event.key==='ArrowUp'){
@@ -222,7 +257,13 @@ const workbenchNavigation = (() => {
         }
         $('railbody').onclick=event=>{
             const arrow=event.target.closest('.tree-expander');
-            if(arrow){const node=arrow.closest('[data-tree-key]');expand(node,!node.classList.contains('opened'));}
+            if(arrow){
+                const node=arrow.closest('[data-tree-key]'),open=!node.classList.contains('opened');
+                if(open && node.parentElement.matches('nav')){
+                    for(const peer of $('railbody').querySelectorAll('nav > .tree-node.opened'))if(peer!==node)expand(peer,false);
+                }
+                expand(node,open);
+            }
         };
         $('breadcrumb').onclick=event=>{
             const button=event.target.closest('button');
@@ -241,7 +282,7 @@ const workbenchNavigation = (() => {
             else operation(()=>traverse(event.key==='ArrowLeft'?-1:1));
         }
     });
-    return {titlebar,tree,sync,bindShell,status,location,children,glyphs};
+    return {titlebar,tree,sync,recent,bindShell,status,location,children,glyphs};
 })();
 
 // Core provides the matrix rows for the same transient pose as the viewport
@@ -292,3 +333,22 @@ function drawMatrices(native) {
 }
 window.addEventListener('studio-reference-pose',event=>drawMatrices(event.detail));
 document.addEventListener('studio-reference-joint',event=>markMatrixAxis(event.detail.index));
+
+function workbenchAbout() {
+    const versions=window.serialArm.versions || {};
+    const rows=[
+        ['Electron',versions.electron],['Chromium',versions.chromium],
+        [busyText('三维渲染','3D rendering'),graphicsModeLabel(graphicsState.effectiveMode)],
+        [busyText('许可证','License'),'GPL-3.0-only']
+    ];
+    const tools=state.config.profile?['model','workbench:control','resources','curves','integration']:['library','stations','description'];
+    return `<section class="wb-about">
+        <div><h2>SerialArm Studio</h2>
+            <dl>${rows.filter(([,value])=>value).map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+            ${studioRouteButton('settings')}
+        </div>
+        <div><h2>${busyText('常用功能','Quick access')}</h2>
+            ${tools.map(key=>`<button data-studio-route="${key}">${wbIcon(workbenchNavigation.glyphs[key])}<span>${esc(studioPageLabel(key))}</span>${wbIcon('arrow-right')}</button>`).join('')}
+        </div>
+    </section>`;
+}

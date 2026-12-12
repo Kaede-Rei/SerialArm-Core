@@ -40,11 +40,12 @@ const studioPages = {
     'run:moveit': {label:['MoveIt 联调','MoveIt commissioning'], parent:'integration', layout:'task'},
     delivery: {label:['配置与结果交付','Configuration & results'], parent:'integration', layout:'directory'},
     'run:terminal': {label:['终端','Terminal'], parent:'native', layout:'task'},
-    start: {label:['机械臂列表','Robots']},
-    library: {label:['机械臂列表','Robots']},
+    start: {label:['机械臂管理','Robot management']},
+    library: {label:['机械臂管理','Robot management']},
     stations: {label:['机械臂组合','Robot groups']},
     description: {label:['新建机械臂','New robot']},
-    settings: {label:['应用设置','Application settings']},
+    settings: {label:['应用设置','Settings']},
+    about: {label:['功能与版本','Features and versions'],parent:'settings',layout:'directory'},
 };
 function studioSections() {
     return Object.entries(studioPages).filter(([,page])=>page.section)
@@ -96,7 +97,10 @@ function studioNavigationHtml() {
     return workbenchNavigation.tree();
 }
 let studioRouteGeneration = 0;
-async function studioNavigate(route, {record=null,prepareView=null}={}) {
+function studioNavigate(route, options) {
+    return withPageProgress(studioPageLabel(route),()=>changeStudioRoute(route,options));
+}
+async function changeStudioRoute(route, {record=null,prepareView=null}={}) {
     if(route==='run')route='integration';
     if(route==='geometry-fixed')route='geometry:fixed';
     const csp=studioControlPath()==='CSP';
@@ -112,11 +116,15 @@ async function studioNavigate(route, {record=null,prepareView=null}={}) {
     if(studioRouteKey()===route&&$('page')?.dataset.studioRoute===route&&route!=='geometry:record'){
         if(pendingNavigation){
             studioRouteGeneration++;
-            await navigate(state.page,prepareView);
+            await navigatePage(state.page,prepareView);
         } else if(prepareView){prepareView();render();}
         return true;
     }
     const generation=++studioRouteGeneration;
+    if(route==='library'||route==='stations'){
+        await refreshLibrary();
+        if(generation!==studioRouteGeneration)return false;
+    }
     const [prefix,subpage]=route.split(':');
     const target=studioPages[route];
     const page=target.layout==='directory'?'studio_directory':prefix;
@@ -144,7 +152,7 @@ async function studioNavigate(route, {record=null,prepareView=null}={}) {
     }
     if(page==='run')state.mode=subpage;
     if(generation!==studioRouteGeneration)return false;
-    if(page!==state.page||pendingNavigation)await navigate(page,prepareView);
+    if(page!==state.page||pendingNavigation)await navigatePage(page,prepareView);
     else {prepareView?.();render();}
     if(generation!==studioRouteGeneration)return false;
     if(state.page!==page){Object.assign(state,previous);return false;}
@@ -173,6 +181,7 @@ function studioSyncNavigation() {
 function studioDirectoryPage() {
     const route=studioRouteKey();
     if(route==='resources'||route==='curves')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(workbenchTracks.html(route),route);
+    if(route==='about')return pageHead(studioPageLabel(),'')+workbenchAbout();
     if(route==='integration')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(studioIntegrationOverview(),'directory');
     if(route==='collision')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(stationInspectionHtml(),route);
     if(route==='kinematics')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml('<div class="wb-matrix"></div>',route);
@@ -222,6 +231,11 @@ function bindStudioWorkspaces(){
     studioSyncNavigation();
     if($('wb-scene-sample'))bindStationInspection();
     if(['resources','curves'].includes(studioRouteKey()))workbenchTracks.bind(studioRouteKey());
+    if($('wb-edit-offline'))$('wb-edit-offline').onclick=()=>operation(async()=>{
+        if(profileSelectionLocked())return;
+        state.studioRouteReturn={from:studioRouteKey(),to:'model',profile:studioTaskViewKey('route'),view:capturePageView()};
+        if(await studioNavigate('model')&&state.page==='model'&&!profileSelectionLocked())workbenchModel.editPose();
+    });
     document.querySelectorAll('button[data-studio-route]:not(.tree-label,.crumb)').forEach(node=>node.onclick=()=>operation(async()=>{
         const from=studioRouteKey(),to=node.dataset.studioRoute;
         const crosslink=node.closest('.studio-page-body')&&!studioAncestors(from).includes(to)&&!studioAncestors(to).includes(from)&&from!==to;

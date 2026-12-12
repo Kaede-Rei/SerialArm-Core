@@ -10,37 +10,21 @@ const studioRuntimeEntries = {
     parking: ['stop','设置停放目标与到位判定，查看验收记录','Set the parking target and arrival criteria, and review acceptance'],
     'workbench:monitor': ['moveit','查看关节时序、参考值与反馈','Inspect joint history, references and feedback'],
     'calibration:observation': ['calibration','拟合无接触残差，并用独立采样验证','Fit contact-free residuals and validate against independent samples'],
+    curves: ['chart-spline','查看示教轨迹的关节位置与时间','Inspect recorded joint positions over time'],
     events: ['diagnostics','按会话、状态和故障查看本次工作区事件','Browse workspace events by session, state and fault'],
 };
 
-function studioRuntimeEntryHtml(route, feature = false) {
-    const [glyph, ...summary] = studioRuntimeEntries[route];
-    return `<button type="button" data-studio-route="${route}" class="studio-directory-link studio-runtime-entry${feature?' studio-runtime-feature':''}" ${studioNavigationLocked(route)?'disabled':''}>
-        <span class="studio-runtime-symbol">${icon(glyph)}</span><span class="studio-runtime-entry-text"><strong>${esc(studioPageLabel(route))}</strong><small>${busyText(...summary)}</small></span>${icon('arrow')}
-    </button>`;
-}
-
 function studioRuntimeDirectoryHtml(route, children) {
-    const available = children.map(([key])=>key);
-    if (route === 'motion') {
-        const tools = available.filter(key=>key.startsWith('calibration:') || key==='parking');
-        return `<div class="studio-runtime-directory studio-motion-directory"><div class="studio-runtime-directory-grid">
-            <section aria-labelledby="studio-motion-operation"><h2 id="studio-motion-operation">${busyText('操作与回放','Operate and replay')}</h2>
-                ${studioRuntimeEntryHtml('workbench:control',true)}
-                <div class="studio-runtime-entry-list">${['workbench:replay','workbench:tuning'].map(key=>studioRuntimeEntryHtml(key)).join('')}</div>
-            </section>
-            <section aria-labelledby="studio-motion-verification"><h2 id="studio-motion-verification">${busyText('整定、验证与停放','Tune, verify and park')}</h2>
-                <div class="studio-runtime-entry-list">${tools.map(key=>studioRuntimeEntryHtml(key)).join('')}</div>
-            </section>
-        </div></div>`;
-    }
-    if (route === 'observation') {
-        const others = available.filter(key=>key!=='workbench:monitor');
-        return `<div class="studio-runtime-directory studio-observation-directory"><div class="studio-runtime-directory-grid">
-            ${studioRuntimeEntryHtml('workbench:monitor',true)}
-            <div class="studio-runtime-entry-list">${others.map(key=>studioRuntimeEntryHtml(key)).join('')}</div>
-        </div></div>`;
-    }
+    const available=children.map(([key])=>key);
+    const entry=key=>studioCatalogEntry(key,busyText(...studioRuntimeEntries[key].slice(1)));
+    if(route==='motion')return studioCatalog(route,[
+        [busyText('操作与回放','Operate and replay'),['workbench:control','workbench:replay','workbench:tuning'].map(entry)],
+        [busyText('整定与验收','Tune and validate'),available.filter(key=>key.startsWith('calibration:')||key==='parking').map(entry)]
+    ],'studio-motion-directory');
+    if(route==='observation')return studioCatalog(route,[
+        [busyText('状态与记录','State and records'),['workbench:monitor','curves','events'].map(entry)],
+        [busyText('估计与验证','Estimate and validate'),[entry('calibration:observation')]]
+    ],'studio-observation-directory');
     if (route !== 'parking') return null;
     return `<section class="studio-runtime-directory studio-parking-directory" aria-labelledby="studio-parking-directory-title"><div class="studio-runtime-directory-grid">
         <header><span class="studio-runtime-symbol">${icon('stop')}</span><h2 id="studio-parking-directory-title">${busyText('停放设置与验收','Parking setup and acceptance')}</h2><p class="hint">${busyText('核对当前执行路径的停放参数，在机械臂操作区执行停放并失能','Review parking parameters for the current path, then park and disable from the robot controls')}</p></header>

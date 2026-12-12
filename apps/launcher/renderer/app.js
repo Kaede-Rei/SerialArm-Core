@@ -161,6 +161,7 @@ function paintPriorityError() {
     if (!entry || !layer) return;
     const confirm = $('confirm-dialog');
     if (confirm?.open) confirm.close();
+    pageWait?.close();
     setOperationOverlay('');
     setCalibrationTaskModalState(false);
     const cal = $('model-calibration-overlay');
@@ -360,20 +361,30 @@ function applyTheme() {
     drawResponseChart();drawWorkbenchChart();
     if(api)publishGainLiveSnapshot();
 }
-async function switchTheme(nextTheme, _event = null, rerender = false) {
+async function switchTheme(nextTheme, _event = null) {
     if (!['system', 'dark', 'light'].includes(nextTheme) || nextTheme === state.theme) return;
     state.theme = nextTheme; applyTheme();
-    if (rerender) render();
+    document.querySelectorAll('button[data-appearance]').forEach(button=>{
+        const active=button.dataset.appearance===nextTheme;
+        button.classList.toggle('active',active);
+        button.setAttribute('aria-pressed',String(active));
+    });
     await save();
 }
 function pageLabel(page = state.page) {
     return studioPageLabel(studioRouteKey(page));
 }
 async function openSettings() {
-    if (state.page === 'settings') { await navigate(state.previousPage || 'start'); return; }
-    const previous = state.page;
+    if (state.page === 'settings') {
+        if (state.previousPage==='studio_directory' && state.previousDirectory) return studioNavigate(state.previousDirectory);
+        return navigate(state.previousPage || 'start');
+    }
+    const previous = state.page, route=studioRouteKey();
     await navigate('settings');
-    if (state.page === 'settings') state.previousPage = previous;
+    if (state.page === 'settings' && route!=='about') {
+        state.previousPage = previous;
+        state.previousDirectory = previous==='studio_directory' ? route : null;
+    }
 }
 async function startIntent(intent) {
     if (active()) { toast(busyText('请先停止当前运行会话', 'Stop the active session first'), true); return; }
@@ -388,7 +399,7 @@ async function startIntent(intent) {
 }
 async function showProfilePicker() {
     if ($('profile-picker')?.open) return;
-    await refreshLibrary();
+    await withPageProgress(busyText('机械臂列表','Robot library'),refreshLibrary);
     const dialog = $('profile-picker');
     if (dialog.open) return;
     dialog.innerHTML = profileManager(true);
@@ -399,7 +410,7 @@ async function showProfilePicker() {
 function shell() {
     setCalibrationTaskModalState(false);
     // A new Shell intentionally preserves the pending fault alert, if any.
-    const onboarding = ['start', 'library', 'description'].includes(state.page) || (['settings', 'stations'].includes(state.page) && !state.config.profile);
+    const onboarding = !state.config.profile;
     const titlebar = workbenchNavigation.titlebar(onboarding);
     const runtimePanel = `<section id="runtime-panel" class="card terminal-card is-hidden" aria-labelledby="runtime-panel-title">
         <div class="terminal-head">${icon('terminal')}<b id="runtime-panel-title">${t('logs')}</b><span class="terminal-state" id="terminal-state"></span>
@@ -407,14 +418,14 @@ function shell() {
         </div><div id="terminal"></div><div class="terminal-note">${t('terminalHint')}</div>
     </section>`;
     const overlays = `<div id="toasts" aria-live="polite"></div><dialog id="confirm-dialog" class="studio-dialog"></dialog><dialog id="profile-picker" class="project-sheet" aria-label="${t('manageProfiles')}"></dialog><dialog id="priority-error-overlay" class="priority-error-overlay" role="alertdialog" aria-modal="true" aria-labelledby="priority-error-title" aria-hidden="true"><div class="priority-error-card"><div id="priority-error-kicker" class="priority-error-kicker">SERIALARM　ERROR</div><h3 id="priority-error-title"></h3><pre id="priority-error-detail"></pre><div id="priority-error-evidence" hidden></div><details id="priority-error-technical" class="error-technical"><summary>${state.language === 'en' ? 'Raw diagnostic details' : '展开原始技术诊断'}</summary><pre id="priority-error-raw"></pre></details><p id="priority-error-guidance"></p><div class="actions"><button type="button" id="priority-error-action" class="button" hidden></button><button type="button" id="priority-error-copy" class="button">${state.language === 'en' ? 'Copy diagnostics' : '复制诊断信息'}</button><button id="priority-error-ack" class="button danger">${state.language === 'en' ? 'Understood (no recovery)' : '我已知晓（不恢复运行）'}</button></div></div></dialog><div id="operation-overlay" class="operation-overlay" hidden aria-hidden="true"><div class="operation-progress" role="status" aria-live="assertive" aria-busy="true"><span class="operation-spinner" aria-hidden="true"></span><div><div class="operation-kicker">SERIALARM</div><div id="operation-message" class="operation-message">${t('processing')}</div><div id="operation-safety-actions" class="workspace-actions" hidden><button id="operation-hold" class="button">${t('holdRobot')}</button><button id="operation-disable" class="button danger">${t('deactivateRobot')}</button><button id="operation-force-disconnect" class="button danger">${state.language === 'en' ? 'Force disconnect' : '强制断开'}</button></div></div></div></div><div id="model-calibration-overlay" class="model-calibration-overlay" hidden aria-hidden="true"><div class="model-calibration-task-window" role="dialog" aria-modal="true" aria-labelledby="model-calibration-task-title"><div class="task-window-head"><span class="operation-spinner" aria-hidden="true"></span><div><div id="model-calibration-task-kicker" class="operation-kicker">${state.language === 'en' ? 'Calibration task' : '标定任务'}</div><h2 id="model-calibration-task-title" class="operation-message">${t('modelCalibration')}</h2></div></div><p id="model-calibration-task-conclusion" class="task-window-conclusion" role="status" hidden></p><div id="model-calibration-task-preview" class="task-preview-slot" hidden></div><div class="task-window-content"><div class="task-progress-track" role="progressbar" aria-label="${esc(busyText('标定任务进度', 'Calibration task progress'))}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="model-calibration-task-progress-bar"></span></div><div class="task-live-grid"><span id="model-calibration-task-progress">0%</span><span id="model-calibration-task-samples">${t('validStaticSamples')} —</span><span id="model-calibration-task-feedback">${t('feedbackAge')} —</span><span id="model-calibration-task-id">${t('taskIdentifier')} —</span></div><details class="calibration-locks task-joint-values" open><summary>${state.language === 'en' ? 'Joint targets and differences' : '关节目标与偏差'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>${t('actual')}</th><th>${t('target')}</th><th>${state.language === 'en' ? 'Target − actual' : '目标 − 当前'}</th></tr></thead><tbody id="model-calibration-task-joints"></tbody></table></div></details>${gainProbeStatusHtml({}, 'gain-task-probe')}</div><div class="task-window-actions" role="group" aria-label="${esc(busyText('标定任务操作', 'Calibration task actions'))}"><button id="model-calibration-task-gains" class="button">${state.language === 'en' ? 'Live gains in separate window' : '独立窗口查看实时增益'}</button><button id="model-calibration-task-stop-teach" class="button primary">${t('stopTeaching')}</button><button id="model-calibration-task-pause" class="button">${t('pauseTask')}</button><button id="model-calibration-task-resume" class="button">${t('resumeTask')}</button><button id="model-calibration-task-hold" class="button">${t('holdRobot')}</button><button id="model-calibration-task-cancel" class="button danger">${t('cancelTask')}</button><button id="model-calibration-task-disable" class="button danger">${t('deactivateRobot')}</button><button id="model-calibration-task-close" class="button primary" hidden>${state.language === 'en' ? 'Close results' : '关闭结果'}</button></div><div id="model-calibration-task-error" class="workspace-error" role="alert"></div></div></div>`;
-    const navigation = studioNavigationHtml();
+    const navigation = onboarding ? '' : studioNavigationHtml();
     const body = onboarding
         ? `<div class="onboarding-body"><main class="content onboarding-content studio-shell-onboarding"><div class="page" id="page" tabindex="-1"></div>${runtimePanel}</main></div>`
         : `<div class="body">
             <aside class="sidebar studio-shell-sidebar" aria-label="${busyText('机械臂工作区导航', 'Manipulator workspace navigation')}">
                 ${navigation}
                 <div class="studio-shell-sidebar-footer" id="railfoot">
-                    <button id="settings-nav" class="nav-item" data-page="settings" title="${t('settings')}">${wbIcon('settings-2')}<span>${pageLabel('settings')}</span></button>
+                    <button id="settings-nav" class="nav-item" data-page="settings" title="${t('settings')}">${wbIcon('settings-2')}<span>${studioPageLabel('settings')}</span></button>
                 </div>
             </aside>
             <section class="content-wrap">
@@ -519,6 +530,7 @@ function readinessStateText(value) {
     return t(map[value] || 'unknown');
 }
 function statusUI() {
+    if (pageWait?.dialog?.matches(':modal') && (profileSelectionLocked() || state.connectingWorkbench)) pageWait.close();
     const ready = state.status.installed;
     refreshWorkbenchStatus();
     const connected=workbenchConnected();
@@ -591,19 +603,27 @@ function profileLibraryRow(item, index, prefix) {
     const chainListId = `${prefix}-profile-chains-${index}`;
     const caption = multiple
         ? busyText(`${chains.length} 条控制链`, `${chains.length} control chains`)
-        : current ? busyText('使用中', 'Current') : ready ? t('useProfile') : t('continueAction');
+        : current ? busyText('使用中', 'Current') : ready ? busyText('打开','Open') : t('continueAction');
     const trigger = multiple
         ? `data-library-chain-toggle="${esc(item.id)}" data-studio-disclosure-target="${chainListId}" data-motion="press" aria-controls="${chainListId}" aria-expanded="${expanded}"`
         : `data-library-open="${esc(item.id)}" ${disabled}`;
     const artwork = new Map([['builtin:DM-Arm','dm'],['builtin:Seeed-B601-DM','b601'],['builtin:Seeed-B601-DM-Soft','soft']]).get(item.id);
-    const searchText = [item.profile, source, ...chains.map(chain => chain.name)].filter(Boolean).join(' ').toLowerCase();
+    const model=item.readiness?.info?.model_identity;
+    const modelFile=model?.urdf_path && studioFileName(model.urdf_path);
+    const path=item.readiness?.commissioning?.selected_path;
+    const summary=[model?.joint_names?.length && model.joint_names.length+busyText(' 轴',' axes'),path,external?busyText('本地配置','Local'):t('builtin')].filter(Boolean).join('　');
+    const frames=!multiple&&model?.base_frame&&model?.tool_frame ? esc(model.base_frame)+' → '+esc(model.tool_frame) : '';
+    const searchText = [item.profile, source, modelFile, model?.base_frame, model?.tool_frame, path, ...chains.map(chain => chain.name)].filter(Boolean).join(' ').toLowerCase();
+    const shortcut=(action,glyph,title,chainId='')=>`<button type="button" class="dv-mini" data-library-${action}="${esc(item.id)}" data-chain-id="${esc(chainId)}" title="${title}" aria-label="${esc(item.profile)}　${title}" ${disabled}>${wbIcon(glyph)}</button>`;
+    const actions=(chainId='')=>picker?'':shortcut('setup','sliders-horizontal',busyText('配置参数','Configure'),chainId)+shortcut('export','download',busyText('导出已保存的配置','Export saved settings'),chainId);
     return `<li class="robot-manager-row ${current ? 'is-current' : ''}${external ? ' has-file-reference' : ''}${multiple ? ' has-control-chains' : ''}" data-library-row data-search="${esc(searchText)}">
-        <button type="button" class="robot-row-open" ${trigger}>
-            <span class="robot-row-avatar">${artwork?`<img class="wb-arm" alt="" src="brand/${artwork}.webp">`:robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong>${external ? '' : `<small>${esc(source)}</small>`}</span>
+        <button type="button" class="robot-row-open" ${trigger} ${picker&&current&&!multiple?'aria-current="true"':''}>
+            <span class="robot-row-avatar">${artwork?`<img class="wb-arm" alt="" src="brand/${artwork}.webp">`:robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong><small title="${esc(modelFile||source)}">${esc(modelFile||(!external?source:studioFileName(source)))}</small></span>
+            ${picker?'':`<span class="dv-model"><span>${multiple?esc(caption):frames}</span><small>${multiple?esc(busyText('独立控制链','Separate control chains')):esc(summary)}</small></span>`}
             <span class="readiness-chip ${libraryStateClass(item.readiness?.state)}">${readinessStateText(item.readiness?.state)}</span>
-            <span class="robot-switch-label">${caption}${icon('arrow')}</span>
+            <span class="robot-switch-label">${caption}${picker&&current&&!multiple?wbIcon('check'):icon('arrow')}</span>
         </button>
-        ${picker ? '' : `<button type="button" class="robot-row-more" data-library-menu="${esc(item.id)}" title="${busyText('更多操作', 'More actions')}" aria-label="${esc(item.profile)}　${busyText('更多操作', 'More actions')}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button>`}
+        ${picker ? '' : `<span class="dv-tools">${multiple?'':actions()}<button type="button" class="robot-row-more dv-mini" data-library-menu="${esc(item.id)}" title="${busyText('更多操作', 'More actions')}" aria-label="${esc(item.profile)}　${busyText('更多操作', 'More actions')}" aria-haspopup="menu" aria-expanded="false">${icon('more')}</button></span>`}
         ${external ? studioFilePathHtml(source) : ''}
         ${multiple ? `<details class="robot-chain-disclosure" id="${chainListId}" ${expanded ? 'open' : ''}><summary hidden></summary>
         <ul class="robot-chain-entries" aria-label="${busyText('控制链', 'Control chains')}">
@@ -612,42 +632,46 @@ function profileLibraryRow(item, index, prefix) {
                 return `<li><button type="button" class="button robot-chain-open" data-library-open="${esc(item.id)}" data-chain-id="${esc(chain.id)}"
                     ${selected ? 'aria-current="true"' : ''} ${disabled}>
                     <span>${esc(chain.name)}</span>${selected ? `<small>${busyText('当前', 'Current')}</small>` : ''}${icon('arrow')}
-                </button></li>`;
+                </button>${actions(chain.id)}</li>`;
             }).join('')}
         </ul></details>` : ''}
     </li>`;
 }
 
+let libraryStarting = false;
 function profileManager(picker = false) {
     const prefix = picker ? 'picker' : 'library';
-    const title = picker ? busyText('切换机械臂', 'Switch manipulator') : pageLabel('library');
-    const groups = picker ? window.serialArmStations.libraryHtml(state.library, { picker, activeGroupId:stationSelection?.groupId, activeStationId:stationSelection?.stationId, icon }) : '';
-    const showBrand = !picker && state.page === 'start';
-    const heading = picker || showBrand ? 'h2' : 'h1';
-    const brand = showBrand ? `<header class="start-hero">
-      <div class="home-brand-lockup">
-        <span aria-hidden="true"><img class="association-mark home-association-mark" alt="" src="brand/workbench.png"></span>
-        <div class="home-brand-title">
-          <h1>SerialArm Studio</h1>
-          <p class="home-brand-subtitle">${busyText('配置机械臂 · 标定模型 · 验证运动 · 监测运行 · 接入上层应用','Configure manipulators · Calibrate models · Validate motion · Monitor operation · Integrate applications')}</p>
+    const welcome=!picker && !state.config.profile;
+    const brand=welcome?`<header class="start-hero">
+        <div class="home-brand-lockup">
+            <img class="home-association-mark" src="brand/workbench.png" width="100" height="100" alt="">
+            <div class="home-brand-title">
+                <h1>SerialArm Studio</h1>
+                <p>${busyText('配置机械臂 · 标定模型 · 验证运动 · 监测运行 · 接入上层应用','Configure robots · Calibrate models · Validate motion · Monitor and integrate')}</p>
+            </div>
         </div>
-      </div>
-    </header>` : '';
+    </header>`:'';
+    const noResults=libraryStarting&&!state.library.length
+        ? `<strong role="status">${busyText('正在读取机械臂配置','Loading robot profiles')}</strong>`
+        : `${robotArtwork()}<strong>${busyText('没有找到机械臂','No manipulators found')}</strong>
+            <p>${picker?busyText('试试其他关键词','Try a different search'):busyText('更换搜索条件，或打开已有配置','Try another search or open a profile')}</p>`;
+    const title = picker ? busyText('切换机械臂', 'Switch robot') : busyText('机械臂管理','Robot management');
+    const groups = picker ? window.serialArmStations.libraryHtml(state.library, { picker, activeGroupId:stationSelection?.groupId, activeStationId:stationSelection?.stationId, icon }) : '';
+    const heading = picker
+        ? `<header class="robot-manager-heading"><h2 class="studio-shell-library-title">${title}</h2><button type="button" class="robot-manager-close" data-picker-close aria-label="${busyText('关闭','Close')}">${icon('close')}</button></header>`
+        : welcome ? `<h2 class="welcome-heading">${busyText('机械臂列表','Robot library')}<small>${libraryStarting?'':state.library.length}</small></h2>`
+        : pageHead(title,'',`<button type="button" id="library-home" class="button">${t('backHome')}</button>`);
     const rows = state.library.map((item, index) => profileLibraryRow(item, index, prefix)).join('');
-    const actions = !picker ? `<aside class="robot-manager-add" aria-label="${busyText('添加机械臂','Add a manipulator')}">
-        <h2>${busyText('添加机械臂','Add a manipulator')}</h2>
-        <button type="button" class="button primary" data-start-intent="description">${icon('plus')}${t('newDescription')}</button>
-        <button type="button" id="library-import-dir" class="button">${icon('folder')}${busyText('打开 Profile 目录','Open Profile directory')}</button>
-        <button type="button" id="library-import-file" class="button">${icon('file')}${busyText('打开 Profile 文件','Open Profile file')}</button>
-    </aside>` : '';
-    return `<section class="robot-manager studio-shell-manager ${picker ? 'studio-shell-manager-picker' : 'robot-manager-page'}">
-      ${brand}
-      <header class="robot-manager-heading"><div><${heading} class="studio-shell-library-title">${title}</${heading}>${picker ? '' : `<span class="robot-manager-count" title="${busyText('已登记机械臂数量','Registered manipulators')}">${state.library.length}</span><button type="button" id="library-stations" class="button">${busyText('查看机械臂组合','View robot groups')}</button>`}</div>${picker ? `<button type="button" class="robot-manager-close" data-picker-close aria-label="${busyText('关闭','Close')}">${icon('close')}</button>` : state.page === 'start' ? '' : `<button type="button" id="library-home" class="button">${t('backHome')}</button>`}</header>
+    const actions = picker ? '' : `<button type="button" class="button primary" data-start-intent="description">${wbIcon('plus')}${busyText('新建机械臂','New robot')}</button>
+        <button type="button" id="library-stations" class="button">${wbIcon('workflow')}${busyText('机械臂组合','Robot groups')}</button>
+        <button type="button" id="library-import-dir" class="${welcome?'button':'dv-mini'}" title="${busyText('打开 Profile 目录','Open Profile directory')}" aria-label="${busyText('打开 Profile 目录','Open Profile directory')}">${icon('folder')}${welcome?busyText('打开目录','Open folder'):''}</button>
+        <button type="button" id="library-import-file" class="${welcome?'button':'dv-mini'}" title="${busyText('打开 Profile 文件','Open Profile file')}" aria-label="${busyText('打开 Profile 文件','Open Profile file')}">${icon('file')}${welcome?busyText('打开文件','Open file'):''}</button>`;
+    return `${brand}${picker?'':heading}<section class="robot-manager studio-shell-manager ${picker ? 'studio-shell-manager-picker' : 'robot-manager-page dv-index'}">
+      ${picker?heading:''}
       <div class="robot-manager-workspace">
-        ${actions}
         <div class="robot-manager-browser">
-          <div class="robot-manager-toolbar"><label class="robot-manager-search">${icon('search')}<input id="${prefix}-search" type="search" aria-label="${busyText('搜索 Profile', 'Search Profiles')}" placeholder="${busyText('搜索名称或路径', 'Search names or paths')}" value="${esc(picker ? '' : state.libraryQuery)}"></label></div>
-          <ul class="robot-manager-list" aria-label="${t('profileLibrary')}">${rows}<li class="robot-manager-empty" data-library-empty hidden>${robotArtwork()}<strong>${busyText('没有找到机械臂', 'No manipulators found')}</strong><p>${picker ? busyText('试试其他关键词', 'Try a different search') : busyText('更换搜索条件，或打开已有 Profile', 'Change the search or open an existing Profile')}</p></li></ul>
+          <div class="robot-manager-toolbar">${actions}<label class="robot-manager-search">${wbIcon('search')}<input id="${prefix}-search" type="search" aria-label="${busyText('搜索机械臂', 'Search robots')}" placeholder="${busyText('名称或模型文件', 'Name or model file')}" value="${esc(picker ? '' : state.libraryQuery)}"></label></div>
+          <ul class="robot-manager-list" aria-label="${t('profileLibrary')}">${rows}<li class="robot-manager-empty" data-library-empty hidden>${noResults}</li></ul>
           ${groups}
         </div>
       </div>
@@ -778,8 +802,15 @@ function bindProfileManager(root) {
             else disclosures.delete(button.dataset.libraryChainToggle);
         };
     }
-    manager.querySelectorAll('[data-library-open]').forEach(button => button.onclick = () => operation(async () => {
-        const id = button.dataset.libraryOpen, chainId = button.dataset.chainId;
+    manager.querySelectorAll('[data-library-export]').forEach(button=>button.onclick=()=>operation(async()=>{
+        const item=state.library.find(entry=>entry.id===button.dataset.libraryExport);
+        if(!item)return;
+        const config={profile:item.profile,profile_file:item.source==='builtin'?'':item.profile_file,resource_paths:item.resource_paths||'',chain_id:button.dataset.chainId||''};
+        const saved=await api.request('profile_editor_load',{config});
+        workbenchParameters.downloadSettings(config,saved);
+    }));
+    manager.querySelectorAll('[data-library-open],[data-library-setup]').forEach(button => button.onclick = () => operation(async () => {
+        const id = button.dataset.libraryOpen || button.dataset.librarySetup, chainId = button.dataset.chainId;
         const current = currentLibraryProfile(id);
         const currentTarget = current && (!chainId || chainId === state.config.chain_id);
         const scoped = current && !!stationSelection;
@@ -792,7 +823,7 @@ function bindProfileManager(root) {
             return;
         }
         if (!stationSelection && profileHasUnsavedChanges() && !await safetyConfirmation(busyText('放弃未保存的参数', 'Discard unsaved changes'), busyText('切换机械臂将放弃未保存的参数修改', 'Switching manipulators discards unsaved parameter changes'), '', [], 'general')) return;
-        const page = picker && chainId && scoped ? pickerDestination(true) : 'lifecycle';
+        const page = button.dataset.librarySetup ? 'profile_setup' : picker && chainId && scoped ? pickerDestination(true) : 'lifecycle';
         if (picker) root.close();
         await blockingOperation(busyText('正在打开 Profile', 'Opening Profile'), () => openLibraryEntry(id, {chainId, page}));
     }));
@@ -913,9 +944,9 @@ function descriptionPage() {
     const wizard = (active, content) => pageTitle + `<div class="description-wizard">${descriptionStepper(active)}${content}</div>`;
     const upload = `<section class="card studio-shell-description-source"><div class="card-body">
         <div class="field"><label for="description-source">${t('descriptionSource')}</label>
-            <div class="input-row"><input id="description-source" value="${esc(d.source)}" placeholder=".zip / .urdf / .xacro"><div class="description-source-choices"><button id="description-browse" class="button">${icon('file')}${t('selectDescription')}</button><button id="description-browse-dir" class="button">${icon('folder')}${busyText('选择目录','Choose directory')}</button></div></div>
+            <div class="input-row"><input id="description-source" aria-describedby="description-source-hint" value="${esc(d.source)}" placeholder=".zip / .urdf / .xacro"><div class="description-source-choices"><button id="description-browse" class="button">${icon('file')}${t('selectDescription')}</button><button id="description-browse-dir" class="button">${icon('folder')}${busyText('选择目录','Choose directory')}</button></div></div>
         </div>
-        <div class="description-source-footer"><p class="hint">${t('newModelHint')}</p><button id="description-analyze" class="button primary">${t('analyzeDescription')}${icon('arrow')}</button></div>
+        <div class="description-source-footer"><p class="hint" id="description-source-hint">${t('newModelHint')}</p><button id="description-analyze" class="button primary">${t('analyzeDescription')}${icon('arrow')}</button></div>
     </div></section>`;
     if (!a) return wizard(1, upload);
     if (a.model_choices) return wizard(1, upload +
@@ -1212,14 +1243,14 @@ function commissioningDraft(step) {
 function commissioningText(value) {
     return typeof value==='string'?value:state.language==='en'?value?.label_en || value?.text_en || value?.label || value?.text || '':value?.label || value?.text || '';
 }
-function commissioningConditionsHtml(step, { modelOnly = false } = {}) {
+function commissioningConditionsHtml(step, { modelOnly = false, readOnly = false } = {}) {
     const review=commissioningReview(step),manual=new Map(review?.keys || []),draft=review?commissioningDraft(step):{};
     const conditions = (step.requirements || []).filter(item =>
         (!modelOnly || item.id.startsWith('model_check__')) && (!step.completed || item.kind !== 'live'));
     const satisfied=status=>['verified','recorded','configured','passed','complete','completed'].includes(status);
     return `<ul class="commission-conditions">${conditions.map(item=>{
         const label=state.language==='en'?item.label_en || item.label:item.label;
-        const editable=item.kind==='manual'&&manual.has(item.id)&&!step.view_only;
+        const editable=!readOnly&&item.kind==='manual'&&manual.has(item.id)&&!step.view_only;
         if(editable)return `<li class="commission-condition is-manual"><label><input type="checkbox" data-commissioning-check="${esc(item.id)}" ${draft[item.id]===true?'checked':''}><span>${esc(label)}</span></label></li>`;
         const live=item.kind==='live'?item.live_kind || step.source?.live?.kind:null;
         const status=item.status || 'pending',done=satisfied(status),skipped=step.forced===true&&item.required&&!done;
@@ -1244,16 +1275,17 @@ function modelConnectionTaskHtml(step, path) {
     const draft = commissioningDraft(step);
     const references = (step.actions || []).filter(action => action.page === 'model' || action.page === 'diagnostics')
         .map(action => setupActionHtml({page:action.page, commissioning_task:step.id, commissioning_path:path},
-            action.page === 'model' ? busyText('查看模型','Inspect model') : busyText('查看完整诊断','Open full diagnostics')));
+            action.page === 'model' ? busyText('离线查看模型','Inspect model offline') : busyText('查看完整诊断','Open full diagnostics')));
     return `<div class="commission-task" data-commissioning-task="${esc(step.id)}" data-commissioning-task-path="${esc(path)}">
         ${commissioningFeedbackHtml(step, path)}
         <section class="commission-task-section">
-            <h4>${busyText('核对模型','Review the model')}</h4>
+            <header class="wb-model-actions"><h4>${busyText('核对模型','Review the model')}</h4>
+                <div class="workspace-actions">${references.join('')}</div>
+            </header>
             ${commissioningConditionsHtml(step, {modelOnly:true})}
             <label class="commission-note"><span>${busyText('备注（选填）','Notes (optional)')}</span>
                 <textarea rows="2" maxlength="600" data-commissioning-note>${esc(draft.note || '')}</textarea>
             </label>
-            <div class="workspace-actions">${references.join('')}</div>
         </section>
     </div>`;
 }
@@ -1506,8 +1538,8 @@ function onboardingOpenTask(task, path = state.readiness?.commissioning?.selecte
     render({resetScroll:true});
     document.querySelector('.onboarding-task-heading')?.focus({preventScroll:true});
 }
-function onboardingTaskButton(step, {index='',compact=false}={}) {
-    return `<button type="button" class="onboarding-task-link ${compact?'is-compact':''}" data-onboarding-task="${esc(step.id)}" data-onboarding-path="${esc(step.control_path || state.readiness.commissioning.selected_path)}"><span class="onboarding-step-index" aria-hidden="true">${step.completed?icon('readiness'):esc(index || '→')}</span><span class="onboarding-task-label"><strong>${esc(onboardingLabel(step))}</strong>${compact?'':`<small>${esc(state.language==='en'?step.description_en || step.description:step.description)}</small>`}</span>${commissioningTaskStatusHtml(step)}${icon('arrow')}</button>`;
+function onboardingTaskButton(step, {index='',compact=false,path=null}={}) {
+    return `<button type="button" class="onboarding-task-link ${compact?'is-compact':''}" data-onboarding-task="${esc(step.id)}" data-onboarding-path="${esc(step.control_path || path || state.readiness.commissioning.selected_path)}"><span class="onboarding-step-index" aria-hidden="true">${step.completed?icon('readiness'):esc(index || '→')}</span><span class="onboarding-task-label"><strong>${esc(onboardingLabel(step))}</strong>${compact?'':`<small>${esc(state.language==='en'?step.description_en || step.description:step.description)}</small>`}</span>${commissioningTaskStatusHtml(step)}${icon('arrow')}</button>`;
 }
 function onboardingPhases(steps) {
     const pick=ids=>ids.map(id=>[...steps.foundation,...steps.path].find(step=>step.id===id)).filter(Boolean);
@@ -1525,35 +1557,54 @@ function onboardingPhases(steps) {
     ];
 }
 function onboardingOverviewHtml() {
-    const commissioning=state.readiness.commissioning,steps=onboardingSteps(commissioning.selected_path);
+    const commissioning=state.readiness.commissioning,view=onboardingState();
+    const path=state.commissioningViewedPath || commissioning.selected_path,steps=onboardingSteps(path);
     const phases=onboardingPhases(steps),required=[...steps.foundation,...steps.path];
-    const phase=phases.find(item=>!item[4])||phases.at(-1);
-    const complete=required.filter(step=>step.completed).length,next=phase[3].find(step=>!step.completed);
-    const configurationProgress = commissioning.show_builtin_configuration_progress === true;
-    const progress = configurationProgress ? required.filter(step => step.configuration_ready || step.forced).length : complete;
-    const progressUnits = configurationProgress ? busyText('项内置配置','built-in settings') : busyText('项检查','checks');
-    const progressLabel = configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
-    const nextAction=next?`<button type="button" class="button primary" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(commissioning.selected_path)}">${busyText('继续此任务','Continue task')}${icon('arrow')}</button>`:studioRouteButton('integration','button primary');
-    const evidence=required.filter(step=>step.completed||step.evidence_status!=='pending');
-    return `<div class="onboarding-overview">
-        <section class="onboarding-next"><div><span class="eyebrow">${busyText(phase[1],phase[2])}</span>
-            <h2>${esc(next?onboardingLabel(next):studioPageLabel('integration'))}</h2></div>${nextAction}</section>
-        <section class="onboarding-checklist" data-commissioning-group="foundation">
-            <div class="onboarding-section-heading"><h2>${busyText('接入进度','Commissioning progress')}</h2><span class="hint">${progress} / ${required.length} ${progressUnits}</span></div>
-            <div class="onboarding-progress" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${progress}"><span style="width:${required.length?100*progress/required.length:0}%"></span></div>
-            ${configurationProgress?'<p class="hint onboarding-local-checks">'+busyText('本机接入检查','Local commissioning checks')+'</p>':''}
-            <ol class="onboarding-phase-list">${phases.map(([id,zh,en,items,done])=>{
-                const status=items.length?done?busyText('已完成','Complete'):phase[0]===id?busyText('当前阶段','Current phase'):busyText('待完成','Pending'):busyText('查看接入状态','View integration status');
-                return `<li data-onboarding-phase="${id}" ${phase[0]===id?'aria-current="step"':''}><strong>${busyText(zh,en)}</strong><span>${status}</span></li>`;
-            }).join('')}</ol>
-        </section>
-        <section class="onboarding-current-tasks" data-commissioning-group="path"><h2>${busyText('当前阶段事项','Current phase tasks')}</h2>
-            ${phase[3].length?phase[3].map(step=>onboardingTaskButton(step,{compact:true})).join(''):studioAdapterStatus(state.mode)}
-        </section>
-        <section class="onboarding-session" data-commissioning-group="optional"><div class="onboarding-section-heading"><h2>${busyText('检查记录','Inspection records')}</h2>
-            <button type="button" class="button" data-onboarding-view="goals">${busyText('可选性能提升','Optional improvements')}</button></div>
-            ${evidence.length?evidence.map(step=>onboardingTaskButton(step,{compact:true})).join(''):`<p class="hint">${busyText('尚无检查记录','No inspection records yet')}</p>`}
-        </section>
+    const phase=phases.find(item=>item[0]===view.phase) || phases.find(item=>!item[4]) || phases.at(-1);
+    const following=phases[phases.indexOf(phase)+1], model=state.readiness.info?.model_identity;
+    const frames=model?.base_frame && model?.tool_frame ? esc(model.base_frame)+' → '+esc(model.tool_frame) : '';
+    const configurationProgress=commissioning.show_builtin_configuration_progress===true;
+    const progress=required.filter(step=>configurationProgress ? step.configuration_ready || step.forced : step.completed).length;
+    const progressLabel=configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
+    const evidence=required.filter(step=>step.completed || (step.evidence_status && step.evidence_status!=='pending'));
+    const count=items=>items.filter(step=>step.completed).length+' / '+items.length;
+    const configured=path===commissioning.selected_path;
+    const next=phase[3].find(step=>!step.completed) || phase[3][0];
+    const tabs=['MIT','CSP'].map(key=>`<button type="button" data-commissioning-path="${key}" aria-pressed="${path===key}" class="${path===key?'active':''}">${key}</button>`).join('');
+    return `<div class="wb-overview">
+        <header class="wb-phase-head">
+            <strong>${esc(state.config.profile)}</strong><span>${frames}</span>
+            <div class="wb-progress">${progressLabel}　${progress} / ${required.length}
+                <div class="onboarding-progress" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${progress}"><span style="width:${required.length?100*progress/required.length:0}%"></span></div>
+            </div>
+            <div class="wb-phase-path">${busyText('查看路径','View path')}<nav class="segmented" aria-label="${busyText('查看控制路径步骤','View control-path steps')}">${tabs}</nav></div>
+        </header>
+        <div class="wb-phase-layout">
+            <nav class="wb-phases" aria-label="${busyText('接入阶段','Commissioning phases')}" data-commissioning-group="foundation" data-studio-switch-group="commissioning-phase">
+                ${phases.map(([id,zh,en,items,done],index)=>`
+                    <button type="button" data-onboarding-phase="${id}" aria-pressed="${phase[0]===id}" class="${phase[0]===id?'active':''}">
+                        <small>0${index+1}</small><span>${busyText(zh,en)}</span>
+                        <small>${done?wbIcon('circle-check'):items.length?count(items):wbIcon('arrow-right')}</small>
+                    </button>`).join('')}
+                <button type="button" data-onboarding-view="goals"><small>06</small><span>${busyText('可选性能提升','Optional improvements')}</span><small>${count(steps.optional)}</small></button>
+            </nav>
+            <section class="wb-phase-detail" data-commissioning-group="path">
+                <header class="onboarding-next"><h2>${busyText(phase[1],phase[2])}</h2>
+                    <span class="hint">${busyText('当前配置','Configured path')}　${esc(commissioning.selected_path)}</span>
+                </header>
+                ${!configured?`<p class="hint">${busyText('当前仅查看该路径的接入步骤','Viewing steps only for this path')} ${setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'))}</p>`:''}
+                ${phase[3].length?phase[3].map((step,index)=>`
+                    <section class="wb-inspection">
+                        ${onboardingTaskButton(step,{index:String(index+1),compact:true,path})}
+                        ${commissioningConditionsHtml(step,{readOnly:true,modelOnly:phase[0]==='description'})}
+                    </section>`).join(''):`${studioAdapterStatus(state.mode)}${studioRouteButton('integration','button primary')}`}
+                <footer data-commissioning-group="optional">
+                    ${evidence.length?`<details><summary>${busyText('检查记录','Inspection records')} · ${evidence.length}</summary>${evidence.map(step=>onboardingTaskButton(step,{compact:true,path})).join('')}</details>`:`<span class="hint">${busyText('尚无检查记录','No inspection records yet')}</span>`}
+                    ${next?`<button class="button primary" data-onboarding-task="${esc(next.id)}" data-onboarding-path="${esc(next.control_path || path)}">${next.completed||next.view_only?busyText('查看任务','View task'):busyText('继续此任务','Continue task')}</button>`:''}
+                    ${following?`<button class="button" data-next-phase="${following[0]}">${busyText('下一阶段','Next phase')}${wbIcon('arrow-right')}</button>`:''}
+                </footer>
+            </section>
+        </div>
     </div>`;
 }
 function onboardingGoalsHtml() {
@@ -1608,6 +1659,12 @@ function bindOnboardingNavigation() {
         ...stationSelection, canEdit: stationMayAlign, onChange: () => invalidateStationScene()
     });
     const view=onboardingState();
+    document.querySelectorAll('[data-onboarding-phase],[data-next-phase]').forEach(button=>button.onclick=()=>{
+        view.phase=button.dataset.onboardingPhase || button.dataset.nextPhase;
+        render();
+        document.querySelector('.wb-phases .active')?.focus({preventScroll:true});
+        if(button.dataset.nextPhase)document.querySelector('.wb-phase-head')?.scrollIntoView({block:'nearest'});
+    });
     document.querySelectorAll('[data-onboarding-task]').forEach(button=>{
         const selected=view.view==='task'&&button.dataset.onboardingTask===view.task;
         button.classList.toggle('active',selected);
@@ -2565,7 +2622,7 @@ function profileJointTableHtml(editor, kind) {
     if (!root) return '';
     const columns = hardware ? ['name','motor_id','master_id','motor_type'] : ['direction','pos_ratio','tor_ratio','joint_zero_offset','actuator_zero_offset'];
     const extra = names.map(name=>{const remaining=Object.fromEntries(Object.entries(root[name] || {}).filter(([key])=>!columns.includes(key)));return Object.keys(remaining).length ? `<details class="parameter-subgroup"><summary>${esc(name)}　${busyText('高级参数','Advanced settings')}</summary>${profileTree(remaining,hardware ? ['hardware','damiao','actuators',name] : ['core','calibration','joints',name])}</details>` : '';}).join('');
-    return profileAxisTableHtml(editor,columns.map(key=>({label:paramLabel(key),pathFor:name=>hardware?['hardware','damiao','actuators',name,key]:['core','calibration','joints',name,key]})),'profile-joint-table') + (extra ? `<div class="profile-joint-advanced">${extra}</div>` : '');
+    return profileAxisTableHtml(editor,columns.map(key=>({label:paramLabel(key),pathFor:name=>hardware?['hardware','damiao','actuators',name,key]:['core','calibration','joints',name,key]})),hardware?'profile-joint-table profile-motor-table':'profile-joint-table') + (extra ? `<div class="profile-joint-advanced">${extra}</div>` : '');
 }
 function profileHardwareHtml(editor) {
     if (!editor.hardware?.damiao?.actuators) return profileTree(editor.hardware,['hardware']);
@@ -4212,6 +4269,7 @@ function controlPanelHtml() {
     return `<div class="workspace-panel control-workspace">
       <section class="workspace-section workbench-target-card" aria-labelledby="workbench-target-title">
         <div class="workspace-section-head control-target-head"><div><h3 id="workbench-target-title">${en ? 'Joint target' : '关节目标'}</h3><p class="hint">${en ? 'Preview the target, then move' : '先预览目标，再执行移动'}</p></div>
+          ${!profileSelectionLocked() && (!stationSelection || activeStation()?.standalone) ? `<button class="button" id="wb-edit-offline">${wbIcon('pencil')}${busyText('离线编辑姿态','Edit pose offline')}</button>` : ''}
         </div>
         <div id="workbench-target-editor">${workbenchJointRows()}</div><p id="target-draft-hint" class="hint"></p>
         <div class="workspace-actions target-draft-actions"><button id="target-sync" class="button">${en ? 'Sync actual' : '同步实际'}</button><button type="button" data-open-workspace-preview class="button workspace-preview-action">${en ? 'Preview model' : '查看模型'}</button><button id="target-zero" class="button">${en ? 'Zero draft' : '草稿归零'}</button></div>
@@ -9727,18 +9785,31 @@ function diagnosticsPage() {
     const rosDetails = rosChecks.length ? `<details class="studio-shell-diagnostic-details"><summary>${busyText('ROS2 接入检查','ROS2 integration checks')}</summary><div class="studio-shell-details-body">${checkRows(rosChecks)}</div></details>` : '';
     return pageHead('diagTitle', '', connect) + `<div class="studio-shell-diagnostics"><div class="studio-shell-diagnostic-overview">${live ? snapshot + health : health + snapshot}</div>${rosDetails}<details class="diagnostic-settings studio-shell-diagnostic-details"><summary>${busyText('Profile 与连接覆盖设置', 'Profile and connection overrides')}</summary><div class="studio-shell-details-body">${connectionSettingsHtml()}</div></details><details class="studio-shell-diagnostic-details"><summary>${t('installHelp')}</summary><div class="studio-shell-details-body studio-shell-install-help"><p class="hint">${t('installHelpSub')}</p><p>${t('installHint')}</p><div><h3>${busyText('独立运行 Core 与图形工作台','Standalone Core and desktop workspace')}</h3><pre class="install-command"><code>./install.sh --preset standalone --yes</code></pre></div><div><h3>${busyText('可选 ROS2 与 MoveIt 适配层','Optional ROS2 and MoveIt adapters')}</h3><pre class="install-command"><code>./install.sh --preset ros2 --yes</code></pre></div><p class="hint">${t('validationHint')}</p></div></details></div>`;
 }
+const studioDisplayOptions=[
+    ['reduceMotion', '减弱动效', 'Reduce motion', false],
+    ['showGrid', '显示地面网格', 'Show ground grid', true],
+    ['showTcp', '显示 TCP 标记', 'Show TCP marker', true]
+];
+for (const [key,,,enabled] of studioDisplayOptions) {
+    document.documentElement.dataset[key]=localStorage.getItem('studio-'+key) ?? String(enabled);
+}
 function settingsPage() {
     const appearance = ['system','dark','light'].map(theme =>
-        `<button type="button" data-theme="${theme}" aria-pressed="${theme===state.theme}" class="${theme===state.theme?'active':''}">${t(theme)}</button>`).join('');
+        `<button type="button" data-appearance="${theme}" aria-pressed="${theme===state.theme}" class="${theme===state.theme?'active':''}">${t(theme)}</button>`).join('');
     const language = [['zh-CN','简体中文'],['en','English']].map(([key,label]) =>
         `<button type="button" data-language="${key}" aria-pressed="${state.language===key}" class="${state.language===key?'active':''}">${label}</button>`).join('');
-    return pageHead('settingsTitle','settingsDesc',`<button id="settings-back" class="button">${busyText('返回','Back')}</button>`)+
+    return pageHead('settingsTitle','',`${studioRouteButton('about')}<button id="settings-back" class="button">${busyText('返回','Back')}</button>`)+
         `<div class="studio-app-settings">
             <div class="studio-app-settings-layout">
                 <section class="studio-settings-surface">
                     <header><span class="integration-symbol">${icon('sun')}</span><h2>${t('appearance')}</h2></header>
                     <div class="studio-settings-choice"><h3>${busyText('主题','Theme')}</h3><div class="segmented" role="group" aria-label="${t('appearance')}">${appearance}</div></div>
+                    <div class="wb-display-options">
                     <div class="font-ligature-setting"><label class="compact-checkbox" for="font-ligatures"><input type="checkbox" role="switch" id="font-ligatures" aria-checked="${state.fontLigatures!==false}" ${state.fontLigatures!==false?'checked':''}><span>${busyText('编程连字','Programming ligatures')}</span></label><code aria-label="${busyText('连字示例','Ligature sample')}">!= =&gt; -&gt;</code></div>
+                    ${studioDisplayOptions.map(([key,zh,en])=>`<div class="font-ligature-setting">
+                        <label class="compact-checkbox"><input type="checkbox" role="switch" id="wb-${key}" data-display-preference="${key}" ${document.documentElement.dataset[key]==='true'?'checked':''}><span>${busyText(zh,en)}</span></label>
+                    </div>`).join('')}
+                    </div>
                     <div class="studio-settings-choice"><h3>${t('language')}</h3><div class="segmented" role="group" aria-label="${t('language')}">${language}</div></div>
                 </section>
                 <section class="studio-settings-surface graphics-settings">
@@ -9794,7 +9865,9 @@ async function openLibraryEntry(id, {chainId = '', page = 'lifecycle'} = {}) {
     const modelError = await preloadAvailableProfileModel();
     if (!profileContextCurrent(context) || profileSelectionLocked()) return false;
     const previewUnavailable = modelError && graphicsState.current?.payload === state.modelData && graphicsState.current?.fault?.category === 'graphics';
-    state.page = 'lifecycle';
+    if(page==='profile_setup')state.profileEditor=await api.request('profile_editor_load',{config});
+    if (!profileContextCurrent(context) || profileSelectionLocked()) return false;
+    state.page = page;
     await save(); shell();
     if (previewUnavailable) toast(busyText('三维预览不可用，可继续配置','3D preview is unavailable. Configuration can continue'));
     else if (modelError) toast(modelError,true);
@@ -10104,7 +10177,7 @@ function refreshWorkspacePanel(resetScroll = false) {
     const active = document.activeElement, select = active?.closest?.('.studio-select')?.querySelector('select');
     const focusId = samePanel && task.contains(active) ? select?.id || active.id : '';
     studioRememberTaskScroll(task);
-    window.serialArmStudio?.prepareContentChange(task, pageViewKey(), renderedPageViewKey || undefined);
+    window.serialArmStudio?.prepareContentChange($('page'), pageViewKey(), renderedPageViewKey || undefined);
     parkWorkspacePreview();
     task.innerHTML = workspaceTaskPresentationHtml();
     for (const [index, item] of [...task.querySelectorAll('details')].entries()) {
@@ -10142,7 +10215,6 @@ function refreshWorkspacePanel(resetScroll = false) {
     refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateModelCalibrationTaskOverlay();
     if (state.setupFocus?.page === state.page) focusSetupTarget();
     if (state.page === 'workbench' && state.workbenchTab === 'monitor') drawWorkbenchChart();
-    window.serialArmStudio?.finishContentChange(task, pageViewKey());
     window.serialArmStudio?.finishContentChange($('page'), renderedPageViewKey);
     if (state.modelData && workspacePreviewVisible() && !workspaceMount) operation(mountWorkbenchView);
     return true;
@@ -10178,7 +10250,7 @@ function render(options = {}) {
     window.serialArmStudio?.prepareContentChange(page, pageViewKey(), renderedPageViewKey || undefined);
     page.innerHTML = factory();
     const taskContext=commissioningContextHtml();if(taskContext){const contextHead=page.querySelector(':scope > .page-head');if(contextHead)contextHead.insertAdjacentHTML('afterend',taskContext);}
-    const studio = !!state.config.profile && state.page !== 'start';
+    const studio = !!page.closest('.content-wrap');
     const feedbackCheck = page.querySelector('[data-commissioning-feedback]');
     const showMotionControls = !feedbackCheck || ['ACTIVE','FAULT'].includes(state.telemetry?.robot_state);
     if (studio && showMotionControls && !(stationSelection && ['library', 'stations'].includes(state.page)) && !page.querySelector('#robot-operation') &&
@@ -10214,7 +10286,7 @@ function render(options = {}) {
     workspaceRenderSubview = state.page + ':' + (state.page === 'calibration' ? state.calibrationEntry : state.workbenchTab);
     syncRuntimePanel();
     document.querySelectorAll('[data-page]').forEach(b => {
-        const selected = b.dataset.page === state.page;
+        const selected = b.dataset.page === state.page || (b.id==='settings-nav'&&studioRouteKey()==='about');
         b.classList.toggle('active', selected);
         if (selected) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
@@ -10231,8 +10303,6 @@ function render(options = {}) {
     if (state.setupFocus?.page === state.page) focusSetupTarget();
     renderedPageViewKey=pageViewKey();
     window.serialArmStudio?.finishContentChange(page, renderedPageViewKey);
-    if (['workbench', 'calibration'].includes(state.page)) window.serialArmStudio?.finishContentChange(document.querySelector('.workbench-task'), renderedPageViewKey);
-    if (state.page === 'geometry') window.serialArmStudio?.finishContentChange(document.querySelector('.geometry-panel'), renderedPageViewKey);
     if ($('priority-error-ack')) $('priority-error-ack').onclick = acknowledgePriorityError;
     if ($('priority-error-overlay')) $('priority-error-overlay').addEventListener('cancel', event => event.preventDefault());
     if (state.page === 'run') setTimeout(() => { try { fit?.fit(); } catch { } }, 50);
@@ -10267,6 +10337,7 @@ function setOperationOverlay(message = '') { const overlay = $('operation-overla
 async function blockingOperation(message, fn) {
     if (state.blockingBusy) return null;
     state.blockingBusy = true;
+    pageWait?.close();
     setOperationOverlay(message || busyText('正在处理', 'Working'));
     try { return await fn(); }
     catch (error) {
@@ -10350,6 +10421,37 @@ async function inspect(options = {}) {
     state.status = status; await save(); statusUI(); refreshConnectionPortControls();
     return true;
 }
+// One owner across overlapping navigations. Never let an old request hide a newer wait.
+let pageWait=null;
+async function withPageProgress(label, work) {
+    pageWait?.close();
+    const token={
+        close(){
+            clearTimeout(token.timer);
+            if(token.dialog?.open)token.dialog.close();
+            token.dialog?.remove();
+            if(pageWait===token)pageWait=null;
+        }
+    };
+    pageWait=token;
+    token.timer=setTimeout(()=>{
+        if(pageWait!==token || priorityErrorOpen || state.blockingBusy || document.querySelector('dialog[open]'))return;
+        const dialog=token.dialog=document.createElement('dialog');
+        dialog.id='page-wait';
+        dialog.setAttribute('aria-labelledby','page-wait-label');
+        dialog.innerHTML=`<div class="operation-progress" role="status" aria-live="polite">
+            <span class="operation-spinner" aria-hidden="true"></span>
+            <div><div class="operation-kicker">${busyText('正在加载','Loading')}</div>
+            <div class="operation-message" id="page-wait-label">${esc(label)}</div></div>
+        </div>`;
+        document.body.append(dialog);
+        // Running sessions must retain keyboard and pointer access to their controls
+        if(profileSelectionLocked() || state.connectingWorkbench)dialog.show();
+        else dialog.showModal();
+    },150);
+    try {return await work();}
+    finally {token.close();}
+}
 let navigationGeneration = 0, pendingNavigation = null;
 function activeNavigation() {
     const request = pendingNavigation;
@@ -10359,7 +10461,10 @@ function captureNavigationOrigin() {
     return {page:state.page,route:studioRouteKey(),group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
         scroll:document.querySelector('.content')?.scrollTop || 0,view:capturePageView()};
 }
-async function navigate(page, prepareView = null) {
+function navigate(page, prepareView = null) {
+    return withPageProgress(pageLabel(page),()=>navigatePage(page,prepareView));
+}
+async function navigatePage(page, prepareView = null) {
     const currentRequest=activeNavigation();
     if(currentRequest?.page===page){
         currentRequest.prepareView=prepareView;
@@ -10461,8 +10566,26 @@ function bindPage() {
     if ($('library-import-dir')) $('library-import-dir').onclick = () => operation(async () => { const source = await api.selectProfilePackage(); if (source) await importProfileSource(source); });
     if ($('library-import-file')) $('library-import-file').onclick = () => operation(async () => { const source = await api.selectProfile(); if (source) await importProfileSource(source); });
     if ($('description-home')) $('description-home').onclick = resetToStart;
-    if ($('description-browse')) $('description-browse').onclick = () => operation(async () => { const file = await api.selectDescription(); if (file) { state.descriptionDraft.source = file; state.descriptionDraft.model_relative = ''; const node = $('description-source'); if (node) node.value = file; } });
-    if ($('description-browse-dir')) $('description-browse-dir').onclick = () => operation(async () => { const dir = await api.selectProfilePackage(); if (dir) { state.descriptionDraft.source = dir; state.descriptionDraft.model_relative = ''; const node = $('description-source'); if (node) node.value = dir; } });
+    const sourceField=$('description-source');
+    if(sourceField){
+        const updateSource=()=>{
+            const valid=!!sourceField.value.trim();
+            $('description-analyze').disabled=!valid;
+            $('description-analyze').classList.toggle('primary',valid);
+            $('description-browse').classList.toggle('primary',!valid);
+        };
+        const browse=async pick=>{
+            const file=await pick();
+            if(!file || !sourceField.isConnected)return;
+            state.descriptionDraft.source=sourceField.value=file;
+            state.descriptionDraft.model_relative='';
+            updateSource();
+        };
+        sourceField.oninput=updateSource;
+        $('description-browse').onclick=()=>operation(()=>browse(()=>api.selectDescription()));
+        $('description-browse-dir').onclick=()=>operation(()=>browse(()=>api.selectProfilePackage()));
+        updateSource();
+    }
     if ($('description-model')) $('description-model').onchange = event => {
         if (!event.target.value) return;
         state.descriptionDraft.model_relative = event.target.value;
@@ -10613,7 +10736,7 @@ function bindPage() {
     if ($('open-persistent-config')) $('open-persistent-config').onclick = () => operation(()=>openSetupTarget({page:'profile_setup',group:'motion',field:'core.control.runtime.control_path'}));
     if ($('profile-open-auto-calibration')) $('profile-open-auto-calibration').onclick = () => operation(()=>openSetupTarget({page:'calibration',tool:'gain'}));
     if ($('open-capability-calibration')) $('open-capability-calibration').onclick = () => operation(()=>openSetupTarget({page:'calibration',tool:'gain'}));
-    if ($('settings-back')) $('settings-back').onclick = () => operation(() => navigate(state.previousPage || 'start'));
+    if ($('settings-back')) $('settings-back').onclick = () => operation(openSettings);
     for (const key of Object.keys(state.config)) {
         const element = $(key); if (element) element.onchange = () => { if (!capture()) return; state.info = null; refreshConnectionPortControls(); operation(save); };
     }
@@ -11045,11 +11168,17 @@ function bindPage() {
     if (profileSelectionLocked()) document.querySelectorAll([...Object.keys(state.config).map(key => '#' + key), '#profile-select','#source-builtin','#source-external','#browse-profile','#refresh-profiles','#add-root'].join(',')).forEach(e => e.disabled = true);
     if ($('launch-session')) { $('launch-session').disabled = state.busy || active() || !state.info?.available?.[state.mode]; $('launch-session').onclick = () => blockingOperation(busyText('正在检查启动条件', 'Checking launch conditions'), async () => { await inspect(); if (!state.info?.available?.[state.mode]) throw new Error(t('modeMissing')); hardwareConfirm(); }); }
     if ($('check-now')) $('check-now').onclick = () => blockingOperation(busyText('正在检查环境与资源', 'Checking environment and resources'), async () => { await inspect(); render(); });
+    document.querySelectorAll('[data-display-preference]').forEach(button=>button.onchange=()=>{
+        const key=button.dataset.displayPreference;
+        document.documentElement.dataset[key]=String(button.checked);
+        localStorage.setItem('studio-'+key,String(button.checked));
+        if(key==='showGrid')modelView?.applyTheme();
+    });
     if ($('font-ligatures')) $('font-ligatures').onchange = async event => {
         state.fontLigatures = event.target.checked; event.target.setAttribute('aria-checked', String(event.target.checked));
         applyTheme(); publishGainLiveSnapshot(); await operation(save);
     };
-    document.querySelectorAll('[data-theme]').forEach(b => b.onclick = event => operation(() => switchTheme(b.dataset.theme, event, true)));
+    document.querySelectorAll('button[data-appearance]').forEach(b => b.onclick = event => operation(() => switchTheme(b.dataset.appearance, event)));
     document.querySelectorAll('[data-language]').forEach(b => b.onclick = async () => { state.language = b.dataset.language; document.documentElement.lang = state.language; await operation(save); shell(); });
     bindStudioWorkspaces(); bindProfileCenter(); bindResponseWorkspace(); window.bindStudioTaskDetails?.();
 }
@@ -11378,12 +11507,13 @@ async function boot() {
         const prefs = await api.prefs(); state.language = prefs.language || 'zh-CN'; state.theme = prefs.theme || 'light'; state.fontLigatures = prefs.fontLigatures !== false; state.mode = ['terminal', 'hardware', 'moveit'].includes(prefs.mode) ? prefs.mode : 'terminal';
         state.config = { profile: '', profile_file: '', serial_port: '', baudrate: '', bus: '', resource_paths: '' }; state.source = 'builtin'; state.page = 'start';
         await refreshGraphicsStatus();
+        libraryStarting=true;
         applyTheme(); document.documentElement.lang = state.language; shell();
         $('priority-error-ack').onclick = acknowledgePriorityError;
         api.onEvent(onEvent);
         state.status = await api.request('status'); state.session = state.status.session || { state: 'idle' }; if(state.session.mode==='workbench')synchronizeWorkbenchSession(state.session); outputBuffer = await api.request('logs'); if (outputBuffer) term?.write(outputBuffer);
-        await refreshLibrary(); render();
-    } catch (error) { state.backendError = error.message; if ($('page')) { render(); toast(error, true); } }
+        await refreshLibrary(); libraryStarting=false; render();
+    } catch (error) { libraryStarting=false; state.backendError = error.message; if ($('page')) { render(); toast(error, true); } }
 }
 window.addEventListener('resize', () => { if (state.page === 'run') { try { fit?.fit(); } catch { } } if (['model', 'workbench', 'geometry', 'calibration'].includes(state.page)) modelView?.resize(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateStartGhost(true); });
