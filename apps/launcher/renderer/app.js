@@ -1641,9 +1641,10 @@ function showReadinessReview(stage, { fromVerification = false } = {}) {
             if (fromVerification) {
                 const issue = state.readiness.gravity_validation_issue;
                 const messages = {
-                    sample_evidence_missing: busyText('检查记录已保存。本次缺少逐姿态验收数据，请更新 Core 后重新连接并验证', 'Inspection saved. Pose evidence is missing. Update Core, reconnect and repeat verification.'),
-                    sample_path_mismatch: busyText('检查记录已保存。请使用 Profile 保存的执行路径重新采样并验收', 'Inspection saved. Sample and verify again using the control path saved in the Profile.'),
-                    sample_scales_mismatch: busyText('检查记录已保存。采样倍率与 Profile 不一致，请用 Profile 中要验收的倍率重新采样', 'Inspection saved. The sampled scales differ from the Profile. Repeat sampling with the scales saved in the Profile.'),
+                    sample_evidence_missing: busyText('检查记录已保存，本次缺少逐姿态验收数据，请更新 Core 后重新连接并验证', 'Inspection saved. Pose evidence is missing. Update Core, reconnect and repeat verification.'),
+                    restoration_unconfirmed: busyText('检查记录已保存，未确认原始配置和失能状态，请重新连接并验证', 'Inspection saved. Restore the original settings, reconnect and verify again'),
+                    sample_path_mismatch: busyText('检查记录已保存，请使用 Profile 保存的执行路径重新采样并验收', 'Inspection saved. Sample and verify again using the control path saved in the Profile.'),
+                    sample_scales_mismatch: busyText('检查记录已保存，采样倍率与 Profile 不一致，请用 Profile 中要验收的倍率重新采样', 'Inspection saved. The sampled scales differ from the Profile. Repeat sampling with the scales saved in the Profile.'),
                 };
                 if (messages[issue]) toast(messages[issue]);
             }
@@ -4221,21 +4222,53 @@ function gravityVerificationPhaseText(phase,verify=state.telemetry?.gravity_veri
     if(referenceBehavior()==='CSP'&&phase==='prepared')return state.telemetry?.robot_state==='ACTIVE'?busyText('刚性已使能，可开始采样','Rigid hold active; ready to sample'):busyText('等待使能刚性保持','Ready to activate rigid hold');
     const labels={idle:['待开始','Not started'],prepared:state.telemetry?.robot_state==='ACTIVE' ?
         (verify.ramp_settled ? ['补偿已到位，可进入拖拽','Compensation settled; ready to drag'] : ['正在建立补偿','Building compensation']) : ['待使能','Ready to activate'],
-        dragging:['正在拖拽采样','Drag sampling'],stopped:['已失能，待恢复设置','Disabled; ready to restore settings'],
-        completed:['采样完成，设置已恢复；待验收确认','Sampling complete and settings restored; acceptance pending'],cancelled:['已取消','Cancelled'],failed:['验证失败','Verification failed']};
+        sampling:['刚性多姿态采样','Rigid multi-pose sampling'],dragging:['正在拖拽采样','Drag sampling'],stopped:['已失能，待恢复设置','Disabled; ready to restore settings'],
+        completed:['采样完成，设置已恢复','Sampling complete, settings restored'],cancelled:['已取消','Cancelled'],failed:['验证失败','Verification failed']};
     return labels[phase]?.[state.language==='en'?1:0] || phase;
+}
+function gravityCanSample(x,csp) {
+    const v=x.gravity_verification || {};
+    return v.active && x.robot_state==='ACTIVE' && telemetryFresh(x) && !workbenchRecoveryRequired() &&
+        v.pose_stable && v.pose_distinct &&
+        (csp ? v.phase==='sampling' && x.impedance_mode==='RIGID' :
+            v.phase==='dragging' && x.impedance_mode==='DRAG' && v.ramp_settled);
+}
+function gravityEvidenceLabel(v) {
+    return v.phase==='completed' && !v.review?.ready ? busyText('仅保存检查记录','Save notes only') :
+        busyText('记录真机验收','Save hardware verification');
+}
+function gravitySampleHint(v) {
+    const review=v.review || {}, tx=busyText, count=Number(v.sample_count || 0);
+    if (!v.active && v.phase!=='completed') return '';
+    if (review.issue==='sample_scales_mismatch') return tx(
+        `本轮无法验收，第 ${review.pose} 个姿态的 ${review.joint} 倍率与 Profile 不一致，请先保存目标倍率，再重新连接并采样`,
+        `Pose ${review.pose}, ${review.joint} differs from the Profile. Save the intended scales, reconnect and repeat sampling before acceptance`);
+    if (review.issue==='sample_path_mismatch') return tx('本轮无法验收，请切回 Profile 保存的执行路径重新采样','Repeat sampling on the control path saved in the Profile');
+    if (review.issue==='restoration_unconfirmed') return tx('本轮无法验收，请核对失能状态和原始设置','Check that the robot is inactive and the original settings have been restored');
+    if (review.issue==='sample_evidence_missing' || (v.phase==='completed' && !review.ready))
+        return tx('缺少逐姿态验收数据，请更新 Core 后重新连接并采样','Pose evidence missing. Update Core, reconnect and repeat sampling');
+    if (review.ready) return tx('采样符合要求，可确认真机验收','Samples match the Profile and are ready for acceptance');
+    if (['sampling','dragging'].includes(v.phase) && (!telemetryFresh() || workbenchRecoveryRequired()))
+        return tx('反馈已中断，暂时无法记录姿态','Feedback interrupted, pose recording unavailable');
+    if (count>=3) return v.phase==='stopped' ? tx('恢复原始设置后可验收','Restore the original settings before acceptance') :
+        tx('已记录至少三个姿态，请在支撑后失能并恢复设置，再确认验收','At least three poses recorded. Support the arm, disable it and restore settings before acceptance');
+    if (v.phase==='stopped') return tx('姿态不足三个，请取消并重新采样','Fewer than three poses recorded. Cancel and repeat sampling');
+    if (!['sampling','dragging'].includes(v.phase)) return '';
+    if (v.phase==='dragging' && !v.ramp_settled) return tx('等待补偿倍率到位','Waiting for the scales to settle');
+    if (!v.pose_stable) return tx('等待连续 250 ms 的稳定反馈','Waiting for 250 ms of stable feedback');
+    return v.pose_distinct ? tx('当前姿态稳定，可以记录','Stable pose ready to record') :
+        tx('当前姿态已记录，请移至另一姿态','Pose already recorded. Move to another pose');
 }
 function gravityVerificationPanelHtml() {
     const x=state.telemetry || {},v=x.gravity_verification || {},phase=v.phase || 'idle',csp=referenceBehavior()==='CSP';
     const connected=workbenchConnected(),active=v.active===true,inactive=x.robot_state==='INACTIVE';
     const dragging=active&&phase==='dragging'&&x.impedance_mode==='DRAG';
-    const sampling=active&&phase==='sampling'&&x.impedance_mode==='RIGID';
     const ready=state.readiness?.operation_readiness?.gravity_verification;
     const prerequisites=ready?.ready ?? readinessConnectionState().basic_calibration_ready;
-    const count=Number(v.sample_count || 0),canSample=csp?sampling:dragging&&v.ramp_settled;
+    const count=Number(v.sample_count || 0),canSample=gravityCanSample(x,csp);
     const scales=v.target?.length?v.target:x.gravity_scale || [];
     const requested=state.gravityVerifyDraft || scales;
-    return `<section class="workspace-section gravity-verification"><div class="workspace-section-head"><h3>${busyText('重力模型验证','Gravity model verification')}</h3><span id="gravity-verify-phase" class="readiness-chip">${esc(csp&&phase==='sampling'?busyText('刚性多姿态采样','Rigid multi-pose sampling'):gravityVerificationPhaseText(phase,v))}</span></div><p class="parameter-guidance">${csp?busyText('CSP 维持刚性位置控制，不输出重力补偿斜坡；准备可靠支撑，低速定位到至少 3 个稳定姿态后采样','CSP keeps rigid position control without a gravity-output ramp; prepare reliable support, move slowly to at least three stable poses and sample'):busyText('准备机械支撑与急停；使能后等补偿平滑到位，再进入受控拖拽并记录至少 3 个稳定姿态','Prepare support and emergency stop; after activation, let compensation settle, enter controlled drag and record at least three stable poses')}</p>${!active&&ready?.ready===false?`<p class="parameter-guidance">${esc(ready.reason)}</p>`:''}<div class="workspace-actions"><button id="gravity-verify-begin" class="button primary" ${connected&&prerequisites&&inactive&&!active?'':'disabled'}>${busyText('准备验证','Prepare verification')}</button><button id="gravity-verify-activate" class="button" ${active&&inactive&&phase==='prepared'?'':'disabled'}>${csp?busyText('使能刚性保持','Activate rigid hold'):busyText('使能并建立补偿','Activate and build compensation')}</button><button id="gravity-verify-enter-drag" class="button" ${active&&phase==='prepared'&&x.robot_state==='ACTIVE'&&(csp||v.ramp_settled)?'':'disabled'}>${csp?busyText('开始刚性模型采样','Start rigid model sampling'):busyText('进入受控拖拽','Enter controlled drag')}</button></div>${csp?`${active?controlPanelHtml():''}<p class="hint">${busyText('采样阶段目标定位强制不超过 10%；每次到位稳定后记录姿态','Sampling moves are capped at 10%; record each pose after the robot settles')}</p>`:`<div class="gravity-verify-grid">${(x.joint_names || []).map((name,i)=>`<div class="gravity-verify-joint"><label>${esc(name)}</label><input type="range" data-verify-scale-slider="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><input type="number" data-verify-scale-index="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><small>${Number(x.gravity_scale?.[i] ?? 0).toFixed(3)}</small></div>`).join('')}</div><button id="gravity-verify-apply" class="button" ${dragging?'':'disabled'}>${busyText('平滑应用比例','Apply target scales')}</button>`}<div class="workspace-actions"><button id="gravity-verify-sample" class="button" ${canSample?'':'disabled'}>${busyText('记录稳定姿态','Record stable pose')}</button><span id="gravity-verify-samples" class="hint">${count} / 3</span><button id="gravity-verify-park" class="button" ${active&&x.robot_state==='ACTIVE'?'':'disabled'}>${busyText('支撑后失能','Support, then disable')}</button><button id="gravity-verify-finish" class="button primary" ${active&&inactive&&phase==='stopped'&&count>=3?'':'disabled'}>${busyText('恢复设置并完成','Restore settings and finish')}</button><button id="gravity-verify-cancel" class="button" ${active&&inactive?'':'disabled'}>${busyText('取消并恢复','Cancel and restore')}</button><button id="gravity-verify-evidence" class="button" ${phase==='completed'?'':'disabled'}>${busyText('记录真机验收','Save hardware verification')}</button></div></section>`;
+    return `<section class="workspace-section gravity-verification"><div class="workspace-section-head"><h3>${busyText('重力模型验证','Gravity model verification')}</h3><span id="gravity-verify-phase" class="readiness-chip">${esc(gravityVerificationPhaseText(phase,v))}</span></div><p class="parameter-guidance">${csp?busyText('CSP 维持刚性位置控制，不输出重力补偿斜坡；准备可靠支撑，低速定位到至少 3 个稳定姿态后采样','CSP keeps rigid position control without a gravity-output ramp; prepare reliable support, move slowly to at least three stable poses and sample'):busyText('准备机械支撑与急停；使能后等补偿平滑到位，再进入受控拖拽并记录至少 3 个稳定姿态','Prepare support and emergency stop; after activation, let compensation settle, enter controlled drag and record at least three stable poses')}</p>${!active&&ready?.ready===false?`<p class="parameter-guidance">${esc(ready.reason)}</p>`:''}<div class="workspace-actions"><button id="gravity-verify-begin" class="button primary" ${connected&&prerequisites&&inactive&&!active?'':'disabled'}>${busyText('准备验证','Prepare verification')}</button><button id="gravity-verify-activate" class="button" ${active&&inactive&&phase==='prepared'?'':'disabled'}>${csp?busyText('使能刚性保持','Activate rigid hold'):busyText('使能并建立补偿','Activate and build compensation')}</button><button id="gravity-verify-enter-drag" class="button" ${active&&phase==='prepared'&&x.robot_state==='ACTIVE'&&(csp||v.ramp_settled)?'':'disabled'}>${csp?busyText('开始刚性模型采样','Start rigid model sampling'):busyText('进入受控拖拽','Enter controlled drag')}</button></div>${csp?`${active?controlPanelHtml():''}<p class="hint">${busyText('采样阶段目标定位强制不超过 10%；每次到位稳定后记录姿态','Sampling moves are capped at 10%; record each pose after the robot settles')}</p>`:`<div class="gravity-verify-grid">${(x.joint_names || []).map((name,i)=>`<div class="gravity-verify-joint"><label>${esc(name)}</label><input type="range" data-verify-scale-slider="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><input type="number" data-verify-scale-index="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><small>${Number(x.gravity_scale?.[i] ?? 0).toFixed(3)}</small></div>`).join('')}</div><button id="gravity-verify-apply" class="button" ${dragging?'':'disabled'}>${busyText('平滑应用比例','Apply target scales')}</button>`}<div class="workspace-actions"><button id="gravity-verify-sample" class="button" ${canSample?'':'disabled'}>${busyText('记录稳定姿态','Record stable pose')}</button><span id="gravity-verify-samples" class="hint">${busyText('已记录姿态','Recorded poses')} ${count} / 3</span><button id="gravity-verify-park" class="button" ${active&&x.robot_state==='ACTIVE'?'':'disabled'}>${busyText('支撑后失能','Support, then disable')}</button><button id="gravity-verify-finish" class="button primary" ${active&&inactive&&phase==='stopped'&&count>=3?'':'disabled'}>${busyText('恢复设置并完成','Restore settings and finish')}</button><button id="gravity-verify-cancel" class="button" ${active&&inactive?'':'disabled'}>${busyText('取消并恢复','Cancel and restore')}</button><button id="gravity-verify-evidence" class="button" ${phase==='completed'?'':'disabled'}>${gravityEvidenceLabel(v)}</button></div><p class="parameter-guidance" id="gravity-verify-review" role="status">${esc(gravitySampleHint(v))}</p></section>`;
 }
 function referenceBehavior() {
     return (workbenchConnected() ? state.telemetry?.control_path : null)
@@ -8732,9 +8765,15 @@ function updateWorkbenchLive() {
     if (state.page === 'calibration' && $('gravity-verify-phase')) {
         const proof = x.gravity_verification || {};
         const phaseLabel = $('gravity-verify-phase');
-        if (phaseLabel) phaseLabel.textContent = gravityVerificationPhaseText(proof.phase || 'idle',proof);
+        const phaseText = gravityVerificationPhaseText(proof.phase || 'idle',proof);
+        if (phaseLabel && phaseLabel.textContent!==phaseText) phaseLabel.textContent=phaseText;
+        const review = $('gravity-verify-review'), hint = gravitySampleHint(proof);
+        if (review && review.textContent!==hint) review.textContent=hint;
+        const evidence = $('gravity-verify-evidence'), label = gravityEvidenceLabel(proof);
+        if (evidence && evidence.textContent!==label) evidence.textContent=label;
         const samples = $('gravity-verify-samples');
-        if (samples) samples.textContent = `${busyText('已记录姿态','Recorded poses')} ${Number(proof.sample_count || 0)} / 3`;
+        const countText = `${busyText('已记录姿态','Recorded poses')} ${Number(proof.sample_count || 0)} / 3`;
+        if (samples && samples.textContent!==countText) samples.textContent=countText;
         document.querySelectorAll('[data-verify-scale-index]').forEach(input => {
             const actual = input.parentElement?.querySelector('small');
             if (actual) actual.textContent = Number(x.gravity_scale?.[Number(input.dataset.verifyScaleIndex)] ?? 0).toFixed(3);
@@ -8742,12 +8781,12 @@ function updateWorkbenchLive() {
         const enabled = proof.active === true;
         const stateActive = x.robot_state === 'ACTIVE';
         const dragging = enabled && proof.phase === 'dragging' && x.impedance_mode === 'DRAG';
-        const csp=referenceBehavior()==='CSP',sampling=enabled&&proof.phase==='sampling'&&x.impedance_mode==='RIGID';
+        const csp=referenceBehavior()==='CSP';
         const states = {
             'gravity-verify-begin': !enabled && x.robot_state === 'INACTIVE' && (state.readiness?.operation_readiness?.gravity_verification?.ready ?? state.readiness?.connection_readiness?.basic_calibration_ready) === true,
             'gravity-verify-activate': enabled && x.robot_state === 'INACTIVE' && proof.phase === 'prepared',
             'gravity-verify-enter-drag': enabled && stateActive && proof.phase === 'prepared' && (csp || proof.ramp_settled),
-            'gravity-verify-apply': dragging, 'gravity-verify-sample': csp?sampling:dragging && proof.ramp_settled,
+            'gravity-verify-apply': dragging, 'gravity-verify-sample': gravityCanSample(x,csp),
             'gravity-verify-park': enabled && stateActive, 'gravity-verify-finish': enabled && !stateActive && x.robot_state === 'INACTIVE' && proof.phase === 'stopped' && proof.sample_count >= 3,
             'gravity-verify-cancel': enabled && x.robot_state === 'INACTIVE', 'gravity-verify-evidence': proof.phase === 'completed'
         };

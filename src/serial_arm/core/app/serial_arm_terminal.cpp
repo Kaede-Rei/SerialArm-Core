@@ -1810,6 +1810,7 @@ private:
         if(!context)throw machine_robot_error("gravity verification context",context.error());
         gravity_verify_target_scale_ = gravity_verify_original_scale_;
         gravity_verify_control_path_ = control_path;
+        gravity_verify_window_.configure(cfg_.joint_names.size(),dynamics_.get_info().joint_types);
         gravity_verify_samples_.clear();
         gravity_verify_result_ = "prepared";
         gravity_verify_active_ = true;
@@ -1835,6 +1836,33 @@ private:
         const auto& applied = dynamics_.get_gravity_scale();
         return !target.empty() && std::equal(target.begin(), target.end(), applied.begin(), applied.end(),
             [](double expected, double actual) { return std::abs(expected - actual) <= kGravityVerificationScaleTolerance; });
+    }
+
+    bool gravity_verify_pose_stable_locked() const {
+        if(!gravity_verify_active_ || !gravity_verify_window_.settled() || !last_output_ ||
+           robot_.get_state()!=RobotState::ACTIVE || !feedback_time_ns_)return false;
+        const auto now=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            Robot::Clock::now().time_since_epoch()).count());
+        return now>=feedback_time_ns_ && (now-feedback_time_ns_)*1e-9<=std::min(.15,cfg_.safety.state_timeout_s);
+    }
+
+    bool gravity_verify_pose_distinct_locked() const {
+        if(!last_output_)return false;
+        const auto& position=last_output_->joint_state.pos;
+        const auto& types=dynamics_.get_info().joint_types;
+        if(position.size()!=cfg_.joint_names.size() || types.size()!=position.size())return false;
+        for(const auto& prior:gravity_verify_samples_) {
+            bool distinct=false;
+            for(std::size_t i=0;i<position.size();++i) {
+                const double shift=std::abs(position[i]-prior.position[i]);
+                // The two linear position tolerance intervals must not overlap
+                if(types[i]=="prismatic"?shift>2*gravity_verify_window_.position_tolerance()[i]:shift>=.08) {
+                    distinct=true;break;
+                }
+            }
+            if(!distinct)return false;
+        }
+        return true;
     }
 
     void machine_gravity_verify_drag() {
@@ -1876,6 +1904,7 @@ private:
             throw std::runtime_error("gravity scale must contain finite values in [0,2] for all joints");
         if(!std::any_of(values.begin(), values.end(), [](double value) { return value > 0.0; }))
             throw std::runtime_error("all-zero gravity compensation is unsafe during drag");
+        if(values!=gravity_verify_target_scale_)gravity_verify_window_.reset();
         gravity_verify_target_scale_ = values;
     }
 
@@ -1888,17 +1917,11 @@ private:
         machine_gravity_verify_require_feedback_locked();
         if(!gravity_verify_scale_settled_locked())
             throw std::runtime_error("wait until gravity scale is settled before sampling");
-        const auto& position = last_output_->joint_state.pos;
-        if(position.size() != cfg_.joint_names.size() ||
-           !std::all_of(position.begin(), position.end(), [](double x) { return std::isfinite(x); }))
-            throw std::runtime_error("invalid joint positions");
-        for(const auto& prior : gravity_verify_samples_) {
-            double max_shift = 0.0;
-            for(std::size_t i = 0; i < position.size(); ++i)
-                max_shift = std::max(max_shift, std::abs(position[i] - prior.position[i]));
-            if(max_shift < 0.08) throw std::runtime_error("move to a distinct stable pose before the next sample");
-        }
-        gravity_verify_samples_.push_back({position, csp ? JointVector{} : dynamics_.get_gravity_scale()});
+        if(!gravity_verify_pose_stable_locked())
+            throw std::runtime_error("wait for 250 ms of stable joint feedback before sampling");
+        if(!gravity_verify_pose_distinct_locked())
+            throw std::runtime_error("move to a distinct stable pose before the next sample");
+        gravity_verify_samples_.push_back({last_output_->joint_state.pos, csp ? JointVector{} : dynamics_.get_gravity_scale()});
     }
 
     void machine_gravity_verify_stop() {
@@ -1955,6 +1978,7 @@ private:
             next[i] = value;
         }
         if(changed) {
+            gravity_verify_window_.reset();
             const auto result = dynamics_.set_gravity_scale(next);
             if(!result) {
                 gravity_verify_result_ = "failed";
@@ -9111,7 +9135,10 @@ private:
         out << ",\"write_enabled\":" << (cfg_.runtime.write_enabled ? "true" : "false");
         out << ",\"gravity_model_validated\":" << (robot_.get_config().dynamics.gravity_model_validated ? "true" : "false");
         out << ",\"gravity_scale\":"; machine_json_joint_vector(out, cfg_.dynamics.gravity_scale);
+        const bool stable_pose=gravity_verify_pose_stable_locked();
         out << ",\"gravity_verification\":{\"active\":" << (gravity_verify_active_ ? "true" : "false")
+            << ",\"pose_stable\":" << (stable_pose ? "true" : "false")
+            << ",\"pose_distinct\":" << (stable_pose && gravity_verify_pose_distinct_locked() ? "true" : "false")
             << ",\"phase\":\"" << gravity_verify_result_ << "\""
             << ",\"sample_count\":" << gravity_verify_samples_.size()
             << ",\"control_path\":";
@@ -9373,6 +9400,12 @@ private:
             return true;
         };
         hooks.after_step=[this](const RuntimeSnapshot& step){
+            if(gravity_verify_active_) {
+                if(step.cycle && step.state==RobotState::ACTIVE && gravity_verify_drag_entered_ &&
+                   gravity_verify_control_path_==robot_.get_control_path() && gravity_verify_scale_settled_locked())
+                    gravity_verify_window_.update(*step.cycle,1000*std::min(.15,cfg_.safety.state_timeout_s));
+                else gravity_verify_window_.reset();
+            }
             if(step.state!=RobotState::ACTIVE && teach_replay_phase_.load()==3 && replay_session_) {
                 if(step.fault)teach_replay_fault_interrupted_=true;
                 replay_session_->fail("replay robot left ACTIVE");finish_replay_locked();
@@ -12036,6 +12069,7 @@ private:
     JointVector gravity_verify_target_scale_;
     ModelFeedforwardMode gravity_verify_original_feed_{ ModelFeedforwardMode::NONE };
     std::optional<ControlPath> gravity_verify_control_path_;
+    JointStabilityWindow gravity_verify_window_;
     std::vector<GravityVerificationSample> gravity_verify_samples_;
     std::uint64_t cycle_counter_{ 0 };
     bool background_fault_reported_{ false };

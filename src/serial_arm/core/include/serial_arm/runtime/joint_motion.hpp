@@ -22,48 +22,60 @@ struct JointMotionStatus {
     std::string reason;
 };
 
-// Tracks a point-to-point request using the existing reference generator and
-// measured cycles; it never generates commands or owns a control loop
-class JointMotionTracker {
+// A stationary interval depends only on measured positions and receive times
+// Point targets and operator verification have separate completion rules
+class JointStabilityWindow {
 public:
-    std::uint64_t begin(const JointVector& target,const std::vector<std::string>& joint_types) {
-        status_=JointMotionStatus{};status_.id=++sequence_;status_.state="running";status_.target=target;
-        for(std::size_t i=0;i<target.size();++i) {
+    struct Reading { bool valid{}, fresh{}, settled{}; double dt{}; };
+    void configure(std::size_t n,const std::vector<std::string>& joint_types) {
+        positions_.resize(n);
+        position_tolerance_.resize(n);
+        velocity_tolerance_.resize(n);
+        for(std::size_t i=0;i<n;++i) {
             const bool linear=i<joint_types.size()&&joint_types[i]=="prismatic";
-            status_.units.push_back(linear?"m":"rad");
-            status_.position_tolerance.push_back(linear?0.0001:0.001);
-            status_.velocity_tolerance.push_back(linear?0.001:0.01);
+            position_tolerance_[i]=linear?0.0001:0.001;
+            velocity_tolerance_[i]=linear?0.001:0.01;
         }
-        last_measurement_ns_=0;last_stamps_.clear();positions_.assign(target.size(),{});was_settled_=false;return status_.id;
+        reset();
     }
-    void reference_complete(bool complete) {if(status_.state=="running")status_.reference_complete=complete;}
-    void finish(const std::string& state,const std::string& reason) {
-        if(status_.state!="running")return;
-        status_.state=state;status_.reason=reason;status_.settled_s=0.0;
+    void reset() {
+        last_stamps_.clear();
+        for(auto& history:positions_)history.clear();
+        settled_=false;
     }
-    void update(const RobotCycleOutput& cycle,double max_age_ms) {
-        if(status_.state!="running")return;
-        const auto n=status_.target.size();
+    const JointVector& position_tolerance() const {return position_tolerance_;}
+    const JointVector& velocity_tolerance() const {return velocity_tolerance_;}
+    bool settled() const {return settled_;}
+    Reading update(const RobotCycleOutput& cycle,double max_age_ms) {
+        const auto n=positions_.size();
         const auto& stamps=cycle.actuator_state.feedback_received_ns;
         const auto& timing=cycle.actuator_state.feedback_timing_valid;
-        const bool fresh=std::isfinite(cycle.feedback_age_ms)&&
-            cycle.feedback_age_ms>=0&&cycle.feedback_age_ms<=max_age_ms&&stamps.size()==n&&timing.size()==n&&
-            std::all_of(timing.begin(),timing.end(),[](auto valid){return valid!=0;})&&
-            cycle.joint_state.pos.size()==n&&cycle.joint_state.vel.size()==n;
-        if(!fresh){reset_measurements();return;}
-        if(last_stamps_.size()==n)for(std::size_t i=0;i<n;++i)if(stamps[i]<=last_stamps_[i])return;
-        const auto stamp=*std::min_element(stamps.begin(),stamps.end());
-        if(!stamp||stamp<=last_measurement_ns_)return;
-        const double dt=last_measurement_ns_?static_cast<double>(stamp-last_measurement_ns_)/1e9:0.0;
-        last_measurement_ns_=stamp;last_stamps_=stamps;
-        if(dt>max_age_ms/1000.0){for(auto& history:positions_)history.clear();was_settled_=false;status_.settled_s=0;}
-        status_.position_error.resize(n);
-        bool settled=status_.reference_complete,at_target=true;
+        if(!n || !std::isfinite(cycle.feedback_age_ms) || cycle.feedback_age_ms<0 ||
+           cycle.feedback_age_ms>max_age_ms || stamps.size()!=n || timing.size()!=n ||
+           cycle.joint_state.pos.size()!=n || cycle.joint_state.vel.size()!=n) {
+            reset();return {};
+        }
+        bool duplicate=false,gap=false;
+        for(std::size_t i=0;i<n;++i) {
+            if(!timing[i] || !stamps[i] || !std::isfinite(cycle.joint_state.pos[i]) ||
+               !std::isfinite(cycle.joint_state.vel[i])) {reset();return {};}
+            if(last_stamps_.empty())continue;
+            if(stamps[i]<last_stamps_[i]) {reset();return {};}
+            duplicate|=stamps[i]==last_stamps_[i];
+            gap|=static_cast<double>(stamps[i]-last_stamps_[i])>max_age_ms*1e6;
+        }
+        if(gap)reset();
+        else if(duplicate) {
+            if(stamps!=last_stamps_)settled_=false;
+            return {true,false,settled_,0.};
+        }
+        const double dt=last_stamps_.empty()?0.:
+            static_cast<double>(*std::min_element(stamps.begin(),stamps.end())-
+                                *std::min_element(last_stamps_.begin(),last_stamps_.end()))/1e9;
+        last_stamps_=stamps;
+        bool settled=true;
         for(std::size_t i=0;i<n;++i) {
             const double q=cycle.joint_state.pos[i];
-            if(!std::isfinite(q)||!std::isfinite(cycle.joint_state.vel[i])){reset_measurements();return;}
-            status_.position_error[i]=q-status_.target[i];
-            at_target=at_target&&std::abs(status_.position_error[i])<=status_.position_tolerance[i];
             auto& history=positions_[i];history.push_back({stamps[i],q});
             constexpr std::uint64_t window_ns=250000000;
             while(history.size()>2 && stamps[i]-history[1].stamp>=window_ns)history.pop_front();
@@ -77,16 +89,55 @@ public:
             }
             const double count=static_cast<double>(history.size()),denominator=count*sum_tt-sum_t*sum_t;
             const double speed=denominator>0?(count*sum_tq-sum_t*sum_q)/denominator:std::numeric_limits<double>::infinity();
-            // Returned motor velocity can retain a code-sized offset while
-            // position is stationary. Observe actual travel over fresh receive
-            // timestamps; also bound its span so oscillations cannot cancel
-            // into a zero regression slope. This only completes the UI request;
-            // raw velocity and the command/reference generator are unchanged.
-            settled=settled&&std::abs(speed)<=status_.velocity_tolerance[i]&&
-                hi-lo<=std::max(2*status_.position_tolerance[i],status_.velocity_tolerance[i]*span_s);
+            // Quantized raw velocity may be nonzero at rest, while an
+            // oscillating position can produce a zero regression slope
+            settled=settled&&std::abs(speed)<=velocity_tolerance_[i]&&
+                hi-lo<=std::max(2*position_tolerance_[i],velocity_tolerance_[i]*span_s);
         }
-        if(!settled){status_.settled_s=0.0;was_settled_=false;return;}
-        if(was_settled_&&dt>0&&dt<=max_age_ms/1000.0)status_.settled_s+=dt;
+        settled_=settled;
+        return {true,true,settled,dt};
+    }
+private:
+    struct PositionSample {std::uint64_t stamp;double position;};
+    JointVector position_tolerance_,velocity_tolerance_;
+    std::vector<std::uint64_t> last_stamps_;
+    std::vector<std::deque<PositionSample>> positions_;
+    bool settled_{false};
+};
+
+// Tracks a point-to-point request using the existing reference generator and
+// measured cycles; it never generates commands or owns a control loop
+class JointMotionTracker {
+public:
+    std::uint64_t begin(const JointVector& target,const std::vector<std::string>& joint_types) {
+        status_=JointMotionStatus{};status_.id=++sequence_;status_.state="running";status_.target=target;
+        window_.configure(target.size(),joint_types);
+        status_.position_tolerance=window_.position_tolerance();
+        status_.velocity_tolerance=window_.velocity_tolerance();
+        for(std::size_t i=0;i<target.size();++i)
+            status_.units.push_back(i<joint_types.size()&&joint_types[i]=="prismatic"?"m":"rad");
+        was_settled_=false;return status_.id;
+    }
+    void reference_complete(bool complete) {if(status_.state=="running")status_.reference_complete=complete;}
+    void finish(const std::string& state,const std::string& reason) {
+        if(status_.state!="running")return;
+        status_.state=state;status_.reason=reason;status_.settled_s=0.0;
+    }
+    void update(const RobotCycleOutput& cycle,double max_age_ms) {
+        if(status_.state!="running")return;
+        const auto reading=window_.update(cycle,max_age_ms);
+        if(!reading.valid) {
+            status_.settled_s=0;status_.position_error.clear();was_settled_=false;return;
+        }
+        if(!reading.fresh)return;
+        status_.position_error.resize(status_.target.size());
+        bool at_target=true;
+        for(std::size_t i=0;i<status_.target.size();++i) {
+            status_.position_error[i]=cycle.joint_state.pos[i]-status_.target[i];
+            at_target=at_target&&std::abs(status_.position_error[i])<=status_.position_tolerance[i];
+        }
+        if(!status_.reference_complete||!reading.settled){status_.settled_s=0.0;was_settled_=false;return;}
+        if(was_settled_)status_.settled_s+=reading.dt;
         else status_.settled_s=0.0;
         was_settled_=true;
         if(status_.settled_s>=0.15) {
@@ -96,16 +147,9 @@ public:
     }
     const JointMotionStatus& status() const {return status_;}
 private:
-    struct PositionSample {std::uint64_t stamp;double position;};
-    void reset_measurements() {
-        status_.settled_s=0;status_.position_error.clear();last_measurement_ns_=0;last_stamps_.clear();
-        for(auto& history:positions_)history.clear();
-        was_settled_=false;
-    }
     JointMotionStatus status_;
-    std::uint64_t sequence_{0},last_measurement_ns_{0};
-    std::vector<std::uint64_t> last_stamps_;
-    std::vector<std::deque<PositionSample>> positions_;
+    JointStabilityWindow window_;
+    std::uint64_t sequence_{0};
     bool was_settled_{false};
 };
 

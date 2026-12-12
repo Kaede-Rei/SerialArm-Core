@@ -20,13 +20,13 @@ if sys.prefix != sys.base_prefix:
 
 from user_errors import describe
 
-from profiles import Inspector, command_for, config_values, profile_chain_entry
+from profiles import Inspector, command_for, config_values, profile_chain_entry, read_yaml
 from runtime import Supervisor
 from machine import NativeSession
 from model_runtime import ModelRuntime
 from workspace_scene import SceneRuntime
 from persistence import (CalibrationTrajectoryPreview, export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
-from profile_library import ProfileLibrary
+from profile_library import ProfileLibrary, gravity_sample_review
 from profile_storage import profile_home, category_directory, scoped_profile
 from model_calibration_alignment import compare_calibration_urdfs
 from tcp_calibration import TcpCalibration
@@ -90,7 +90,6 @@ def parameter_save_selection(inspector, native, config, active_config, active_fi
             values = {**values, 'joint_enabled': list(map(bool, flags))}
     else:
         info = inspector.inspect(config)
-        from profiles import read_yaml
         names = read_yaml(info['resources']['core'])['model']['joint_names']
         values = params.get('draft')
         if not isinstance(values, dict):
@@ -433,7 +432,19 @@ def main():
     inspector = Inspector(ROOT)
     lock_dir = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'serial-arm/locks'
     manager = Supervisor(emit, lock_dir)
-    native = NativeSession(emit, lock_dir)
+    gravity_context = None
+
+    def review_gravity(snapshot, session_id):
+        context = gravity_context
+        if context and context[0] == session_id and isinstance(snapshot, dict) and snapshot.get('gravity_verification'):
+            snapshot['gravity_verification']['review'] = gravity_sample_review(context[1], snapshot)
+
+    def native_event(event):
+        if event.get('event') == 'telemetry':
+            review_gravity(event.get('data'), event.get('session_id'))
+        emit(event)
+
+    native = NativeSession(native_event, lock_dir)
     model_runtime = ModelRuntime()
     scene = SceneRuntime(inspector)
     profile_library = ProfileLibrary(ROOT, inspector)
@@ -877,10 +888,14 @@ def main():
                             raise ValueError('连接期间配置发生变化，请先安全断连并重新检查')
                         verify_machine_admission(profile_library, active_workbench_config, native_method, machine_params, native,
                                                  operator_permissions=active_operator_permissions)
+                        if native_method == 'gravity_verify_begin':
+                            gravity_context = (native.status()['session_id'], read_yaml(info['resources']['core']))
                     if native_method == 'park':
                         start_control_job(request, lambda machine_params=machine_params: native.request('park', machine_params, timeout=120, cancel_event=control_cancel))
                         continue
                     result = native.request(native_method, machine_params, timeout=45 if native_method in ('model_calibration_teach_stop','model_calibration_import_trajectory') else 8)
+                    if gravity_context and isinstance(result, dict) and result.get('gravity_verification'):
+                        review_gravity(result, native.status().get('session_id'))
                     if native_method in ('teach_replay_record_begin', 'teach_replay_record_stop'):
                         repeat_source = None  # Normal teaching cannot be mistaken for a contact-first recording
                 elif method == 'workbench_stop':

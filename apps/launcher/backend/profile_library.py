@@ -96,6 +96,48 @@ def _quat_from_matrix(m):
     return [x,y,z,w]
 
 
+def gravity_sample_review(core, sample):
+    """Evaluate measured poses against the bound Profile without granting permission"""
+    model = core.get('model') or {}
+    names = model.get('joint_names') or []
+    stored = model.get('gravity_scale') or {}
+    runtime = (core.get('control') or {}).get('runtime') or {}
+    path = runtime.get('control_path', 'MIT')
+    proof = sample.get('gravity_verification') or {}
+    count = proof.get('sample_count')
+    if (not names or not isinstance(count, int) or isinstance(count, bool) or count < 0 or
+            not proof.get('control_path') or sample.get('joint_names') != names):
+        return {'issue': 'sample_evidence_missing'}
+    if proof['control_path'] != path or sample.get('control_path') != path:
+        return {'issue': 'sample_path_mismatch'}
+
+    def mismatch(values):
+        if not isinstance(values, list) or len(values) != len(names):
+            return {'issue': 'sample_evidence_missing'}
+        for name, value in zip(names, values):
+            saved = stored.get(name)
+            if not (type(value) in (int, float) and type(saved) in (int, float) and abs(saved - value) <= 1e-6):
+                return {'issue': 'sample_scales_mismatch', 'joint': name}
+        return {}
+
+    if path == 'MIT':
+        poses = proof.get('sample_gravity_scales')
+        if not isinstance(poses, list) or len(poses) != count:
+            return {'issue': 'sample_evidence_missing'}
+        for index, values in enumerate(poses, 1):
+            error = mismatch(values)
+            if error:
+                return {**error, 'pose': index}
+    if proof.get('phase') == 'completed':
+        if (sample.get('robot_state') != 'INACTIVE' or proof.get('active') is not False or
+                sample.get('model_feedforward_mode') != runtime.get('model_feedforward_mode') or
+                (sample.get('fault') or {}).get('code') not in (None, '', 'NONE', 'OK') or
+                mismatch(sample.get('gravity_scale'))):
+            return {'issue': 'restoration_unconfirmed'}
+        return {'ready': count >= 3}
+    return {'ready': False}
+
+
 class ProfileLibrary:
     def __init__(self, root, inspector):
         self.root = Path(root).resolve()
@@ -1265,45 +1307,15 @@ class ProfileLibrary:
             try:
                 sample = native.request('status', {}, timeout=8)
                 proof = sample.get('gravity_verification') or {}
-                core_runtime = (core.get('control') or {}).get('runtime') or {}
-                stored = (core.get('model') or {}).get('gravity_scale') or {}
                 names = (core.get('model') or {}).get('joint_names') or []
-                saved_scales = [stored.get(name) for name in names]
-
-                def matches_profile_scale(values):
-                    return (isinstance(values, list) and bool(names) and len(values) == len(names) and
-                        all(isinstance(value, (int, float)) and not isinstance(value, bool) and
-                            isinstance(saved, (int, float)) and abs(saved - value) <= 1e-6
-                            for saved, value in zip(saved_scales, values)))
-
-                sampled_scales = proof.get('sample_gravity_scales')
-                sampled_path = proof.get('control_path')
-                native_completed = (
-                    native_fingerprint is not None and info.get('fingerprint') == native_fingerprint and
-                    sample.get('robot_state') == 'INACTIVE' and
-                    proof.get('active') is False and
-                    proof.get('phase') == 'completed' and
-                    isinstance(proof.get('sample_count'), int) and
-                    proof['sample_count'] >= 3 and
-                    sample.get('joint_names') == names and
-                    sample.get('model_feedforward_mode') == core_runtime.get('model_feedforward_mode') and
-                    (sample.get('fault') or {}).get('code') in (None, '', 'NONE', 'OK'))
-                if native_completed:
-                    if sampled_path is None:
-                        gravity_validation_issue = 'sample_evidence_missing'
-                    elif sampled_path != selected_path or sample.get('control_path') != selected_path:
-                        gravity_validation_issue = 'sample_path_mismatch'
-                    elif selected_path == 'MIT':
-                        if not isinstance(sampled_scales, list) or len(sampled_scales) != proof['sample_count']:
-                            gravity_validation_issue = 'sample_evidence_missing'
-                        elif not all(matches_profile_scale(values) for values in sampled_scales):
-                            gravity_validation_issue = 'sample_scales_mismatch'
-
-                if (native_completed and gravity_validation_issue is None and
-                        matches_profile_scale(sample.get('gravity_scale'))):
+                review = gravity_sample_review(core, sample)
+                bound = native_fingerprint is not None and info.get('fingerprint') == native_fingerprint
+                if bound and proof.get('phase') == 'completed':
+                    gravity_validation_issue = review.get('issue')
+                if bound and review.get('ready'):
                     runtime = {'sample_count': proof['sample_count'], 'robot_state': 'INACTIVE', 'joint_names': names}
                     if selected_path == 'MIT':
-                        runtime['sample_gravity_scales'] = sampled_scales
+                        runtime['sample_gravity_scales'] = proof['sample_gravity_scales']
                     data['stages'][stage].update({
                         'result': 'passed', 'kind': 'native_gravity_completed', 'runtime': runtime,
                     })

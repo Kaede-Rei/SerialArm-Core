@@ -13,6 +13,32 @@ RobotCycleOutput feedback(std::size_t n,double t,double q,double raw_velocity=.0
     cycle.actuator_state.feedback_timing_valid.assign(n,1);
     return cycle;
 }
+void stationary_window_without_point_target() {
+    JointStabilityWindow window;
+    window.configure(2,{"revolute","prismatic"});
+    require(window.position_tolerance()==JointVector({.001,.0001}),"mixed-axis tolerance units changed");
+    for(int k=0;k<50;++k)
+        require(!window.update(feedback(2,.005*k,.12),50).settled,"short window manufactured stability");
+    for(int k=0;k<80;++k)
+        require(!window.update(feedback(2,.245,.12),50).fresh && !window.settled(),"repeat advanced window");
+    require(window.update(feedback(2,.25,.12),50).settled,"quiet 250 ms window rejected");
+    window.reset();  // New verification path or scale
+    require(!window.settled(),"old scale retained stable samples");
+    for(int k=0;k<60;++k) {
+        auto sample=feedback(2,.005*k,.12,0);
+        sample.joint_state.pos[1]+=.0004*std::sin(2*3.141592653589793*4*.005*k);
+        require(!window.update(sample,50).settled,"linear oscillation passed the zero crossing");
+    }
+    for(int k=60;k<120;++k)window.update(feedback(2,.005*k,.12),50);
+    require(window.settled(),"stability did not recover");
+    auto retrograde=feedback(2,.60,.12);
+    retrograde.actuator_state.feedback_received_ns[1]-=10000000;
+    require(!window.update(retrograde,50).valid && !window.settled(),"clock reversal retained samples");
+    for(int k=120;k<168;++k)window.update(feedback(2,.005*k,.12),50);
+    require(!window.update(feedback(2,1.,.12),50).settled,"feedback gap retained samples");
+    for(int k=201;k<=250;++k)window.update(feedback(2,.005*k,.12),50);
+    require(window.settled(),"fresh feedback failed to recover after a gap");
+}
 void stationary_quantized_feedback_and_offsets() {
     for(const std::size_t n:{1U,3U,7U}) {
         JointMotionTracker arrived;arrived.begin(JointVector(n,0),{});arrived.reference_complete(true);
@@ -68,6 +94,7 @@ void freshness_terminal_events_and_gaps() {
 }
 }
 int main(){try {
+    stationary_window_without_point_target();
     stationary_quantized_feedback_and_offsets();movement_and_reference_are_not_completed_by_a_timer();freshness_terminal_events_and_gaps();
     std::cout<<"PASS joint motion: fresh position-window settling, truthful arrival/offset, 1/3/7 axes, prismatic, ongoing motion, oscillation, gaps, duplicates and actual terminal events\n";
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}}

@@ -16,7 +16,7 @@ from control_parameters import canonical_core, interaction_configuration
 from commissioning import FOUNDATION, PATH_STEPS, REVIEWS, stage_key, review_requirements
 from gravity_recovery_validation import gravity_validation_context, gravity_validation_changes, gravity_trusted
 from persistence import _runtime_text, preview, save, sha256_file
-from profile_library import ProfileLibrary
+from profile_library import ProfileLibrary, gravity_sample_review
 
 
 def fixture():
@@ -311,11 +311,14 @@ class BackendParameters(unittest.TestCase):
         self.assertNotIn('capability', saved['core'])
 
     def test_only_bound_completed_gravity_task_and_final_acknowledgment_persist_trust(self):
+        self.core['control']['runtime']['control_path'] = 'CSP'
+        self.core['safety_policy']['max_tracking_error'] = dict.fromkeys(self.names, .2)
+        self.write(self.core)
         answers = dict.fromkeys(('distinct_poses', 'support', 'restored'), True)
         note = self.library.record_stage({}, 'gravity_verification', answers)
         self.assertFalse(gravity_trusted(yaml.safe_load(self.core_path.read_text())))
         self.assertFalse(note['requires_reconnect'])
-        sample = {'robot_state': 'INACTIVE', 'gravity_verification': {'active': False, 'phase': 'completed', 'sample_count': 3},
+        sample = {'robot_state': 'INACTIVE', 'gravity_verification': {'active': False, 'phase': 'completed', 'sample_count': 3, 'control_path': 'CSP'},
             'joint_names': self.names, 'gravity_scale': [self.core['model']['gravity_scale'][name] for name in self.names],
             'model_feedforward_mode': self.core['control']['runtime']['model_feedforward_mode'], 'fault': {}, 'control_path': 'CSP'}
         class Native:
@@ -331,6 +334,39 @@ class BackendParameters(unittest.TestCase):
         # Rigid CSP samples verify the model, not an unexecuted DRAG mode.
         metadata = yaml.safe_load(self.library._readiness_path(self.profile_path, 'review').read_text())
         self.assertNotIn('DRAG', metadata.get('modes', {}))
+
+    def test_gravity_mit_pose_review_matches_final_acceptance(self):
+        stage = 'gravity_verification'
+        answers = dict.fromkeys(('distinct_poses', 'support', 'restored'), True)
+        scales = [self.core['model']['gravity_scale'][name] for name in self.names]
+        proof = {'active': False, 'phase': 'completed', 'sample_count': 3, 'control_path': 'MIT',
+                 'sample_gravity_scales': [scales[:] for _ in range(3)]}
+        sample = {'robot_state': 'INACTIVE', stage: proof, 'joint_names': self.names, 'control_path': 'MIT',
+                  'gravity_scale': scales, 'model_feedforward_mode': self.core['control']['runtime']['model_feedforward_mode']}
+        class Native:
+            def request(self, *args, **kwargs): return deepcopy(sample)
+        def record():
+            return self.library.record_stage({}, stage, answers, Native(), self.info['fingerprint'])
+        for index, pose in enumerate(proof['sample_gravity_scales']):
+            pose[1] += 2e-6
+            live = {**sample, 'robot_state': 'ACTIVE', stage: {**proof, 'phase': 'dragging', 'active': True}}
+            self.assertEqual(gravity_sample_review(self.core, live),
+                {'issue': 'sample_scales_mismatch', 'pose': index+1, 'joint': self.names[1]})
+            self.assertEqual(record()['gravity_validation_issue'], 'sample_scales_mismatch')
+            self.assertFalse(gravity_trusted(yaml.safe_load(self.core_path.read_text())))
+            pose[1] = scales[1] + .5e-6
+        proof['control_path'] = 'CSP'
+        self.assertEqual(record()['gravity_validation_issue'], 'sample_path_mismatch')
+        del proof['control_path']
+        self.assertEqual(record()['gravity_validation_issue'], 'sample_evidence_missing')
+        proof['control_path'] = 'MIT'
+        sample['gravity_scale'] = [0.] * len(scales)
+        self.assertEqual(record()['gravity_validation_issue'], 'restoration_unconfirmed')
+        sample['gravity_scale'] = scales
+        self.assertTrue(gravity_sample_review(self.core, sample)['ready'])
+        self.assertTrue(record()['gravity_validation_saved'])
+        meta = yaml.safe_load(self.library._readiness_path(self.profile_path, 'review').read_text())
+        self.assertEqual(meta['modes']['DRAG']['kind'], 'native_gravity_completed')
 
     def test_selected_save_never_copies_gain_gravity_or_other_axis_trials(self):
         runtime = runtime_values(self.core)
@@ -476,17 +512,29 @@ class BackendParameters(unittest.TestCase):
         ready = self.library._readiness({})
         return dict.fromkeys((key for key, _ in ready['review_requirements'][task_id]['keys']), True)
 
-    def test_manual_task_saves_partial_then_completes_with_one_form_without_measurement(self):
+    def record_disabled_feedback(self):
+        count = len(self.names)
+        sample = {'write_enabled': True, 'hardware_connected': True, 'robot_state': 'INACTIVE',
+                  'valid': True, 'joint_names': self.names, 'feedback_age_ms': 1.,
+                  'joint': {key: [0.] * count for key in ('pos', 'vel', 'tor')},
+                  'actuator': {'online': [True] * count, 'enabled': [False] * count}}
+        class Native:
+            def request(self, *args, **kwargs): return deepcopy(sample)
+        return self.library.record_commissioning_feedback({}, {}, Native(), self.info['fingerprint'])
+
+    def test_model_connection_requires_disabled_feedback_after_manual_checks(self):
         answers = self.task_answers('model_connection')
         first = next(iter(answers))
         partial = self.library.record_stage({}, 'model_connection', {first: True, 'note': '已核对模型，尚未连接'})
         self.assertFalse(self.task('model_connection', partial)['completed'])
         self.assertEqual(partial['inspection_result']['status'], 'partial')
         self.assertFalse(partial['requires_reconnect'])
-        completed = self.library.record_stage({}, 'model_connection', answers)
+        manual = self.library.record_stage({}, 'model_connection', answers)
+        self.assertFalse(self.task('model_connection', manual)['completed'])
+        completed = self.record_disabled_feedback()
         task = self.task('model_connection', completed)
         self.assertTrue(task['completed'])
-        self.assertFalse(any(item['kind'] == 'measured' for item in task['requirements']))
+        self.assertTrue(any(item['kind'] == 'measured' and item['status'] == 'verified' for item in task['requirements']))
         self.assertTrue(completed['inspection_result']['completed'])
         restarted = ProfileLibrary(self.home, self.inspector)._readiness({})
         self.assertTrue(self.task('model_connection', restarted)['completed'])
@@ -521,6 +569,7 @@ class BackendParameters(unittest.TestCase):
     def test_manual_task_rechecks_only_changed_dependencies(self):
         for task_id in ('model_connection', 'mapping_safety', 'startup_hold'):
             self.library.record_stage({}, task_id, self.task_answers(task_id))
+        self.record_disabled_feedback()
         editor = self.library.profile_editor_load({})
         editor['core']['control']['controller']['rigid']['kp'][self.names[0]] += 1
         self.library.profile_editor_save({}, editor)
@@ -565,6 +614,7 @@ class BackendParameters(unittest.TestCase):
         self.write(core)
         for stage in (*FOUNDATION, *PATH_STEPS['MIT']):
             self.library.record_stage({}, stage, dict.fromkeys((key for key, _ in review_requirements('MIT', self.names)[stage]['keys']), True))
+        self.record_disabled_feedback()
         ready = ProfileLibrary(self.home, self.inspector)._readiness({})
         self.assertTrue(ready['commissioning']['completed'])
         self.assertEqual(ready['verification_state'], 'verified')

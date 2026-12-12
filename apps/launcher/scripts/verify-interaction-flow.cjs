@@ -52,8 +52,9 @@ async function verify(){
 
  state.profileEditor.core.capability.admittance.controller.mass[names[0]]=.2;
  assert(state.admittance.mass[0]===.1&&state.capabilityProfile.core.capability.admittance.controller.mass[names[0]]===.1,'editing the draft changes neither runtime nor saved defaults');
- state.page='workbench';state.workbenchTab='tuning';renderedPage='';shell();
+ state.page='workbench';state.workbenchTab='tuning';state.responseWorkspaceView='parameters';renderedPage='';shell();
  assert(document.querySelectorAll('#admittance-editor').length===1&&!document.querySelector('[data-tune-key]')&&!document.querySelector('[data-goal-context=runtime]'),'response workspace reuses the unique Profile draft without a separate runtime editor');
+ document.querySelector('[data-response-view="experiment"]').click();
  assert(!!document.querySelector('#capability-response-chart'),'response recording shares the parameter workspace');
  assert(state.profileEditor.core.capability.admittance.controller.mass[names[0]]===.2,'the response editor retains the existing Profile draft');
  window.localStorage.removeItem(motionSpeedStorageKey());state.motionSpeedKey=null;restoreWorkbenchSpeed();assert(state.speedScale===.2,'new Profile starts at twenty percent');
@@ -65,11 +66,32 @@ async function verify(){
  const table=document.createElement('div');table.innerHTML=observerEffortTableHtml();
  assert(table.querySelector('[data-observer-signal="residual_raw"]').textContent.includes('.4')&&table.querySelector('[data-observer-signal="tau_ext_estimate"]').textContent.includes('.3')&&table.querySelector('[data-observer-signal="tau_ext_hat"]').textContent.includes('.1'),'raw, continuous estimate and controller input use distinct telemetry fields');
  state.telemetry.joint.tau_ext_estimate[0]=.7;table.innerHTML=observerEffortTableHtml();assert(table.querySelector('[data-observer-signal="tau_ext_estimate"]').textContent.includes('.7'),'observer formatter updates the continuous estimate without reusing controller input');
- state.telemetry.gravity_verification={active:true,phase:'sampling',sample_count:1};state.telemetry.robot_state='ACTIVE';
+ state.telemetry.gravity_verification={active:true,phase:'sampling',sample_count:1,pose_stable:true,pose_distinct:true};state.telemetry.robot_state='ACTIVE';
+ state.telemetryReceivedAt=Date.now();
  const proof=document.createElement('div');proof.innerHTML=gravityVerificationPanelHtml();
  assert(!proof.querySelector('[data-verify-scale-index]')&&!proof.querySelector('[data-verify-scale-slider]'),'CSP model sampling has no output-compensation ramp inputs');
  assert(!proof.querySelector('#gravity-verify-sample').disabled&&proof.textContent.includes('刚性多姿态采样'),'CSP rigid sampling can record stable poses');
  assert(cspCalibrationPositioning(),'CSP gravity sampling exposes the restricted positioning window');
+ assert(gravityVerificationPhaseText('sampling')==='刚性多姿态采样','live CSP phase keeps the localized rigid sampling label');
+ state.telemetryReceivedAt=Date.now()-500;
+ proof.innerHTML=gravityVerificationPanelHtml();
+ assert(proof.querySelector('#gravity-verify-sample').disabled && proof.textContent.includes('反馈已中断'),'stale telemetry cannot reuse a settled pose');
+ state.telemetryReceivedAt=Date.now();
+ const originalGravityTelemetry=state.telemetry;
+ state.telemetry={...state.telemetry,control_path:'MIT',impedance_mode:'DRAG',gravity_verification:{
+    active:true,phase:'dragging',sample_count:2,ramp_settled:true,pose_stable:false,pose_distinct:false,
+    review:{issue:'sample_scales_mismatch',pose:2,joint:names[1]}}};
+ proof.innerHTML=gravityVerificationPanelHtml();
+ const hint=proof.querySelector('#gravity-verify-review').textContent;
+ assert(hint.includes('本轮无法验收')&&hint.includes('第 2 个姿态')&&hint.includes(names[1]),'MIT evidence names the first mismatched pose and joint immediately');
+ assert(proof.querySelector('#gravity-verify-sample').disabled&&!proof.querySelector('#gravity-verify-apply').disabled,'unstable samples are blocked while scale trials remain available');
+ Object.assign(state.telemetry.gravity_verification,{pose_stable:true,pose_distinct:true});
+ proof.innerHTML=gravityVerificationPanelHtml();
+ assert(!proof.querySelector('#gravity-verify-sample').disabled,'a mismatched trial does not block later stable samples');
+ Object.assign(state.telemetry.gravity_verification,{phase:'completed',active:false,sample_count:3});
+ proof.innerHTML=gravityVerificationPanelHtml();
+ assert(proof.querySelector('#gravity-verify-evidence').textContent==='仅保存检查记录','invalid evidence is offered as a note only');
+ state.telemetry=originalGravityTelemetry;
  state.telemetry.gravity_verification={active:false,phase:'idle'};state.telemetry.calibration={kind:'static',phase:'waiting_user'};assert(cspCalibrationPositioning(),'initial CSP static observation calibration uses rigid positioning');
  assert(singleCalibrationToolsHtml().includes('workbench-speed'),'initial CSP static sampling exposes the bounded target controls in its actual tools panel');
  state.capabilityProfile.core.model.gravity_model_validated=true;state.telemetry.gravity_model_validated=false;
@@ -84,7 +106,7 @@ async function verify(){
  assert(retainedFaultHtml().includes('POSITION_LIMIT')&&retainedFaultHtml().includes('会话退出原因'),'robot fault reason is retained separately from process exit');
  // Three-phase evidence, persisted disclosures, scoped review reopening and
  // layout are covered by render-studio-ui.cjs testCommissioning.
- assert(newArmStagesHtml().includes('ready-refresh'),'missing commissioning schema offers refresh instead of fabricated progress');
+ assert(newArmStagesHtml().includes('commissioning-empty')&&lifecyclePage().includes('ready-refresh'),'missing commissioning schema offers refresh instead of fabricated progress');
  state.session={state:'running',mode:'workbench'};state.telemetry.robot_state='ACTIVE';state.telemetry.control_path='CSP';state.telemetry.gravity_model_validated=false;state.telemetry.fault=null;
  state.readiness.operation_readiness.drag={ready:true};state.readiness.operation_readiness.admittance={ready:true};state.readiness.modes_by_path.CSP.DRAG='configured';
  state.admittance.validation={observation_validated:true,response_validated:true};
