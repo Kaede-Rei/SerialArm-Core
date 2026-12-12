@@ -36,14 +36,14 @@ async function rendererChecks(win) {
         'profileHasUnsavedChanges','updateMotionCompletion','updateTargetDraftState','editWorkbenchTarget',
         'fillReplayEndpointDraft','workbenchTargetMayMove','synchronizeWorkbenchSession','connectWorkbench','readinessConnectionState',
         'refreshConnectionPortControls','bindWorkbenchFineControl','profileSavedValues','profileChanges','profileGet',
-        'queueWorkbenchAdmittanceLoad'];
+        'queueWorkbenchAdmittanceLoad','discardTeachPlan'];
     const targetStart = renderer.indexOf("        document.querySelectorAll('[data-target-joint]')");
     const targetEnd = renderer.indexOf('        setTimeout(() => refreshWorkbenchTargetFields(true)', targetStart);
     assert(targetStart >= 0 && targetEnd > targetStart);
     const result = await win.webContents.executeJavaScript(`(async()=>{
         const checks=[]; const check=(name,value)=>{if(!value)throw Error(name);checks.push(name);};
         let state={config:{profile:'A',profile_file:'',serial_port:'mock'},source:'builtin',session:{state:'idle'},inspecting:0,workbenchEpoch:1};
-        let stationSelection=null;
+        let stationSelection=null,teachPreparation=null,teachReviewedPlan=null;
         let profileLoadGeneration=0, ghostGeneration=0, modelView=null, modelViewUnused=null;
         let pageModelMount=null,workspaceMount=null,lastRuntimeFaultKey='',lastTeachReplayErrorKey='';
         let reportedCalibrationErrors=new Set(),graphicsState={records:new Map(),current:null};
@@ -120,7 +120,9 @@ async function rendererChecks(win) {
             check('original motion '+terminal+' delivered after editing',state.pendingMotionId===null&&state.commandState===expected&&state.workbenchTargets[0]===1.6);
         }
         state.workbenchIdentity='start';state.pendingMotionId=8;state.pendingTarget=[1,2];state.commandState='running';
+        teachPreparation={key:'pending'};teachReviewedPlan={plan_id:'old',execution:true,epoch:state.workbenchEpoch};
         synchronizeWorkbenchSession({state:'exited',mode:'workbench',session_id:'start'});
+        check('disconnect discards both pending and reviewed plans',teachPreparation===null&&teachReviewedPlan===null);
         check('disconnect marks original motion interrupted',state.commandState==='interrupted'&&state.pendingMotionId===null);
         document.body.innerHTML='<input data-profile-field="core.value" value="3.5">';
         state.page='profile_setup';state.profileEditor={core:{value:1},saved_values:{core:{value:1}}};state.profileDirty=false;state.profileFieldErrors={};
