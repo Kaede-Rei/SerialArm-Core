@@ -9,7 +9,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
 from launch import LaunchContext
-from launch.actions import OpaqueFunction
+from launch.actions import OpaqueFunction, SetLaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.utilities import evaluate_parameters, normalize_parameters
 from serial_arm import SerialArmError
@@ -36,6 +36,8 @@ class SeeedMoveIt(unittest.TestCase):
             "serial_arm_ros2_control": ROOT / "src/serial_arm/bringup/ros2_control",
             "serial_arm_robot_profiles": ROOT / "src/robot_supports/profiles",
             "seeed_b601_dm_description": ROBOT / "description",
+            "dm_arm_description": ROBOT.parent / "dm_arm/description",
+            "dm_arm_with_gripper": ROBOT.parent / "dm_arm/moveit_config/dm_arm_with_gripper",
         }.items():
             (index / package).touch()
             (cls.share / package).symlink_to(source, target_is_directory=True)
@@ -61,6 +63,25 @@ class SeeedMoveIt(unittest.TestCase):
             self.assertTrue(Path(kwargs["arguments"][1]).is_file())
         resolved = evaluate_parameters(context, normalize_parameters(kwargs["parameters"]))
         return {name: value for group in resolved for name, value in group.items()}
+
+    def test_parent_passes_selected_profile_to_all_includes(self):
+        entry = self.share / "serial_arm_ros2_control/launch/moveit.launch.py"
+        resolve = runpy.run_path(str(entry))["resolve_profile"]
+        for name in ("Seeed-B601-DM", "Seeed-B601-DM-Soft", "DM-Arm"):
+            with self.subTest(profile=name):
+                expected = dict(robot_profile=name, chain_id="main", profile_file=str(self.profile_file),
+                                resource_paths=str(self.prefix), use_sim_time="true")
+                parent = LaunchContext()
+                parent.launch_configurations.update(expected)
+                includes = resolve(parent)
+                self.assertEqual(len(includes), 3)
+                for include in includes:
+                    # Validate required arguments in the real IncludeLaunchDescription without starting any nodes
+                    child = LaunchContext()
+                    for action in include.execute(parent):
+                        if isinstance(action, SetLaunchConfiguration):
+                            action.execute(child)
+                    self.assertEqual({key: child.launch_configurations[key] for key in expected}, expected)
 
     def test_both_launch_files_use_the_selected_profile(self):
         profiles = yaml.safe_load(self.profile_file.read_text())["profiles"]

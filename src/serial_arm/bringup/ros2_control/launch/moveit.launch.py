@@ -26,6 +26,13 @@ def resolve_profile(context):
         chain_id=context.launch_configurations.get("chain_id", ""),
     )
     moveit_package = require_moveit_package(profile, robot_profile)
+    profile_arguments = {
+        "robot_profile": robot_profile,
+        "chain_id": profile["chain_id"],
+        "profile_file": profile_file,
+        "resource_paths": resource_paths,
+        "use_sim_time": context.launch_configurations.get("use_sim_time", "false"),
+    }
     return [
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -38,13 +45,7 @@ def resolve_profile(context):
                 )
             ),
             launch_arguments={
-                "robot_profile": robot_profile,
-                "chain_id": profile["chain_id"],
-                "profile_file": profile_file,
-                "resource_paths": resource_paths,
-                "use_sim_time": context.launch_configurations.get(
-                    "use_sim_time", "false"
-                ),
+                **profile_arguments,
                 "serial_port": context.launch_configurations.get("serial_port", ""),
                 "baudrate": context.launch_configurations.get("baudrate", ""),
                 "bus": context.launch_configurations.get("bus", ""),
@@ -62,7 +63,8 @@ def resolve_profile(context):
                         "move_group.launch.py",
                     ]
                 )
-            )
+            ),
+            launch_arguments=profile_arguments.items(),
         ),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -73,7 +75,8 @@ def resolve_profile(context):
                         "moveit_rviz.launch.py",
                     ]
                 )
-            )
+            ),
+            launch_arguments=profile_arguments.items(),
         ),
     ]
 
