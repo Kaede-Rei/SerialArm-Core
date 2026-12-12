@@ -7,7 +7,8 @@ for (const f of ['desktop/main.cjs', 'desktop/gain-live-window.cjs', 'desktop/ga
 for (const name of ['studio-shell.css', 'studio-inspector.css', 'studio-workspace.css', 'studio-connection.css','studio-controls.css','studio-layout.css','studio-workspaces.css','studio-parameters.css','studio-onboarding.css','studio-task-details.css']) {
   if (!fs.statSync(path.join(root, 'renderer', name)).isFile()) throw new Error('Missing launcher stylesheet: ' + name);
 }
-for (const name of ['maple-mono-cn-italic.woff2', 'maple-mono-cn-medium-italic.woff2', 'maple-mono-cn-semibold-italic.woff2', 'OFL.txt']) {
+for (const name of ['maple-mono-cn-italic.woff2', 'maple-mono-cn-medium-italic.woff2', 'maple-mono-cn-semibold-italic.woff2', 'OFL.txt', 'workbench-notices.txt', 'inter-variable.woff2', 'plex-mono.woff2', 'maple-display.woff2',
+                     'han-regular.woff2', 'han-medium.woff2', 'han-semibold.woff2']) {
   if (!fs.statSync(path.join(root, 'renderer/fonts', name)).isFile()) throw new Error('Missing bundled font resource: ' + name);
 }
 // The file:// model view owns this local module worker; no CDN or alternate
@@ -34,7 +35,12 @@ if (softwareICD.ICD?.library_path !== './libvk_swiftshader.so') {
 // Expand and validate their concrete RPC names instead of falsely rejecting the prefix
 // or unconditionally skipping validation
 const main = fs.readFileSync(path.join(root, 'desktop/main.cjs'), 'utf8');
-const renderer = ['app.js', 'studio-stations.js', 'station-workbench.js']
+const html = fs.readFileSync(path.join(root, 'renderer/index.html'), 'utf8');
+const localAssets = [...html.matchAll(/<(?:script src|link rel="stylesheet" href)="([^"]+)"/g)].map(match => match[1]);
+for (const asset of localAssets) {
+  if (!fs.statSync(path.join(root, 'renderer', asset)).isFile()) throw new Error('Missing UI asset ' + asset);
+}
+const renderer = localAssets.filter(asset => asset.endsWith('.js') && !asset.startsWith('../'))
   .map(name => fs.readFileSync(path.join(root, 'renderer', name), 'utf8')).join('\n');
 const bridge = fs.readFileSync(path.join(root, 'backend/bridge.py'), 'utf8');
 const section = main.match(/const methods = new Set\(\[([\s\S]*?)\]\);/);

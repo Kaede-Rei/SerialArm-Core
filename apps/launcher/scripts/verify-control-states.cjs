@@ -56,29 +56,29 @@ app.whenReady().then(async () => {
         report.layouts.push({ theme, language, initial, expanded });
     }
     win.setContentSize(1300, 900); await set('parameters-model');
-    const summaryAction = '#profile-check-details-trigger'; await resetPointer(); const actionDefault = await style(summaryAction); await move(summaryAction, false); const actionHover = await style(summaryAction); await shot('summary-button-hover'); const actionPoint = await press(summaryAction), actionPressed = await style(summaryAction); await shot('summary-button-pressed'); await release(actionPoint);
+    const summaryAction = '#profile-check-details-trigger'; await locate(summaryAction); await resetPointer(); const actionDefault = await style(summaryAction); await move(summaryAction, false); const actionHover = await style(summaryAction); await shot('summary-button-hover'); const actionPoint = await press(summaryAction), actionPressed = await style(summaryAction); await shot('summary-button-pressed'); await release(actionPoint);
     check(actionDefault.backgroundRgb.join() !== actionHover.backgroundRgb.join() && actionHover.backgroundRgb.join() !== actionPressed.backgroundRgb.join(), 'Summary button has distinct default, hover and pressed ' + JSON.stringify({ actionDefault, actionHover, actionPressed, focus: await js('document.hasFocus()') })); report.controls.push({ component: 'summary-button', normal: actionDefault, hover: actionHover, pressed: actionPressed });
 
     await js(`state.profileFieldErrors['core.model.gravity']='Must contain three finite numbers';refreshProfileGuidance();void 0`); await settle();
     check(await js(`document.querySelector('.profile-guide-count').textContent.includes('待处理')&&document.querySelector('[data-setup-target]')`), 'Invalid filled values are pending items with field navigation'); await shot('parameters-pending-light');
     await set('parameters-model');
     const input = '.setup-main input:not(:disabled):not([type=checkbox])'; await locate(input); await resetPointer(); const normal = await style(input); await move(input, false); const hover = await style(input);
-    check(normal.border === 'rgb(114, 115, 111)' && hover.border === 'rgb(78, 107, 89)', 'Input border darkens on hover');
+    check(normal.border === 'rgba(102, 81, 81, 0.196)' && hover.border === 'rgb(135, 70, 96)', 'Input border takes the accent on hover');
     report.controls.push({ component: 'input', normal, hover }); await shot('input-hover-light');
-    await js(`document.querySelector(${JSON.stringify(input)}).setAttribute('aria-invalid','true')`); await pause(180); check((await style(input)).border !== 'rgb(78, 107, 89)', 'Invalid border survives hover');
+    await js(`document.querySelector(${JSON.stringify(input)}).setAttribute('aria-invalid','true')`); await pause(180); check((await style(input)).border !== 'rgb(135, 70, 96)', 'Invalid border survives hover');
     await set('settings');
     const checkbox = '#font-ligatures', label = '.compact-checkbox'; await locate(checkbox); await resetPointer();
-    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1 / (bitmapScale ** 2); } return { rect, white: counts['255,255,255'] || 0, green: counts['7,193,96'] || 0, hover: counts['6,173,86'] || 0, pressed: counts['5,155,77'] || 0 }; };
+    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1 / (bitmapScale ** 2); } return { rect, white: counts['255,255,255'] || 0, darkInk: counts['37,33,40'] || 0, accent: counts['150,90,112'] || 0, hover: counts['129,69,94'] || 0, pressed: counts['113,54,78'] || 0 }; };
     for (const checked of [false, true]) {
         await js(`document.querySelector('${checkbox}').checked=${checked}`); await resetPointer();
         const normal = await style(checkbox), pixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-default`);
         const point = await move(label, false), hover = await style(checkbox), hoverPixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-hover`);
         win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(170);
         const pressed = await style(checkbox), pressedPixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-pressed`); await release(point);
-        check(normal.background === (checked ? 'rgb(7, 193, 96)' : 'rgb(255, 254, 250)'), 'Checkbox default fill ' + checked);
-        check(hover.background === (checked ? 'rgb(6, 173, 86)' : 'rgb(241, 239, 233)'), 'Label hover reaches checkbox interior ' + checked);
-        check(pressed.background === (checked ? 'rgb(5, 155, 77)' : 'rgb(230, 228, 220)'), 'Label pressed reaches checkbox interior ' + checked);
-        if (checked) check(pixels.white >= 5 && pixels.green >= 50 && hoverPixels.white >= 5 && hoverPixels.hover >= 50 && pressedPixels.white >= 5 && pressedPixels.pressed >= 50, 'Rendered checkbox has white tick with the three exact green fills');
+        check(normal.background === (checked ? 'rgb(150, 90, 112)' : 'rgb(255, 253, 249)'), 'Checkbox default fill ' + checked);
+        check(hover.background === (checked ? 'rgb(129, 69, 94)' : 'rgb(239, 231, 228)'), 'Label hover reaches checkbox interior ' + checked);
+        check(pressed.background === (checked ? 'rgb(113, 54, 78)' : 'rgb(242, 229, 234)'), 'Label pressed reaches checkbox interior ' + checked);
+        if (checked) check(pixels.white >= 5 && pixels.accent >= 50 && hoverPixels.white >= 5 && hoverPixels.hover >= 50 && pressedPixels.white >= 5 && pressedPixels.pressed >= 50, 'Rendered checkbox has white tick with the three exact rose fills');
         report.controls.push({ component: 'checkbox', checked, normal, hover, pressed, pixels, hoverPixels, pressedPixels });
     }
     win.focus(); win.webContents.focus();
@@ -93,26 +93,26 @@ app.whenReady().then(async () => {
     for (const selected of [false, true]) {
         await resetPointer(); const card = selected ? '.graphics-mode-option.active' : '.graphics-mode-option:not(.active)'; await locate(card); await resetPointer(); const normal = await style(card); await move(card, false); const hover = await style(card), point = await press(card), pressed = await style(card); await shot(`selection-card-${selected ? 'selected' : 'normal'}-pressed`); await release(point);
         check(normal.background !== hover.background && hover.background !== pressed.background, 'Selection card has distinct hover and pressed ' + selected);
-        if (selected) check(normal.colorRgb.join() === '255,255,255' && hover.backgroundRgb.join() === '6,173,86', 'Selected card retains white text and green hover ' + JSON.stringify({ normal, hover }));
+        if (selected) check(normal.colorRgb.join() === '255,255,255' && hover.backgroundRgb.join() === '129,69,94', 'Selected card retains white text and rose hover ' + JSON.stringify({ normal, hover }));
         report.controls.push({ component: 'selection-card', selected, normal, hover, pressed });
     }
     await set('parameters-model');
     for (const [component, selector] of [['primary', '.button.primary[data-profile-review]'], ['secondary', '#profile-reload'], ['navigation', '.nav-item:not(.active)'], ['navigation-selected', '.nav-item.active'], ['disclosure', '.setup-main details > summary']]) {
         await locate(selector); await resetPointer(); const normal = await style(selector); await move(selector, false); const hover = await style(selector), point = await press(selector), pressed = await style(selector); await shot(component + '-pressed'); await release(point); report.controls.push({ component, normal, hover, pressed });
         if (['secondary', 'navigation', 'disclosure'].includes(component)) check(hover.backgroundRgb.join() !== pressed.backgroundRgb.join(), component + ' has distinct hover and pressed');
-        if (component === 'primary') check(normal.color === 'rgb(255, 255, 255)' && hover.background === 'rgb(6, 173, 86)' && pressed.background === 'rgb(5, 155, 77)', 'Primary uses approved fill and white ink in all states');
+        if (component === 'primary') check(normal.color === 'rgb(255, 255, 255)' && hover.background === 'rgb(129, 69, 94)' && pressed.background === 'rgb(113, 54, 78)', 'Primary uses approved fill and white ink in all states');
     }
     await set('library');
     const avatar = '.studio-shell-manager .robot-row-avatar';
-    const avatarVisible = () => js(`(()=>{const n=document.querySelector('${avatar}'),s=getComputedStyle(n),icon=n.querySelector('img.association-icon');return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderWidth==='0px'&&icon.naturalWidth>0&&icon.getBoundingClientRect().width>0;})()`);
+    const avatarVisible = () => js(`(()=>{const n=document.querySelector('${avatar}'),s=getComputedStyle(n),icon=n.querySelector('img:is(.association-icon,.wb-arm)');return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderWidth==='0px'&&icon.naturalWidth>0&&icon.getBoundingClientRect().width>0;})()`);
     check(await avatarVisible(), 'Robot artwork loads on a transparent borderless base');
     await move('.studio-shell-manager .robot-row-open');
     check((await style('.studio-shell-manager .robot-row-open')).hover && await avatarVisible(), 'Row hover preserves the transparent artwork base'); await shot('robot-asset-hover');
     await set('settings', 'dark'); await locate(checkbox); await js(`document.querySelector('#font-ligatures').checked=true`); await resetPointer();
-    check((await bitmap(checkbox)).white >= 5, 'Dark checkbox keeps a rendered white tick'); await shot('checkbox-dark');
+    check((await bitmap(checkbox)).darkInk >= 5, 'Dark theme renders contrasting ink on the light rose fill'); await shot('checkbox-dark');
     await set('model'); await js(`document.querySelector('.model-display-options').open=true`); await settle();
     const radio = '.model-display-options input[type=radio]:checked'; await locate(radio); await resetPointer(); const radioDefault = await style(radio); await move(radio); const radioHover = await style(radio), radioPoint = await press(radio), radioPressed = await style(radio); await shot('radio-pressed'); await release(radioPoint);
-    check(radioDefault.background === 'rgb(7, 193, 96)' && radioHover.background === 'rgb(6, 173, 86)' && radioPressed.background === 'rgb(5, 155, 77)', 'Radio uses the same three checked states');
+    check(radioDefault.background === 'rgb(150, 90, 112)' && radioHover.background === 'rgb(129, 69, 94)' && radioPressed.background === 'rgb(113, 54, 78)', 'Radio uses the same three checked states');
     // Render real warning markup from the actual graphics status source.
     await set('settings'); await js(`graphicsState.requiresRestart=true;graphicsState.requestedMode='compatibility';render();document.querySelector('#page').insertAdjacentHTML('beforeend','<div id="fixture-graphics-diagnostics">'+graphicsDiagnosticsHtml({requiresRestart:true})+'</div>')`); await settle();
     await js(`document.querySelector('.graphics-diagnostic-status.is-warning').id='fixture-warning'`);

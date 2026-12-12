@@ -51,8 +51,9 @@ app.whenReady().then(async()=>{
  check(tall.height>820&&Math.abs(tall.remaining)<2,'tall parameter scrollport reaches the bottom of the window',tall);
  await js(`document.querySelector('[data-layout-action="model-focus"]').click();void 0`);
  await waitFor(()=>js(`!document.querySelector('[data-layout-preview-moving]')`),'parameter reference expansion spring');
- const large=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]'),preview=layout.querySelector('[data-workspace-preview]').getBoundingClientRect();return {expanded:layout.dataset.layoutExpanded==='true',taskHidden:!layout.querySelector('.studio-workspace-task').getClientRects().length,width:preview.width,layoutWidth:layout.clientWidth,height:preview.height};})()`);
- check(large.expanded&&large.taskHidden&&Math.abs(large.width-large.layoutWidth)<2&&Math.abs(large.height-(tall.height-tall.paddingTop-tall.paddingBottom))<2,'expanded parameter model fills the usable scrollport',large);report.states.push({tall,large});
+ // Opening the reference moves the heading into the task column
+ const large=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]'),preview=layout.querySelector('[data-workspace-preview]').getBoundingClientRect();return {expanded:layout.dataset.layoutExpanded==='true',taskHidden:!layout.querySelector('.studio-workspace-task').getClientRects().length,width:preview.width,layoutWidth:layout.clientWidth,height:preview.height,top:preview.top,bottom:preview.bottom,toolbarBottom:document.querySelector('#tabs').getBoundingClientRect().bottom,windowHeight:innerHeight};})()`);
+ check(large.expanded&&large.taskHidden&&Math.abs(large.width-large.layoutWidth)<2&&Math.abs(large.top-large.toolbarBottom)<2&&Math.abs(large.bottom+tall.paddingBottom-large.windowHeight)<2,'expanded parameter model fills the usable scrollport',large);report.states.push({tall,large});
  win.setContentSize(1440,1100);
  const pane=async name=>{
   const axis=name==='referenceHeight'?'y':'x',sign=['inspector','referenceHeight'].includes(name)||(name==='reference'&&await js(`document.querySelector('[data-layout-ready]').dataset.layoutPosition==='right'`))?-1:1;
@@ -65,7 +66,7 @@ app.whenReady().then(async()=>{
   await mouse('mouseMove',point);await mouse('mouseDown',point,{button:'left',clickCount:1});await mouse('mouseMove',moved);await mouse('mouseUp',moved,{button:'left',clickCount:1});
   const committed=await value(name);check(committed.value===before.value+change,name+' release retains width',committed);
   const persisted=await js(`JSON.parse(localStorage.getItem('serialarm-studio-layout-v1')).widths['${name}']`);check(persisted===committed.value,name+' released width persists',persisted);
-  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:208,tree:224,inspector:288,reference:360,referenceHeight:240}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
+  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:208,tree:224,inspector:288,reference:420,referenceHeight:334}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'));const small=await value(name);check(small.value===home.value+direction*8,name+' arrow adjusts eight pixels',{home,small});
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'),['shift']);const fast=await value(name);check(fast.value===Math.max(fast.min,Math.min(fast.max,small.value+direction*24)),name+' Shift arrow adjusts twenty-four pixels',{small,fast});await key('Home');
   report.panes.push({name,before,during,cancelled,committed,home,small,fast});
@@ -121,10 +122,13 @@ app.whenReady().then(async()=>{
  report.states.push({minimumDock});
  check(minimumDock.viewport.bottom<=minimumDock.body.bottom+1&&minimumDock.canvas.bottom<=minimumDock.body.bottom+1&&minimumDock.viewport.top>=minimumDock.body.top-1,'minimum bottom dock contains the complete model canvas',minimumDock);
  await key('Home');
- for(const action of ['model-focus','model-focus','dock']){await js(`document.querySelector('[data-layout-action="${action}"]').click();void 0`);await settle();}
+ for(const action of ['model-focus','model-focus','dock']){
+  await js(`document.querySelector('[data-layout-action="${action}"]').click();void 0`);await settle();
+  await waitFor(()=>js('!document.querySelector("[data-layout-task-moving],[data-layout-preview-moving]")'),'panel animation settles');
+ }
  check(await js('modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas'),'docking and expanding preserve renderer and canvas');
  check(await js('document.querySelector("#workbench-speed").value==="31"&&state.speedScale===.31'),'panel operations retain the edited global speed');
- await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center"});void 0');await settle();
+ await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center",behavior:"instant"});void 0');await settle();
  check(await js('(()=>{const a=document.querySelector(".control-fine-control").getBoundingClientRect(),b=document.querySelector(".control-execution-panel").getBoundingClientRect(),v=document.querySelector("#workbench-speed").getBoundingClientRect();return a.bottom<=b.top&&v.top>=0&&v.bottom<=innerHeight;})()'),'fine adjustment and global execution occupy separate, reachable blocks');
  fs.writeFileSync(path.join(output,'global-execution-controls.png'),(await win.webContents.capturePage()).toPNG());
  await js('document.querySelector("#control-settings").open=true;void 0');

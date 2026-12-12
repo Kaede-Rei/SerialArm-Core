@@ -19,7 +19,7 @@ async function verifyWorkspaces(){
  const tick=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  const sharedReference=()=>{
   const preview=document.querySelector('#studio-model-reference[data-layout-preview-managed]');
-  const toggle=document.querySelector('#page > .page-head [data-layout-action="preview-toggle"]');
+  const toggle=document.querySelector('[data-ref-toggle-slot] [data-layout-action="preview-toggle"]');
   return !!preview&&toggle?.getAttribute('aria-controls')===preview.id&&toggle.getAttribute('aria-expanded')===String(preview.open);
  };
  for(const entry of studioUiData.library){
@@ -52,6 +52,33 @@ async function verifyWorkspaces(){
   const active=[...document.querySelectorAll('[data-studio-section].active')];
   assert(studioRouteKey()===route&&active.length===1&&active[0].dataset.studioSection===studioSection(),'Workspace route and selected navigation agree: '+route,{actual:studioRouteKey()});
  }
+ const waitForPage=async route=>{
+  for(let frame=0;frame<120&&(pendingNavigation||state.blockingBusy||$('page').dataset.studioRoute!==route);frame++)await tick();
+  await tick();
+  assert(studioRouteKey()===route&&$('page').dataset.studioRoute===route,'Workbench navigates to '+route);
+ };
+ const key=(key,modifiers)=>document.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true,...modifiers}));
+ await studioNavigate('models');
+ key('k',{ctrlKey:true});
+ assert($('wb-search').open&&document.activeElement===$('wb-query'),'Search shortcut opens and focuses the command dialog');
+ $('wb-query').value='kinematics';
+ $('wb-query').dispatchEvent(new Event('input'));
+ $('wb-query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+ await waitForPage('kinematics');
+ const tables=[...document.querySelectorAll('.wb-matrix table')];
+ const native=state.modelData.native, n=native.config.joint_names.length;
+ const expected=[native.state.tool_jacobian,native.state.mass_matrix,[native.state.gravity]];
+ assert(tables.length===3&&tables.every((table,i)=>{
+  const rows=[...table.tBodies[0].rows];
+  return rows.length===[6,n,1][i]&&rows.every((row,r)=>row.cells.length===n+1&&
+   [...row.cells].slice(1).every((cell,c)=>Number(cell.title)===expected[i][r][c]));
+ }),'Jacobian, mass and gravity tables preserve every value from the native probe');
+ tables[0].querySelector('button[data-matrix-axis="1"]').click();
+ assert(tables.every(table=>table.querySelector('button[data-matrix-axis="1"]').getAttribute('aria-pressed')==='true'),'Matrix joint selection stays aligned across tables');
+ key('ArrowLeft',{altKey:true});await waitForPage('models');
+ key('ArrowRight',{altKey:true});await waitForPage('kinematics');
+ document.querySelector('#breadcrumb [data-studio-route="models"]').click();
+ await waitForPage('models');
  await studioNavigate('integration');
  await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
  assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
@@ -97,8 +124,8 @@ async function verifyWorkspaces(){
  const previewToggle=document.querySelector('[data-profile-toggle-model]'),profilePreview=document.querySelector('[data-workspace-preview]');
  assert(previewToggle&&profilePreview,'Parameter heading exposes the reference model control');
  if(!profilePreview.open){previewToggle.click();await tick();}
- previewToggle.click();await tick();assert(!profilePreview.open&&previewToggle.textContent.includes('显示模型'),'Parameter heading collapses the model and updates its label');
- previewToggle.click();await tick();assert(profilePreview.open&&previewToggle.textContent.includes('收起模型'),'Parameter heading opens the reference model');
+ previewToggle.click();await tick();assert(!profilePreview.open&&previewToggle.getAttribute('aria-expanded')==='false'&&previewToggle.textContent.includes('模型对照'),'Parameter heading collapses the model and updates its label');
+ previewToggle.click();await tick();assert(profilePreview.open&&previewToggle.getAttribute('aria-expanded')==='true'&&previewToggle.textContent.includes('模型对照'),'Parameter heading opens the reference model');
  const summary=profilePreview.querySelector(':scope > summary');
  summary.focus();summary.click();await tick();
  assert(!profilePreview.open&&document.activeElement===previewToggle,'Collapsing the parameter preview restores focus to its visible heading control');
@@ -328,6 +355,11 @@ async function verifyWorkspaces(){
  assert(layerDown>=.999,'Layer checkbox responds to keyboard without decorative scale motion',{layerDown});
  await studioNavigate('hardware:mapping');await tick();await sleep(40);
  assert(!document.querySelector('.studio-family-nav')&&!!document.querySelector('.studio-device-directory > .studio-segment-indicator'),'The device directory owns selection without a parallel family row');
+ // Make room for the vertical object list before measuring motion along Y
+ if(document.querySelector('#studio-model-reference')?.open) {
+  document.querySelector('[data-ref-toggle-slot] button').click();
+  await waitFrames(()=>!document.querySelector('[data-layout-preview-moving]'));
+ }
  // Selection survives the full hardware directory rebuild and moves from
  // its previous screen position to the new object.
  await new Promise(resolve=>setTimeout(resolve,450));
