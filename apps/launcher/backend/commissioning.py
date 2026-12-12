@@ -149,7 +149,7 @@ TASKS = {
         'stages': ('startup_hold',), 'config': ('hold',),
         'instructions': [('清空运动空间并准备机械支撑，使能后先检查当前位置刚性保持', 'Clear the movement area, prepare support and check rigid holding at the current position'),
                          ('逐轴执行小幅、低速、双向运动，核对实际关节、方向和到位稳定性', 'Move each joint slowly in both directions over a small range and check correspondence and settling')],
-        'actions': [('检查保持与逐轴运动', 'Check holding and joint motion', {'page': 'workbench', 'tab': 'control'})],
+        'actions': [('检查保持与逐轴运动', 'Check holding and joint motion', {'page': 'workbench', 'tab': 'control', 'anchor': 'workbench-target-title'})],
         'checks': [_check('startup_hold', 'supported')],
     },
     'stop_fault_check': {
@@ -157,7 +157,7 @@ TASKS = {
         'stages': ('stop_fault_check',), 'config': ('hold',),
         'instructions': [('在受限运动中验证正常停止，再在可靠支撑下验证立即失能', 'Check normal stopping during bounded motion and immediate disabling with reliable support'),
                          ('核对故障原因、清除条件和恢复入口，确认清除后不会自行继续原运动', 'Review fault causes, clearing conditions and recovery; clearing must not resume previous motion')],
-        'actions': [('检查停止与故障处理', 'Check stopping and faults', {'page': 'workbench', 'tab': 'control'})],
+        'actions': [('检查停止与故障处理', 'Check stopping and faults', {'page': 'workbench', 'tab': 'control', 'anchor': 'robot-operation'})],
     },
     'gravity_verification': {
         'label': '重力补偿验证', 'label_en': 'Gravity compensation verification',
@@ -171,14 +171,15 @@ TASKS = {
         'stages': ('mit_tracking_validation',), 'config': ('hold',),
         'instructions': [('设置或标定当前用途的 MIT 增益，保存后进行受限轨迹跟踪', 'Set or calibrate MIT gains for the intended use, save them and test a bounded trajectory'),
                          ('检查跟踪误差与到位保持，记录所用增益和测试结果', 'Inspect tracking error and settled holding; record the gains and test results')],
-        'actions': [('设置执行增益', 'Set execution gains', {'page': 'profile_setup', 'group': 'motion'}), ('标定并验证增益', 'Calibrate and validate gains', {'page': 'calibration', 'entry': 'gain'})],
+        'actions': [('设置执行增益', 'Set execution gains', {'page': 'profile_setup', 'group': 'gains', 'field': 'core.control.controller.rigid.kp'}), ('标定并验证增益', 'Calibrate and validate gains', {'page': 'calibration', 'entry': 'gain'})],
     },
     'mit_interaction': {
         'label': '拖拽、模式切换与上层接口', 'label_en': 'Dragging, mode transitions and upper-layer interfaces',
         'stages': ('mit_drag_validation', 'mit_mode_validation', 'upper_layer_validation'), 'config': ('drag', 'mit_modes'),
         'instructions': [('重力模型确认后，在运动边界内检查无接触静止、推拉和释放停止', 'After confirming gravity, check contact-free rest, dragging and release within the limits'),
                          ('拖拽换位后切回刚性或柔性，再检查伺服跟踪、上层目标、取消和故障恢复', 'Reposition while dragging, switch back to rigid or compliant mode and check tracking, goals, cancellation and recovery')],
-        'actions': [('检查交互与上层控制', 'Check interaction and upper-layer control', {'page': 'workbench', 'tab': 'control'})],
+        'actions': [('检查拖拽与模式切换', 'Check dragging and mode transitions', {'page': 'workbench', 'tab': 'control', 'anchor': 'control-gain-title'}),
+                    ('查看上层集成', 'View integration', {'page': 'integration'})],
         'checks': [_check('mit_drag_validation', 'quiet', '无接触时无持续漂移，推拉释放后能停稳', also=(('mit_drag_validation', 'release'),), label_en='No contact-free drift; motion settles after releasing a push or pull'), _check('mit_drag_validation', 'bounds'), _check('mit_mode_validation', 'drag', '拖拽换位后切回刚性或柔性，参考与运动连续', also=(('mit_mode_validation', 'rigid'),), label_en='References and motion remain continuous after dragging and switching to rigid or compliant mode'), _check('mit_mode_validation', 'tracking', also=(('upper_layer_validation', 'modes'),)), _check('upper_layer_validation', 'commands'), _check('upper_layer_validation', 'recovery')],
     },
     'observation_validation': {
@@ -204,7 +205,8 @@ TASKS = {
         'stages': ('csp_drag_validation', 'upper_layer_validation'), 'config': ('drag', 'response'),
         'instructions': [('外力与有限刚度响应验收通过后，检查零刚度拖拽和释放停止', 'After effort and finite-stiffness acceptance, check zero-stiffness dragging and release'),
                          ('拖拽换位后切回刚性或柔性，核对上层目标、取消、停止与故障恢复', 'Reposition while dragging, switch back to rigid or compliant mode and check goals, cancellation, stopping and recovery')],
-        'actions': [('检查拖拽与上层控制', 'Check dragging and upper-layer control', {'page': 'workbench', 'tab': 'control'})],
+        'actions': [('检查拖拽与模式切换', 'Check dragging and mode transitions', {'page': 'workbench', 'tab': 'control', 'anchor': 'control-gain-title'}),
+                    ('查看上层集成', 'View integration', {'page': 'integration'})],
         'checks': [_check('csp_drag_validation', 'quiet', '无接触时无持续单向运动，推拉释放后能停稳', also=(('csp_drag_validation', 'release'),), label_en='No contact-free drift; motion settles after releasing a push or pull'), _check('csp_drag_validation', 'bounds'), _check('upper_layer_validation', 'modes'), _check('upper_layer_validation', 'commands'), _check('upper_layer_validation', 'recovery')],
     },
 }

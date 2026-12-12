@@ -179,7 +179,7 @@ function paintPriorityError() {
     const copy = $('priority-error-copy');
     if (copy) copy.onclick = () => api.clipboard.write([entry.title, entry.summary, entry.advice, entry.raw, entry.gainEvidence?.gain_failure_candidate ? JSON.stringify(entry.gainEvidence.gain_failure_candidate) : ''].filter(Boolean).join('\n\n'));
     const action = $('priority-error-action');
-    if (action) {action.hidden=!entry.action?.page;action.textContent=busyText('前往处理','Open relevant settings');action.onclick=()=>{const target=entry.action;acknowledgePriorityError();operation(()=>openSetupTarget(target));};}
+    if (action) {action.hidden=!entry.action?.page;action.textContent=busyText('前往处理','Go to resolution');action.onclick=()=>{const target=entry.action;acknowledgePriorityError();operation(()=>openSetupTarget(target));};}
     const ack = $('priority-error-ack');
     if (ack) ack.textContent = entry.kind === 'fault' ? busyText('我已知晓（不恢复运行）', 'Acknowledge (no recovery)') : busyText('关闭', 'Close');
     if (!layer.open) { layer.showModal(); window.serialArmStudio?.enterSurface(layer.querySelector('.priority-error-card')); }
@@ -1034,16 +1034,16 @@ function lifecycleStageLabel(stage, value) {
     if (stage === 'gravity_verification' && value === 'pending') return en ? 'Not verified' : '待验证';
     return readinessResultLabel(value);
 }
-const setupDestinations = {
-    description: {page:'model'}, profile_setup: {page:'profile_setup',group:'hardware'},
-    model_check: {page:'model'}, bringup: {page:'diagnostics',anchor:'connection-settings'},
-    mapping_calibration: {page:'profile_setup',group:'mapping'},
-    geometry_calibration: {page:'geometry',tool:'fixed'},
-    gravity_verification: {page:'calibration',tool:'gravity_verify'},
-    dynamics_calibration: {page:'calibration',tool:'gain'}, gravity_model: {page:'calibration',tool:'gravity'}, advanced_dynamics: {page:'calibration',tool:'dynamics'}, validation: {page:'workbench',tab:'control',anchor:'robot-operation'},
-};
+// Resolve links, search results and validation failures through the same sheet map.
+// The broader ownership groups used for draft review remain independent.
+function profileSetupTarget(action) {
+    const field=action.field || (action.group==='execution' ? 'core.control.runtime.control_path' : '');
+    const group=field ? workbenchParameters.fieldSheet(field) : canonicalProfileGroup(action.group);
+    const section=action.group==='mapping' ? 'mapping' : action.section;
+    return {...action,group,section,field};
+}
 function setupActionHtml(action, label, primary = false) {
-    if (action?.page === 'profile_setup' && action.group) action = {...action,section:action.group==='mapping'?'mapping':action.section,group:canonicalProfileGroup(action.group)};
+    if (action?.page === 'profile_setup') action=profileSetupTarget(action);
     return `<button type="button" class="button ${primary ? 'primary' : ''}" data-setup-target="${esc(JSON.stringify(action))}">${esc(label)}</button>`;
 }
 function readinessConnectionState(editor = null) {
@@ -1145,18 +1145,20 @@ function profileGroupForField(field = '') {
 }
 async function openSetupTarget(action, {reviewScope=null}={}) {
     if (!action?.page) return;
+    if (action.page === 'profile_setup') action=profileSetupTarget(action);
     const commissioningContext=action.commissioning_task?{profile:JSON.stringify(profileWorkspaceIdentity()),task:action.commissioning_task,path:action.commissioning_path || state.readiness?.commissioning?.selected_path}:null;
     const before = activeNavigation()?.origin || captureNavigationOrigin();
     const route=action.page==='geometry'?'geometry:'+(action.tool||'fixed'):
         action.page==='calibration'?'calibration:'+(action.tool||action.entry||state.calibrationEntry):
-        action.page==='workbench'?'workbench:'+(action.tab||state.workbenchTab):action.page;
+        action.page==='workbench'?'workbench:'+(action.tab||'control'):action.page;
     const prepareView=()=>{
-        if(commissioningContext)state.commissioningContext=commissioningContext;
+        if(commissioningContext || before.page==='lifecycle')state.commissioningContext=commissioningContext;
         if (action.page === 'profile_setup') {
             state.profileCenterView='edit';state.profileSearchQuery='';
             state.profileReviewOrigin=null;
             if (before.page !== 'profile_setup') state.setupReturn = before;
-            state.profileGroup = canonicalProfileGroup(action.group || profileGroupForField(action.field));
+            state.profileGroup = action.group;
+            state.profileMissingTarget = null;
             if (state.profileGroup === 'hardware') {
                 const field = action.field || '';
                 state.profileHardwareSection = action.group === 'mapping' || action.section === 'mapping'
@@ -1164,7 +1166,8 @@ async function openSetupTarget(action, {reviewScope=null}={}) {
                     || (profileUsesDamiao(state.profileEditor) && field.startsWith('hardware.damiao.actuators.'))
                     ? 'mapping' : 'connection';
             }
-            if(action.field?.startsWith('core.control.controller.')||action.field?.startsWith('core.control.hold_compensation.')||action.field==='core.control.runtime.model_feedforward_mode')state.profileResponsePath='MIT';
+            if(action.field==='core.control.runtime.control_path')state.profileResponsePath=state.profileEditor?.core.control.runtime.control_path;
+            else if(action.field?.startsWith('core.control.controller.')||action.field?.startsWith('core.control.hold_compensation.')||action.field==='core.control.runtime.model_feedforward_mode')state.profileResponsePath='MIT';
             else if(/^core\.capability\.admittance\.(controller|joint_enabled|validation\.velocity_tolerance)\./.test(action.field || ''))state.profileResponsePath='CSP';
             const parkingPath=action.field?.match(/^core\.shutdown\.paths\.(MIT|CSP)\./)?.[1];
             if(parkingPath){profileParkingPath();state.profileParkingPath=parkingPath;}
@@ -1178,7 +1181,7 @@ async function openSetupTarget(action, {reviewScope=null}={}) {
 }
 function focusSetupTarget() {
     const action = state.setupFocus;
-    if (!action || action.page !== state.page) return;
+    if (!action || (action.page !== state.page && action.page !== studioRouteKey())) return;
     document.querySelectorAll('.setup-highlight').forEach(node=>node.classList.remove('setup-highlight'));
     let target = null;
     if (action.field === 'core.model.gravity_model_validated') target = $('profile-gravity-permission');
@@ -1186,6 +1189,7 @@ function focusSetupTarget() {
         const path = JSON.parse(node.dataset.profileField).join('.');
         return path === action.field || path.startsWith(action.field + '.');
     });
+    if (!target && action.field?.startsWith('core.safety_policy.max_tracking_error')) target = $('profile-add-tracking-error');
     if (action.field && !target && state.page === 'profile_setup') state.profileMissingTarget=action.field;
     else if (target && action.field) state.profileMissingTarget=null;
     if (!target && action.purpose) target = document.querySelector(`[data-gain-purpose="${action.purpose}"]`);
@@ -1214,7 +1218,7 @@ async function returnToPreparation() {
             state.profileGroup=previous.group;state.calibrationEntry=previous.tool;state.workbenchTab=previous.tab;
         }
     };
-    if(previous?.route)await studioNavigate(previous.route,{prepareView});
+    if(previous?.route)await studioNavigate(previous.route,{prepareView,record:previous.record});
     else await navigate(previous?.page || 'lifecycle',prepareView);
     if (previous && state.page === previous.page) {
         if(previous.view)restorePageView(previous.view);
@@ -1501,14 +1505,125 @@ function bindCommissioningTasks() {
     document.querySelectorAll('[data-commissioning-return]').forEach(button=>button.onclick=()=>operation(returnToCommissioning));
     document.querySelectorAll('[data-commissioning-force]').forEach(button=>button.onclick=()=>confirmCommissioningOverride(button));
 }
+function commissioningPathTabs(commissioning,compact=false) {
+    const label=busyText('切换执行路径','Switch execution path');
+    const tabs=['MIT','CSP'].map(path=>{
+        const current=path===commissioning.selected_path;
+        return `<button type="button" data-commissioning-path="${path}" aria-pressed="${current}" class="${current?'active':''}" ${profileSelectionLocked()?'disabled':''}>
+            ${compact?path:esc(profileOptionLabel(path))}${current&&!compact?`<small>${busyText('当前配置','Configured')}</small>`:''}</button>`;
+    }).join('');
+    return `<nav class="${compact?'segmented':'commissioning-path-tabs'}" data-studio-subpage-nav="commissioning-path" aria-label="${label}">${tabs}</nav>`;
+}
+function commissioningPathHint() {
+    return profileSelectionLocked() ? busyText('请先断开会话再切换执行路径','Disconnect the session before switching paths')
+        : busyText('切换会保存到当前配置，下次连接生效','Switching saves this profile and takes effect on the next connection');
+}
+function commissioningPathSettings() {
+    return setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'));
+}
 function commissioningPathHtml(commissioning,viewedPath) {
-    const current=commissioning.selected_path;
-    const tabs = ['MIT','CSP'].map(path=>`<button type="button" data-commissioning-path="${path}" aria-pressed="${path===viewedPath}" class="${path===viewedPath?'active':''}">${esc(profileOptionLabel(path))}${path===current?`<small>${busyText('当前配置','Configured')}</small>`:''}</button>`).join('');
     return `<div class="commissioning-path-selection">
-        <nav class="commissioning-path-tabs" data-studio-subpage-nav="commissioning-path" aria-label="${busyText('查看控制路径步骤','View control-path steps')}">${tabs}</nav>
-        <div class="commissioning-path-context">${setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'))}</div>
-        ${viewedPath!==current?`<p class="hint">${busyText('配置此执行路径后即可调试其中的任务','Configure this path to commission its tasks')}</p>`:''}
+        ${commissioningPathTabs(commissioning)}
+        <div class="commissioning-path-context">${commissioningPathSettings()}</div>
+        <p class="hint">${viewedPath!==commissioning.selected_path?busyText('正在查看其他路径的记录，','Viewing another path’s records. '):''}${commissioningPathHint()}</p>
     </div>`;
+}
+const trackingLimitsPath=['core','safety_policy','max_tracking_error'];
+function promptCommissioningLimits(editor,limits,missing,apply) {
+    const dialog=$('confirm-dialog');
+    if (dialog.open) return;
+    const fields=missing.map(joint=>`<label class="field"><span>${esc(joint)} · ${esc(profileParameterUnit([...trackingLimitsPath,joint],editor))}</span>
+        <input type="number" required min="0" step="any" data-tracking-joint="${esc(joint)}"></label>`).join('');
+    dialog.innerHTML=`<form id="commission-limits">
+        <h3>${busyText('切换到 CSP','Switch to CSP')}</h3>
+        <p>${busyText('请按当前机械臂的实际要求填写各关节的最大跟踪误差，确认后与执行路径一起保存','Enter the maximum tracking error for each joint of this robot. These limits will be saved with the path')}</p>
+        <div class="commission-limits-grid">${fields}</div>
+        <div class="actions"><button type="button" class="button" id="commission-limits-cancel">${t('cancel')}</button>
+        <button type="submit" class="button primary">${busyText('保存并切换','Save and switch')}</button></div>
+    </form>`;
+    showWorkspaceDialog(dialog);
+    $('commission-limits-cancel').onclick=()=>dialog.close();
+    $('commission-limits').onsubmit=event=>{
+        event.preventDefault();
+        const values={...limits};
+        for (const input of dialog.querySelectorAll('[data-tracking-joint]')) {
+            if (!Number.isFinite(input.valueAsNumber) || input.valueAsNumber<=0) {
+                input.setCustomValidity(busyText('请输入大于零的数值','Enter a positive number'));
+                input.oninput=()=>input.setCustomValidity('');
+                input.reportValidity();
+                return;
+            }
+            values[input.dataset.trackingJoint]=input.valueAsNumber;
+        }
+        dialog.close();
+        return apply(values);
+    };
+}
+function switchCommissioningPath(path) {
+    const scope=state,context=profileRequestContext(),config={...state.config};
+    const current=()=>state===scope && state.page==='lifecycle' && profileContextCurrent(context);
+    const message=busyText('正在切换执行路径','Switching execution path');
+    if (!['MIT','CSP'].includes(path) || state.blockingBusy || profileSelectionLocked()) return;
+    const configured=state.readiness?.commissioning?.selected_path;
+    if (configured===path) {
+        if (state.commissioningViewedPath && state.commissioningViewedPath!==path) selectCommissioningSteps(path);
+        return;
+    }
+    return blockingOperation(message,async()=>{
+        const editor=state.profileEditor || await api.request('profile_editor_load',{config});
+        if (!current() || profileSelectionLocked()) return;
+        // Never promote unrelated drafts or guess missing hardware limits.
+        const saved=editor.saved_values || editor;
+        const apply=async limits=>{
+            if (!current() || profileSelectionLocked()) return;
+            const update=structuredClone(editor),paths=[['core','control','runtime','control_path']];
+            update.core.control.runtime.control_path=path;
+            if (limits) {
+                update.core.safety_policy.max_tracking_error=limits;
+                paths.push(trackingLimitsPath);
+            }
+            if (!await persistProfileFields(update,paths) || !current()) return;
+            state.profileResponsePath=path;state.profileParkingPath=path;state.commissioningViewedPath=path;
+            state.commissioningContext=null;
+            // Do not show the previous checklist as current if refresh fails after a successful write.
+            state.readiness=null;
+            try {
+                const readiness=await api.request('readiness',{config});
+                if (!current()) return;
+                state.readiness=readiness;
+                const actual=readiness.commissioning.selected_path;
+                selectCommissioningSteps(actual);
+                if (actual!==path) throw Error(busyText('检测到配置再次变更','The configuration has changed again'));
+                await inspect({captureInputs:false});
+                if (current()) await refreshLibrary();
+            } catch (error) {
+                if (current()) {
+                    render();
+                    throw new Error(busyText('路径已保存，请刷新检查','Path saved, refresh checks')+' · '+error.message);
+                }
+                return;
+            }
+            if (current()) toast(busyText(`执行路径已保存为 ${path}，下次连接生效`,`${path} saved for the next connection`));
+        };
+        if (path==='CSP') {
+            const limits=saved.core.safety_policy?.max_tracking_error;
+            const missing=editor.joint_names.filter(joint=>!Number.isFinite(limits?.[joint]) || limits[joint]<=0);
+            if (missing.length) {
+                if (profileChanges().some(item=>item.id.startsWith(trackingLimitsPath.join('.')))) {
+                    toast(busyText('请先保存运动边界中的跟踪误差草稿，再切换到 CSP','Save the draft tracking limits in Motion limits before switching to CSP'));
+                    return;
+                }
+                return promptCommissioningLimits(editor,limits,missing,values=>blockingOperation(message,()=>apply(values)));
+            }
+        }
+        return apply();
+    });
+}
+function selectCommissioningSteps(path) {
+    state.commissioningViewedPath=path;
+    const view=onboardingState();
+    if (view.view==='task') view.task=onboardingSteps(path).path[0]?.id || view.task;
+    render();
 }
 function commissioningTaskStatusHtml(step) {
     if(step.forced===true)return readinessStatusHtml(busyText('已强制完成','Force-completed'),'warning');
@@ -1558,7 +1673,7 @@ function onboardingPhases(steps) {
 }
 function onboardingOverviewHtml() {
     const commissioning=state.readiness.commissioning,view=onboardingState();
-    const path=state.commissioningViewedPath || commissioning.selected_path,steps=onboardingSteps(path);
+    const path=commissioning.selected_path,steps=onboardingSteps(path);
     const phases=onboardingPhases(steps),required=[...steps.foundation,...steps.path];
     const phase=phases.find(item=>item[0]===view.phase) || phases.find(item=>!item[4]) || phases.at(-1);
     const following=phases[phases.indexOf(phase)+1], model=state.readiness.info?.model_identity;
@@ -1568,16 +1683,14 @@ function onboardingOverviewHtml() {
     const progressLabel=configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
     const evidence=required.filter(step=>step.completed || (step.evidence_status && step.evidence_status!=='pending'));
     const count=items=>items.filter(step=>step.completed).length+' / '+items.length;
-    const configured=path===commissioning.selected_path;
     const next=phase[3].find(step=>!step.completed) || phase[3][0];
-    const tabs=['MIT','CSP'].map(key=>`<button type="button" data-commissioning-path="${key}" aria-pressed="${path===key}" class="${path===key?'active':''}">${key}</button>`).join('');
     return `<div class="wb-overview">
         <header class="wb-phase-head">
             <strong>${esc(state.config.profile)}</strong><span>${frames}</span>
             <div class="wb-progress">${progressLabel}　${progress} / ${required.length}
                 <div class="onboarding-progress" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${progress}"><span style="width:${required.length?100*progress/required.length:0}%"></span></div>
             </div>
-            <div class="wb-phase-path">${busyText('查看路径','View path')}<nav class="segmented" aria-label="${busyText('查看控制路径步骤','View control-path steps')}">${tabs}</nav></div>
+            <div class="wb-phase-path">${busyText('执行路径','Execution path')}${commissioningPathTabs(commissioning,true)}</div>
         </header>
         <div class="wb-phase-layout">
             <nav class="wb-phases" aria-label="${busyText('接入阶段','Commissioning phases')}" data-commissioning-group="foundation" data-studio-switch-group="commissioning-phase">
@@ -1590,9 +1703,9 @@ function onboardingOverviewHtml() {
             </nav>
             <section class="wb-phase-detail" data-commissioning-group="path">
                 <header class="onboarding-next"><h2>${busyText(phase[1],phase[2])}</h2>
-                    <span class="hint">${busyText('当前配置','Configured path')}　${esc(commissioning.selected_path)}</span>
+                    <span class="hint">${commissioningPathHint()}</span>
+                    ${commissioningPathSettings()}
                 </header>
-                ${!configured?`<p class="hint">${busyText('当前仅查看该路径的接入步骤','Viewing steps only for this path')} ${setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'))}</p>`:''}
                 ${phase[3].length?phase[3].map((step,index)=>`
                     <section class="wb-inspection">
                         ${onboardingTaskButton(step,{index:String(index+1),compact:true,path})}
@@ -1641,6 +1754,13 @@ function newArmStagesHtml() {
     if(!commissioning?.groups?.length)return `<section class="workspace-section commissioning-empty"><p class="hint">${busyText('重新读取当前 Profile 的接入状态','Refresh commissioning status for this Profile')}</p></section>`;
     readinessDisclosurePreferences();
     const view=onboardingState();
+    // An external edit or a configuration save can also change the path.
+    if (view.configuredPath && view.configuredPath!==commissioning.selected_path) {
+        if (view.view==='task' && onboardingSteps(view.configuredPath).path.some(step=>step.id===view.task))
+            view.task=onboardingSteps(commissioning.selected_path).path[0]?.id || '';
+        state.commissioningViewedPath=commissioning.selected_path;
+    }
+    view.configuredPath=commissioning.selected_path;
     if(view.view==='foundation'){const steps=onboardingSteps();view.task=[...steps.foundation,...steps.path].find(step=>!step.completed)?.id || steps.foundation[0]?.id;view.view='task';}
     return view.view==='task'?onboardingTaskPageHtml():view.view==='goals'?onboardingGoalsHtml():onboardingOverviewHtml();
 }
@@ -1673,7 +1793,9 @@ function bindOnboardingNavigation() {
     });
     const picker=document.querySelector('[data-onboarding-task-select]');if(picker)picker.onchange=()=>onboardingOpenTask(picker.value,picker.selectedOptions[0]?.dataset.path);
     document.querySelectorAll('[data-onboarding-view]').forEach(button=>button.onclick=()=>{
-        view.view=button.dataset.onboardingView;render({resetScroll:true});
+        view.view=button.dataset.onboardingView;
+        state.commissioningViewedPath=state.readiness?.commissioning?.selected_path;
+        render({resetScroll:true});
         if(view.view==='overview')document.querySelector('#page > .studio-page-body')?.scrollTo({top:view.scroll,behavior:'instant'});
     });
 }
@@ -1752,7 +1874,7 @@ const profileGroups = [
     ['integration', '集成', 'integration'],
 ];
 function canonicalProfileGroup(group) {
-    return ['mapping','execution'].includes(group) ? 'hardware' : ['runtime','gains','admittance'].includes(group) ? 'motion' : group || 'model';
+    return ({mapping:'hardware',execution:'motion',runtime:'motion',gains:'impedance',admittance:'response'})[group] || group || 'model';
 }
 const profileEnums = {
     'core.control.runtime.model_feedforward_mode': ['NONE', 'GRAVITY', 'FULL_INVERSE_DYNAMICS'],
@@ -2884,12 +3006,14 @@ function profileSearchResultsHtml(query) {
     const terms=query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean),results=[];
     const walk=(value,path)=>{
         if(value&&typeof value==='object'&&!Array.isArray(value)){for(const [key,child] of Object.entries(value))walk(child,[...path,key]);return;}
-        const id=path.join('.'),group=profileGroupForField(id),text=[id,...path.map(paramLabel),profileGroupTitle(group),workbenchParameters.aliases(path)].join(' ').toLocaleLowerCase();
+        const id=path.join('.'),group=workbenchParameters.fieldSheet(id),text=[id,...path.map(paramLabel),workbenchParameters.label(group),workbenchParameters.aliases(path)].join(' ').toLocaleLowerCase();
+        if(/^core\.control\.controller\.drag\.kp(?:\.|$)/.test(id))return;
+        if(id.startsWith('core.shutdown.paths.') && path[4]!=='enabled' && !state.profileEditor.core.shutdown.paths[path[3]]?.enabled)return;
         if(/^profile_entry\.(?!hardware\.plugin$)/.test(id)||/^core\.safety_policy\.(max_kp_override|max_kd_override)\./.test(id)||/^core\.shutdown\.(compliant_phase_ratio|relaxed_tolerance_ratio)$/.test(id)||/^core\.capability\.admittance\.validation\.(observation_validated|response_validated)$/.test(id))return;
         if(terms.every(term=>text.includes(term)))results.push({id,path,group,value});
     };
     for(const key of ['core','hardware','profile_entry'])walk(state.profileEditor[key],[key]);
-    return `<p class="hint">${results.length} ${busyText('个匹配字段','matching fields')}</p><div class="profile-search-list">${results.map(item=>`<button type="button" class="profile-search-result" data-profile-search-target="${esc(item.id)}"><span><span class="profile-search-caption"><strong>${esc(profileFieldTitle(item.path))}</strong><small>${esc(profileGroupTitle(item.group))}</small></span><code>${esc(item.id)}</code></span><code>${esc(profileValueText(item.value,item.path))}</code></button>`).join('')}</div>`;
+    return `<p class="hint">${results.length} ${busyText('个匹配字段','matching fields')}</p><div class="profile-search-list">${results.map(item=>`<button type="button" class="profile-search-result" data-profile-search-target="${esc(item.id)}"><span><span class="profile-search-caption"><strong>${esc(profileFieldTitle(item.path))}</strong><small>${esc(workbenchParameters.label(item.group))}</small></span><code>${esc(item.id)}</code></span><code>${esc(profileValueText(item.value,item.path))}</code></button>`).join('')}</div>`;
 }
 function profileConfigurationSourcesHtml(editor, hardware) {
     return (hardware ? studioFilePathHtml(editor.hardware_path,'Hardware') : '') + studioFilePathHtml(editor.core_path,'Core');
@@ -3001,33 +3125,36 @@ function refreshProfileCenterState() {
     document.querySelectorAll('[data-profile-field]').forEach(input=>input.closest('.parameter-field')?.classList.toggle('is-modified',changes.some(item=>item.id===JSON.parse(input.dataset.profileField).join('.'))));
     workbenchParameters.refresh(changes);
 }
+async function persistProfileFields(editor,paths) {
+    const scope=state,context=profileRequestContext();
+    const payload={core_sha:editor.core_sha,hardware_sha:editor.hardware_sha,profile_sha:editor.profile_sha,
+        core:editor.core,hardware:editor.hardware,profile_entry:editor.profile_entry,hardware_imported:editor.hardware_imported===true,
+        hardware_import_source:editor.hardware_import_source,selected_paths:paths,gravity_confirmed:false};
+    const saved=await api.request('profile_editor_save',{config:state.config,payload});
+    if (state!==scope || !profileContextCurrent(context)) return false;
+    // Only the server can supply the new disk baseline and revision hashes.
+    state.capabilityProfile=structuredClone(saved);
+    rebaseProfileDraft(saved,paths.map(path=>path.join('.')));
+    state.profileReviewSelection=[];state.profileError='';state.profileSaveNotice=true;state.profileSavedForSession=workbenchConnected();
+    return true;
+}
 async function saveProfileSelected(paths) {
     if(!paths.length)return toast(busyText('请选择要保存的字段','Select fields to save'));
     for(const field of document.querySelectorAll('[data-profile-field]'))if(!field.disabled)try{readProfileInput(field);}catch{}
     const selected=new Set(paths.map(path=>path.join('.'))),error=Object.entries(state.profileFieldErrors || {}).find(([id])=>[...selected].some(parent=>id===parent||id.startsWith(parent+'.')));
     if(error)return toast(error[1],true);
-    const editor=state.profileEditor,remaining=profileChanges().filter(item=>!selected.has(item.id));
-    const payload={core_sha:editor.core_sha,hardware_sha:editor.hardware_sha,profile_sha:editor.profile_sha,core:editor.core,hardware:editor.hardware,profile_entry:editor.profile_entry,hardware_imported:editor.hardware_imported===true,hardware_import_source:editor.hardware_import_source,selected_paths:paths,gravity_confirmed:false};
     return blockingOperation(busyText('正在验证并保存所选参数','Validating and saving selected parameters'),async()=>{
         try {
-            const saved=await api.request('profile_editor_save',{config:state.config,payload});
-            // Rebase only remaining draft differences onto the fresh disk values.
-            // Disk hashes, validation and saved values all come from the actual save.
-            saved.saved_values ||= structuredClone({core:saved.core,hardware:saved.hardware,profile_entry:saved.profile_entry});
-            state.capabilityProfile=structuredClone(saved);
-            for(const item of remaining)if(!item.error)profileAssignPath(saved,item.path,item.after);
-            if(remaining.some(item=>item.path[0]==='hardware')){saved.hardware_imported=editor.hardware_imported;saved.hardware_import_source=editor.hardware_import_source;}
-            state.profileEditor=saved;
-            for(const map of [state.profileFieldErrors,state.profileRawInputs])for(const id of Object.keys(map || {}))if([...selected].some(parent=>id===parent||id.startsWith(parent+'.')))delete map[id];
-            state.profileReviewSelection=[];state.profileError='';state.profileDirty=remaining.length>0;state.profileSaveNotice=true;state.profileSavedForSession=workbenchConnected();
+            if (!await persistProfileFields(state.profileEditor,paths)) return;
+            const hasDraft=state.profileDirty;
             state.info=null;await inspect();state.readiness=await api.request('readiness',{config:state.config});await refreshLibrary();
-            if (!remaining.length && state.setupReturn?.page === 'lifecycle' &&
+            if (!hasDraft && state.setupReturn?.page === 'lifecycle' &&
                 state.commissioningContext?.task === 'model_connection' &&
                 state.commissioningContext.profile === JSON.stringify(profileWorkspaceIdentity())) {
                 await returnToCommissioning();
                 if (state.page === 'lifecycle') state.setupReturn = null;
             } else render();
-            toast(remaining.length ? busyText('所选参数已保存，其余草稿已保留','Selected parameters saved; other draft changes retained')
+            toast(hasDraft ? busyText('所选参数已保存，其余草稿已保留','Selected parameters saved; other draft changes retained')
                 : busyText('参数已保存','Parameters saved'));
         } catch(error) {
             state.profileError=error.message || String(error);
@@ -7999,7 +8126,7 @@ function refreshTeachReplayPanel() {
     task.innerHTML = teachReplayPanelHtml(); wireTeachReplay(); bindStudioTaskDetails(task);
     window.serialArmStudio?.enhanceSelects();
     if (document.querySelector('[data-profile-field]')) restoreProfileFields();
-    if (state.setupFocus?.page === state.page) focusSetupTarget(); updateWorkbenchControlState();
+    focusSetupTarget(); updateWorkbenchControlState();
     const focused = focusedId ? $(focusedId) : null;
     if (focused && !focused.disabled) (selectId ? focused.nextElementSibling : focused)?.focus({preventScroll:true});
     if (scrollContainer) scrollContainer.scrollTop = scroll;
@@ -9017,7 +9144,7 @@ function refreshGeometryPanel(resetScroll = false) {
     wireGeometry(); wireCalibrationQuickControls(); bindStudioTaskDetails(panel); syncWorkspaceLayout();
     window.serialArmStudio?.enhanceSelects();
     if (document.querySelector('[data-profile-field]')) restoreProfileFields();
-    if (state.setupFocus?.page === state.page) focusSetupTarget(); refreshCalibrationQuickControls();
+    focusSetupTarget(); refreshCalibrationQuickControls();
     if (focus) {
         const input = $(focus.id);
         if (input && !input.disabled) {
@@ -9966,7 +10093,7 @@ function collectProfileEditor() {
     }
     const first = Object.keys(state.profileFieldErrors || {})[0];
     if (first) {
-        state.profileGroup = profileGroupForField(first);
+        state.profileGroup = workbenchParameters.fieldSheet(first);
         state.setupFocus = {page:'profile_setup',field:first};
         state.profileError = state.profileFieldErrors[first];
         render();
@@ -10213,7 +10340,7 @@ function refreshWorkspacePanel(resetScroll = false) {
     else modelView?.clearGravityComparison?.();
     updateStartGhost(true);
     refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateModelCalibrationTaskOverlay();
-    if (state.setupFocus?.page === state.page) focusSetupTarget();
+    focusSetupTarget();
     if (state.page === 'workbench' && state.workbenchTab === 'monitor') drawWorkbenchChart();
     window.serialArmStudio?.finishContentChange($('page'), renderedPageViewKey);
     if (state.modelData && workspacePreviewVisible() && !workspaceMount) operation(mountWorkbenchView);
@@ -10300,7 +10427,7 @@ function render(options = {}) {
     if (document.querySelector('[data-profile-field]')) restoreProfileFields();
     if(state.page==='profile_setup')updateProfileEditorViewport();
     if(view)restorePageView(view);else if(!sameView)main.scrollTop=0;
-    if (state.setupFocus?.page === state.page) focusSetupTarget();
+    focusSetupTarget();
     renderedPageViewKey=pageViewKey();
     window.serialArmStudio?.finishContentChange(page, renderedPageViewKey);
     if ($('priority-error-ack')) $('priority-error-ack').onclick = acknowledgePriorityError;
@@ -10458,7 +10585,7 @@ function activeNavigation() {
     return request?.origin.page === state.page && profileContextCurrent(request.context) ? request : null;
 }
 function captureNavigationOrigin() {
-    return {page:state.page,route:studioRouteKey(),group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
+    return {page:state.page,route:studioRouteKey(),record:state.geometryRecordId,group:state.profileGroup,tool:state.calibrationEntry,tab:state.workbenchTab,
         scroll:document.querySelector('.content')?.scrollTop || 0,view:capturePageView()};
 }
 function navigate(page, prepareView = null) {
@@ -10637,7 +10764,7 @@ function bindPage() {
     bindDamiaoJointCheck();
     bindReadinessSections();
     bindCommissioningTasks();
-    document.querySelectorAll('[data-commissioning-path]').forEach(button=>button.onclick=()=>{state.commissioningViewedPath=button.dataset.commissioningPath;const view=onboardingState();if(view.view==='task')view.task=onboardingSteps().path[0]?.id || view.task;render();});
+    document.querySelectorAll('[data-commissioning-path]').forEach(button=>button.onclick=()=>switchCommissioningPath(button.dataset.commissioningPath));
     if ($('approve-gain-mode')) $('approve-gain-mode').onclick = showGainAdmission;
     if ($('ready-control')) $('ready-control').onclick = () => studioNavigate('workbench:control');
     if ($('ready-refresh')) $('ready-refresh').onclick = () => operation(async()=>{state.readiness=await api.request('readiness',{config:state.config});render();});

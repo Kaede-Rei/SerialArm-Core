@@ -174,7 +174,7 @@ async function testExecutionParameters(){
  const checks=[],assert=(ok,name)=>{if(!ok)throw Error(name);checks.push(name);},field=path=>document.querySelector('[data-profile-field='+JSON.stringify(JSON.stringify(path))+']');
  setScene('parameters-motion','light');
  const group=document.querySelector('[data-profile-group=motion]');
- assert(group.textContent==='执行路径与响应'&&!document.querySelector('[data-profile-group=execution]'),'one execution-path-and-response navigation entry');
+ assert(group.querySelector('span').textContent==='执行路径'&&!document.querySelector('[data-profile-group=execution]'),'one execution path navigation entry');
  const editor=state.profileEditor,inspector=document.querySelector('.setup-inspector'),checksNode=document.querySelector('#profile-guide-title');
  const runtime=['core','control','runtime'],gain=['core','control','controller','rigid','kp','joint1'],mass=['core','capability','admittance','controller','mass','joint1'];
  for(const name of ['control_path','write_enabled','ctrl_frequency_hz'])assert(!!field([...runtime,name]),name+' is edited on the response page');
@@ -191,16 +191,41 @@ async function testExecutionParameters(){
  const fields=[...document.querySelectorAll('[data-profile-field]')].map(node=>node.dataset.profileField);
  assert(fields.length===new Set(fields).size&&!document.querySelector('[data-setup-target*="motion"]'),'each field has one editor and the cross-page response button is removed');
  assert(state.capabilityProfile.core.control.runtime.control_path==='MIT','view editing leaves saved path and runtime baseline unchanged');
- for(const group of ['execution','runtime','gains','admittance']){
+ for(const [group,sheet] of Object.entries({execution:'motion',runtime:'motion',gains:'impedance',admittance:'response',mapping:'hardware'})){
   const wrapper=document.createElement('div');wrapper.innerHTML=setupActionHtml({page:'profile_setup',group},'Open');
-  assert(JSON.parse(wrapper.firstElementChild.dataset.setupTarget).group==='motion',group+' setup action targets the merged page');
+  assert(JSON.parse(wrapper.firstElementChild.dataset.setupTarget).group===sheet,group+' setup action targets its parameter sheet');
  }
  switchProfileGroup('execution');assert(state.profileGroup==='motion'&&field([...runtime,'control_path']),'legacy execution navigation resolves to the merged page');
- const maxScroll=scroller.scrollHeight-scroller.clientHeight;scroller.scrollTop=Math.min(140,maxScroll);const before=scroller.scrollTop;
- switchProfileGroup('safety');switchProfileGroup('motion');await new Promise(resolve=>setTimeout(resolve,900));const head=document.querySelector('.setup-editor-head').getBoundingClientRect(),sticky=document.querySelector('.setup-save-context').getBoundingClientRect();assert(Math.abs(head.top-sticky.bottom-16)<3&&scroller.scrollTop>0,'cross-group navigation anchors the editor heading below the actual sticky save bar');
+ scroller.scrollTop=Math.min(140,scroller.scrollHeight-scroller.clientHeight);
+ const before=scroller.scrollTop;
+ switchProfileGroup('safety');switchProfileGroup('motion');await new Promise(resolve=>setTimeout(resolve,900));
+ assert(Math.abs(scroller.scrollTop-before)<2,'ordinary group navigation preserves scroll with the static toolbar');
+ scrollProfileTarget(document.querySelector('.setup-editor-head'));
+ const head=document.querySelector('.setup-editor-head').getBoundingClientRect();
+ assert(Math.abs(head.top-scroller.getBoundingClientRect().top-profileStickyInset()-16)<3,'explicit navigation aligns the editor heading within the current scrollport');
  state.page='lifecycle';render();await openSetupTarget({page:'profile_setup',group:'execution',field:'core.control.runtime.control_path'});
  assert(state.page==='profile_setup'&&state.profileGroup==='motion'&&field([...runtime,'control_path']),'preparation execution-path action opens the merged editor');
  assert(state.profileEditor.core.capability.admittance.controller.mass.joint1===1.875,'preparation navigation retains the response draft');
+ const search=document.createElement('template');
+ search.innerHTML=profileSearchResultsHtml('');
+ const targets=[...search.content.querySelectorAll('[data-profile-search-target]')].map(button=>button.dataset.profileSearchTarget);
+ const sheets=new Map(),unresolved=[];
+ for(const field of targets){
+  const {group}=profileSetupTarget({field});
+  const tab=group==='shutdown'?field.split('.')[3]:group==='motion'?'MIT':null;
+  const key=group+':'+tab;
+  if(!sheets.has(key)){
+   if(group==='shutdown'){profileParkingPath();state.profileParkingPath=tab;}
+   state.profileGroup=group;state.profileResponsePath='MIT';state.profileHardwareSection='connection';
+   const template=document.createElement('template');
+   template.innerHTML=workbenchParameters.sheet(editor,group);
+   const ids=new Set([...template.content.querySelectorAll('[data-profile-field]')].map(node=>JSON.parse(node.dataset.profileField).join('.')));
+   if(template.content.querySelector('#profile-gravity-permission'))ids.add('core.model.gravity_model_validated');
+   sheets.set(key,ids);
+  }
+  if(!sheets.get(key).has(field))unresolved.push(field);
+ }
+ assert(targets.length>100&&!unresolved.length,'search fields land on their inputs ('+targets.length+'): '+unresolved.join(', '));
  const calls=await api.fixtureCalls();assert(!calls.some(name=>/workbench|profile_editor_save/.test(name)),'path editing sends no hardware command and performs no Profile write');
  return checks;
 }
@@ -374,13 +399,36 @@ async function testCommissioningViews(){
  assert(!!document.querySelector('.onboarding-next')&&!document.querySelector('[data-commissioning-task]'),'overview exposes the next task without mounting every task editor');
  assert(!document.querySelector('[data-readiness-section^="group:"]')&&!document.querySelector('[data-readiness-section^="step:"]'),'required work uses task pages rather than nested disclosures');
  assert(state.readiness.commissioning.groups[0].steps.length===4&&state.readiness.commissioning.paths.MIT.steps.length===3&&state.readiness.commissioning.paths.CSP.steps.length===3,'production API supplies four foundation tasks and three tasks per control path');
- assert(document.querySelectorAll('.wb-phases [data-onboarding-phase]').length===5&&!document.querySelector('[data-commissioning-check]'),'Phase overview is read-only');
+ assert(document.querySelectorAll('.wb-phases [data-onboarding-phase]').length===5&&!document.querySelector('[data-commissioning-check]'),'Phase overview keeps checklists read-only');
  document.querySelector('[data-next-phase]').click();
  assert(document.querySelector('.wb-phases .active').dataset.onboardingPhase==='hardware'&&!!document.querySelector('[data-onboarding-task=mapping_safety]'),'Next phase opens hardware checks');
  document.querySelector('[data-onboarding-phase=validation]').click();
- document.querySelector('[data-commissioning-path=CSP]').click();
- assert(state.readiness.commissioning.selected_path==='MIT'&&!!document.querySelector('[data-onboarding-task=admittance_response]'),'Path preview changes the checklist without changing the configured path');
- document.querySelector('[data-commissioning-path=MIT]').click();
+ const switchPath=path=>document.querySelector('[data-commissioning-path='+path+']').onclick();
+ const read=()=>api.request('profile_editor_load',{config:state.config});
+ const writes=async()=>(await api.fixtureCalls()).filter(name=>name==='profile_editor_save').length;
+ const target=JSON.parse(document.querySelector('.onboarding-next [data-setup-target]').dataset.setupTarget);
+ await openSetupTarget(target);
+ const location=()=>JSON.parse(document.querySelector('.setup-highlight [data-profile-field]')?.dataset.profileField || '[]').join('.');
+ assert(state.profileGroup==='motion'&&location()==='core.control.runtime.control_path','Configure execution path opens and highlights the path selector');
+ await returnToPreparation();
+ const before=await writes();
+ await switchPath('MIT');
+ state.session={state:'running',mode:'workbench'};render();
+ assert(document.querySelector('[data-commissioning-path=CSP]').disabled,'disconnect is required before changing the configured path');
+ await switchPath('CSP');
+ assert(await writes()===before,'the current path and a running session never write');
+ state.session={state:'idle'};render();
+ state.profileEditor=await read();profileSavedValues();
+ const frequency=state.profileEditor.core.control.runtime.ctrl_frequency_hz;
+ state.profileEditor.core.control.runtime.ctrl_frequency_hz=frequency+1;
+ await switchPath('CSP');
+ const disk=await read();
+ assert(disk.core.control.runtime.control_path==='CSP'&&state.readiness.commissioning.selected_path==='CSP'&&!!document.querySelector('[data-onboarding-task=admittance_response]'),'path selection persists and reloads the corresponding checklist');
+ assert(disk.core.control.runtime.ctrl_frequency_hz===frequency&&state.profileEditor.core.control.runtime.ctrl_frequency_hz===frequency+1&&state.profileDirty,'unrelated drafts remain unsaved and intact');
+ state.commissioningViewedPath='MIT';render();
+ assert(document.querySelector('[data-commissioning-path=CSP].active')&&document.querySelector('[data-onboarding-task=admittance_response]'),'overview checklist ignores a stale preview after settings change');
+ await switchPath('MIT');
+ assert((await read()).core.control.runtime.control_path==='MIT'&&await writes()===before+2,'switching back persists exactly one more change');
  document.querySelector('[data-onboarding-phase=description]').click();
  document.querySelector('[data-onboarding-task=model_connection]').click();
  assert(onboardingState().view==='task'&&onboardingState().task==='model_connection'&&document.querySelectorAll('[data-commissioning-task]').length===1,'selecting a foundation item mounts exactly its task editor');
@@ -390,15 +438,40 @@ async function testCommissioningViews(){
  const profile=state.config.profile;state.config.profile='another-fixture';render();assert(onboardingState().view==='overview','a different Profile starts at its own overview');state.config.profile=profile;render();
  onboardingOpenTask('gravity_verification','MIT');
  assert(document.querySelector('[data-commissioning-path=MIT] small')?.textContent==='当前配置','the configured path is labelled independently of viewed path');
- const config=JSON.stringify(state.profileEditor.core.control.runtime),saved=JSON.stringify(state.capabilityProfile);
- document.querySelector('[data-commissioning-path=CSP]').click();
- assert(state.commissioningViewedPath==='CSP'&&state.readiness.commissioning.selected_path==='MIT'&&JSON.stringify(state.profileEditor.core.control.runtime)===config&&JSON.stringify(state.capabilityProfile)===saved,'path viewing does not mutate configuration or the authoritative draft');
+ onboardingOpenTask('observation_validation','CSP');
  const current=document.querySelector('[data-commissioning-task]');
  assert(current.dataset.commissioningTask==='observation_validation'&&!current.querySelector('[data-commissioning-save]')&&!current.querySelector('[data-setup-target]'),'an unconfigured path remains view-only and cannot record or issue experiment actions');
  assert(document.querySelector('[data-commissioning-force]')?.dataset.commissioningForcePath==='CSP','an alternate path can be force-completed without switching the runtime path');
  assert(!!document.querySelector('[data-onboarding-task=admittance_response]')&&!document.querySelector('[data-onboarding-task=gravity_verification]'),'path navigation changes to its actual backend tasks');
  assert(document.querySelector('[data-commissioning-path=MIT] small')?.textContent==='当前配置','current configuration marker stays on MIT while viewing CSP');
- document.querySelector('[data-commissioning-path=MIT]').click();assert(!!document.querySelector('[data-commissioning-task=gravity_verification]'),'switching back restores the configured path task');
+ await switchPath('MIT');assert(!!document.querySelector('[data-commissioning-task=gravity_verification]'),'switching back restores the configured path task');
+ const stale=state.profileEditor;
+ await api.fixtureReadiness('clear_tracking_limits');
+ await switchPath('CSP');
+ assert(state.profileEditor===stale&&state.readiness.commissioning.selected_path==='MIT'&&(await read()).core.control.runtime.control_path==='MIT'&&document.querySelector('[data-commissioning-path=MIT].active'),'a disk conflict keeps the draft, checklist, selection and stored path unchanged');
+ if(priorityErrorOpen)acknowledgePriorityError();
+ const savedCount=await writes();
+ state.profileEditor=await read();
+ await switchPath('CSP');
+ assert($('confirm-dialog').open&&!!$('commission-limits')&&await writes()===savedCount,'missing tracking limits must be supplied before saving CSP');
+ $('commission-limits-cancel').click();
+ assert((await read()).core.control.runtime.control_path==='MIT','cancelling leaves disk on MIT');
+ state.profileEditor=null;
+ await switchPath('CSP');
+ const limits=[...document.querySelectorAll('[data-tracking-joint]')];
+ assert(limits.length===disk.joint_names.length&&limits.every(field=>!field.value),'no tracking limit is guessed for an unconfigured joint');
+ for(const field of limits)field.value='0.2';
+ limits[0].value='0';
+ $('commission-limits').requestSubmit();
+ assert($('confirm-dialog').open&&await writes()===savedCount,'zero tracking limits cannot be applied');
+ limits[0].value='0.2';limits[0].dispatchEvent(new Event('input'));
+ await $('commission-limits').onsubmit({preventDefault(){}});
+ const configured=await read();
+ assert(configured.core.control.runtime.control_path==='CSP'&&configured.joint_names.every(name=>configured.core.safety_policy.max_tracking_error[name]===.2)&&await writes()===savedCount+1,'missing bounds and path are persisted together');
+ assert(!!document.querySelector('[data-commissioning-task=observation_validation]')&&!commissioningTask('observation_validation').view_only,'the new path task opens for commissioning');
+ await switchPath('MIT');
+ assert(!!document.querySelector('[data-commissioning-task=gravity_verification]')&&(await read()).core.control.runtime.control_path==='MIT','the task selector also saves the path');
+ assert(!(await api.fixtureCalls()).some(name=>name.startsWith('workbench')),'switching a profile never sends a live command');
  document.querySelector('[data-onboarding-view=overview]').click();document.querySelector('[data-onboarding-view=goals]').click();assert(document.querySelectorAll('.onboarding-goal-group').length===4&&!document.querySelector('[data-commissioning-save]'),'optional tasks are organized by positioning, response, models and parking');
  return checks;
 }
@@ -537,9 +610,17 @@ async function testCommissioningCompletion(){
  };
  const highlightedField=()=>document.querySelector('.setup-highlight [data-profile-field]');
  const locatedField=()=>JSON.parse(highlightedField()?.dataset.profileField || '[]').join('.');
+ await openAction(taskAction('mit_interaction','查看上层集成'));
+ assert(studioRouteKey()==='integration'&&!state.setupFocus&&!!document.querySelector('[data-commissioning-return]'),'integration opens its directory with a return to this task');
+ await returnToCommissioning();
+ assert(onboardingState().task==='mit_interaction','integration returns to the exact commissioning task');
+ state.controlSettingsOpen=false;
+ await openAction(taskAction('mit_interaction','检查拖拽与模式切换'));
+ assert(studioRouteKey()==='workbench:control'&&$('control-settings')?.open&&!!$('control-gain-title'),'interaction opens control settings even when collapsed');
+ await returnToCommissioning();
  await openAction(taskAction('mapping_safety','检查默认增益'));
- assert(state.profileGroup==='motion'&&locatedField().startsWith('core.control.controller.rigid.kp.')&&
-  highlightedField()?.closest('[data-gain-purpose="RIGID"]')?.open,'default gains opens the effective rigid MIT gain fields');
+ assert(state.profileGroup==='impedance'&&locatedField().startsWith('core.control.controller.rigid.kp.')&&
+  highlightedField()?.closest('.workbench-gains'),'default gains opens the effective rigid MIT gain fields');
  await returnToCommissioning();
  await openAction(taskAction('mapping_safety','设置安全边界'));
  assert(state.profileGroup==='safety'&&[...document.querySelectorAll('.profile-table-notes p')].some(note=>
@@ -652,7 +733,7 @@ app.whenReady().then(async()=>{
   checks.push(...await win.webContents.executeJavaScript(`(${testCommissioningOverride})()`));
  }
  else if(!args.includes('--render-only'))checks.push(...await win.webContents.executeJavaScript(`(${testCommissioning})()`));
- const report={runtime:'Electron',deviceScale,graphicsBackend:args.includes('--software')?'bundled SwiftShader':'normal',modelPreview:args.includes('--rescue-model')?'rescue without 3D':args.includes('--collision-geometry')?'actual URDF collision STL as visuals':args.includes('--with-model')?'read-only native model':'not loaded',findings:[],source:'complete production index.html and app.js, read-only fixture API',checks,renders:[]};
+ const report={runtime:'Electron',deviceScale,graphicsBackend:args.includes('--software')?'bundled SwiftShader':'normal',modelPreview:args.includes('--rescue-model')?'rescue without 3D':args.includes('--collision-geometry')?'actual URDF collision STL as visuals':args.includes('--with-model')?'read-only native model':'not loaded',findings:[],source:'production index.html and app.js, temporary offline profile',checks,renders:[]};
  const runAudit=()=>win.webContents.executeJavaScript(`(${audit})({root:'#app',viewport:true})`);
  const finding=(name,evidence)=>{report.findings.push({name,...evidence});if(!args.includes('--allow-findings'))throw Error(name+' '+JSON.stringify(evidence));};
  for(const [width,height] of sizes)for(const theme of themes)for(const language of languages)for(const scene of scenes){

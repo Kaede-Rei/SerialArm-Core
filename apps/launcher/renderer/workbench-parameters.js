@@ -20,6 +20,9 @@ const workbenchParameters = (() => {
     }
     const scope = key => sheets[key]?.[2] || key;
     const belongs = (key,item) => sheets[key] ? scope(key).some(path=>item.id===path || item.id.startsWith(path+'.')) : key===item.group;
+    function fieldSheet(field) {
+        return Object.keys(sheets).find(key=>belongs(key,{id:field})) || profileGroupForField(field);
+    }
     function groups(key) {
         const categories = [
             [busyText('控制','Control'), ['motion','impedance','response','observation']],
@@ -166,5 +169,5 @@ const workbenchParameters = (() => {
         const row=target.closest(rowSelector);
         if(row)selectJoint(row.dataset.parameterJoint,true);
     }
-    return {downloadSettings,groups,label,sheet,aliases,scope,bind,refresh,reveal};
+    return {downloadSettings,groups,label,sheet,fieldSheet,aliases,scope,bind,refresh,reveal};
 })();

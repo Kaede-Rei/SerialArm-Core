@@ -310,6 +310,9 @@ html[data-reduce-motion=true] :is(#studio-navigation,#bar,#tabs,.studio-catalog,
 .wb-phase-head,.wb-phase-path {display:flex;align-items:center;flex-wrap:wrap;gap:12px;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
 .wb-phase-head strong {color:var(--ink);font-size:16px}
 .wb-phase-path {margin-inline-start:auto}
+#commission-limits .commission-limits-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(155px,100%),1fr));gap:14px 18px;margin-block:18px}
+#commission-limits .field {display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+#commission-limits input {min-width:0;width:100%}
 .wb-phase-path .segmented button {min-width:55px;min-height:32px}
 .wb-progress {color:var(--success);margin-inline:4px}
 #page .wb-progress .onboarding-progress {height:3px;background:var(--divide);border-radius:4px;overflow:hidden;margin-top:5px}
