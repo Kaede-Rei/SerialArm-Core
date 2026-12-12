@@ -12,7 +12,7 @@
 .wb-tracks td:first-child { overflow-wrap:anywhere; font-weight:600 }
 .wb-tracks td small { display:block; color:var(--muted); font-weight:400 }
 .wb-tracks td:last-child { width:1%; white-space:nowrap }
-.wb-tracks td>div { flex-wrap:nowrap; gap:4px }
+.wb-tracks .tracks-content td>div { flex-wrap:nowrap; gap:4px }
 #page .wb-tracks td .button { padding-inline:8px; min-height:32px; font-size:13px; background:transparent; border-color:transparent; box-shadow:none }
 #page .wb-tracks td .button:hover { color:var(--brand-foreground); background:var(--brand-surface) }
 .wb-tracks tr:last-child td { border:0 }

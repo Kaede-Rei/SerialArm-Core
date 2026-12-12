@@ -144,6 +144,14 @@
     position:relative; container:stage / size; min-height:0; min-width:0; border-radius:13px;
     overflow:hidden; background:linear-gradient(var(--sky),var(--horizon)); box-shadow:var(--card-shadow);
 }
+/* Keep the layout controls available without covering the recovery instructions */
+#page .model-review .stage-surface:has(#model-viewport > .graphics-failure) {
+    display:grid; grid-template-rows:auto minmax(0,1fr); background:var(--card);
+}
+#page .model-review #model-viewport:has(> .graphics-failure) { grid-area:2/1 }
+#page .model-review .stage-surface:has(.graphics-failure) > .model-tools {
+    grid-area:1/1; justify-self:end; position:relative; inset:auto; margin:12px 14px 0;
+}
 .model-review .stage-shelf {
     background:var(--paper); border-radius:13px; box-shadow:var(--card-shadow);
     display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; padding:12px 18px; margin:0;

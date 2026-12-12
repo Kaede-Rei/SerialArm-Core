@@ -33,7 +33,19 @@
 #studio-model-reference #workbench-viewport:has(.ref-overlay) > :is(.model-camera-hint,.model-camera-tools) { display:none }
 #studio-model-reference .studio-workspace-preview:has(.ref-overlay) { border:0; border-radius:0; box-shadow:inset 0 1px var(--edge),inset 0 -1px var(--edge); background:linear-gradient(var(--sky,#fafafa),var(--horizon,#eeedef)) }
 #studio-model-reference .studio-workspace-preview:has(.ref-overlay) .workbench-model-note:not(:has(*)) { display:none }
-#studio-model-reference .studio-workspace-preview:has(.ref-overlay) .workbench-model-note:has(*) { left:76px; max-width:calc(100% - 88px); font-size:11px }
+/* Keep the preview legend outside the projection and TCP labels */
+#studio-model-reference .studio-workspace-preview:has(.ref-overlay):has(.workbench-model-note:not([hidden]) > *) {
+    display:flex; flex-direction:column; min-height:min-content;
+}
+#studio-model-reference .studio-workspace-preview:has(.workbench-model-note:not([hidden]) > *) #workbench-viewport:has(.ref-overlay) {
+    position:relative; flex:1 1 180px; height:auto; min-height:164px;
+}
+#studio-model-reference .studio-workspace-preview:has(.ref-overlay) .workbench-model-note:has(*) {
+    position:static; display:flex; align-items:center; flex-wrap:wrap; flex:none; gap:4px 10px;
+    width:100%; max-width:none; margin:0; padding:8px 14px; font-size:12px;
+    border:0; border-top:1px solid var(--edge); border-radius:0; background:var(--card);
+}
+#studio-model-reference .workbench-model-note .teach-ghost-legend { margin-inline-start:0 }
 .ref-overlay { position:absolute; inset:0; pointer-events:none; z-index:1 }
 #refCamera { position:absolute; top:10px; left:10px; display:flex; align-items:center; gap:4px; pointer-events:auto; z-index:2 }
 #refCamera button:first-child svg:last-child { width:12px }
@@ -87,9 +99,11 @@
 #studio-model-reference .workspace-preview-body:has(.teach-view-tools) #refLower { display:none }
 @container ref (max-width:370px) {
     #refLower { padding-inline:10px }
-    #studio-model-reference #refLower .ref-buttons button { padding-inline:7px; font-size:12px }
     #studio-model-reference #refLower .ref-axes button { font-size:11px }
     .ref-coordinate { gap:2px; font-size:11px }
+}
+@container ref-controls (max-width:360px) {
+    #studio-model-reference #refLower .ref-buttons button { padding-inline:6px; gap:4px; font-size:12px }
 }
 @container ref (min-width:685px) {
     #page .studio-workspace-layout:is([data-layout-dock=bottom],[data-layout-expanded=true]) #studio-model-reference > .workspace-preview-body:has(#refLower):not(:has(.teach-view-tools)) {

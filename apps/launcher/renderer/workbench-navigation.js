@@ -180,6 +180,8 @@ const workbenchNavigation = (() => {
         }
         updateTree(key,studioAncestors(key));
         $('breadcrumb').innerHTML=location();
+        const trail=$('crumbpath');
+        if(trail)trail.scrollLeft=trail.scrollWidth;
         $('wb-siblings')?.hidePopover();
         $('wb-session')?.hidePopover();
         if(key==='kinematics')drawMatrices(state.modelData?.native);

@@ -278,7 +278,7 @@ html[data-reduce-motion=true] #workbench-session-details svg:last-child { transi
 
 /* The same surface flows through the task, stage navigation and experiment */
 #page[data-studio-route]:is([data-studio-route^="geometry:"],[data-studio-route^="calibration:"],[data-studio-route^="workbench:"]) .studio-workspace [data-layout-ready] > .studio-workspace-task {
-    padding:0 2px 18px; background:transparent; box-shadow:none; border:0; border-radius:0;
+    padding:8px 12px 20px 8px; background:transparent; box-shadow:none; border:0; border-radius:0;
 }
 #page[data-studio-route] .studio-workspace [data-layout-ready][data-layout-position=right][data-layout-dock=side][data-layout-open=true] > .studio-workspace-task:has(.geometry-panel,.calibration-panel,.workbench-task-content) {
     padding-inline-end:16px;
