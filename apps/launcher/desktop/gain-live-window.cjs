@@ -23,7 +23,13 @@ class GainLiveWindow {
             await child.loadFile(this.entry);
         };
         ipcMain.handle('launcher:gain-live-open', (event,snapshot) => {trusted(event);return this.open(snapshot);});
-        ipcMain.on('launcher:gain-live-update', (event,snapshot) => {trusted(event);this.update(snapshot);});
+        const receiveUpdate = (event,snapshot) => {
+            if (owner.isDestroyed() || !event.senderFrame) return;
+            trusted(event);
+            this.update(snapshot);
+        };
+        ipcMain.on('launcher:gain-live-update', receiveUpdate);
+        owner.once('closed', () => ipcMain.removeListener('launcher:gain-live-update', receiveUpdate));
         ipcMain.handle('launcher:gain-live-current', event => {
             if(!this.window || event.sender!==this.window.webContents || event.senderFrame.url!==pathToFileURL(this.entry).href)
                 throw new Error('Untrusted gain monitor origin');
