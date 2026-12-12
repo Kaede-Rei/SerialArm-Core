@@ -2015,7 +2015,7 @@ class ProfileLibrary:
     _DAMIAO_MOTOR_TYPES = frozenset((
         'DM4310', 'DM4310_48V', 'DM4340', 'DM4340_48V', 'DM6006',
         'DM6248P', 'DM8006', 'DM8009', 'DM10010L', 'DM10010',
-        'DMH3510', 'DMH6215', 'DMG6220', 'DMJH11',
+        'DMH3510', 'DMH6215', 'DMG6220', 'DMJH11', 'DM4340P',
     ))
 
     def _setup_issues(self, core, hardware, entry):

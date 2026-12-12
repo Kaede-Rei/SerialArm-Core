@@ -60,6 +60,7 @@ enum DmMotorType {
     DMH6215,
     DMG6220,
     DMJH11,
+    DM4340P,  // SerialArm extension for B601, independent of the upstream V1 enum
     Num_Of_Motor
 };
 
@@ -153,7 +154,8 @@ static LimitParam limit_param[Num_Of_Motor] =
     {12.5,28,1},        // DMH3510
     {12.5,45,10},       // DMH6215
     {12.5,45,10},      // DMG6220
-    {12.5,10,12}        // DMJH11
+    {12.5,10,12},       // DMJH11
+    {12.5, 10, 28}      // DM4340P V4 (V1.1), B601 default before register readback
 };
 
 // ! ========================= 接 口 类 / 函 数 声 明 ========================= ! //

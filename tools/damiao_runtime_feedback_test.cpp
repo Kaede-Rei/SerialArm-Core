@@ -37,9 +37,10 @@ public:
             return tl::make_unexpected(CanErr::WRITE_FAILED);
         }
         if(frame.id==0x7ff && frame.data[2]==damiao::PARAM_READ_CMD) {
-            auto reply=frame;reply.id=frame.data[0];
+            if(frame.data[0]==2 && frame.data[3]==missing_register)return {};
+            auto reply=frame;reply.id=master_base+frame.data[0];
             const float value=frame.data[3]==damiao::PMAX?12.5f:
-                frame.data[3]==damiao::VMAX?10.0f:torque_limits.at(frame.data[0]);
+                frame.data[3]==damiao::VMAX?(master_base?10.0f+frame.data[0]:10.0f):torque_limits.at(frame.data[0]);
             std::memcpy(reply.data.data()+4,&value,sizeof(value));
             reply.received_ns=clock_ns();reply.receive_timing_valid=true;
             frames.push_back(reply);
@@ -68,7 +69,7 @@ public:
     void flush() noexcept override { frames.clear(); }
     void feedback(std::uint32_t id,std::uint16_t q,std::uint16_t v,std::uint16_t tau,
                   std::uint8_t status=1,std::uint64_t stamp=0,bool timing=true) {
-        CanFrame frame;frame.id=0;frame.size=8;
+        CanFrame frame;frame.id=master_base?master_base+id:0;frame.size=8;
         frame.data={static_cast<std::uint8_t>((status<<4)|id),static_cast<std::uint8_t>(q>>8),static_cast<std::uint8_t>(q),
             static_cast<std::uint8_t>(v>>4),static_cast<std::uint8_t>((v<<4)|(tau>>8)),static_cast<std::uint8_t>(tau),0,0};
         frame.received_ns=stamp?stamp:clock_ns();frame.receive_timing_valid=timing;
@@ -78,6 +79,8 @@ public:
     std::size_t polls=0,blocking_polls=0;
     std::size_t mode_writes=0,refresh_requests=0;
     std::uint8_t last_mode=0;
+    std::uint32_t master_base=0;
+    int missing_register=-1;
     bool mode_write_while_enabled=false, fail_send=false, fail_next_position=false;
     std::vector<CanFrame> sent_frames;
     std::deque<CanFrame> frames;
@@ -119,14 +122,16 @@ void check_joint_quantum_mapping(const HardwareCapabilities& capabilities) {
             "one joint torque code must map to one motor torque code independent of pos_ratio");
 }
 
-void check_axis_count(std::size_t count) {
+void check_axis_count(std::size_t count,bool b601=false) {
     DamiaoBusCfg cfg;cfg.bus="offline-runtime-feedback-"+std::to_string(count);
     cfg.serial_port="/offline/damiao-runtime-"+std::to_string(count);
     cfg.refresh_state_in_read=false;
     for(std::size_t i=0;i<count;++i)
         cfg.actuators.push_back({"motor"+std::to_string(i),"joint"+std::to_string(i),
-            static_cast<std::uint32_t>(i+1),0,i%2==0?"DM4340":"DM4310"});
+            static_cast<std::uint32_t>(i+1),b601?static_cast<std::uint32_t>(0x11+i):0,
+            b601?(i<3?"DM4340P":"DM4310"):(i%2==0?"DM4340":"DM4310")});
     auto physical=std::make_shared<FakeCanBus>();
+    if(b601)physical->master_base=0x10;
     for(std::size_t i=0;i<count;++i)physical->torque_limits[i+1]=10.0f+static_cast<float>(i);
     BusResourceDescriptor resource{BusResourceKind::CAN,cfg.serial_port,
         "damiao_usb2can|baudrate="+std::to_string(cfg.baudrate),tty_ownership_key(cfg.serial_port)};
@@ -160,19 +165,35 @@ void check_axis_count(std::size_t count) {
     }
     DamiaoMotorBus bus;
     require(bool(bus.configure(cfg)),"hardware configuration failed");
+    if(b601) {
+        for(auto reg:{damiao::PMAX,damiao::VMAX,damiao::TMAX}) {
+            physical->missing_register=reg;
+            require(!bus.connect(),"missing range register did not fail the connection");
+            require(bus.capabilities().front().max_effort==28 && bus.capabilities().front().max_vel==10,
+                "partial range readback overwrote a previously configured axis");
+        }
+        physical->missing_register=-1;
+    }
     for(std::size_t i=0;i<count;++i) {
-        const double configured_tau=i%2==0?28.0:10.0;
+        const double configured_tau=(b601?i<3:i%2==0)?28.0:10.0;
+        const double configured_vel=b601?(i<3?10.:30.):(i%2==0?8.:30.);
+        require(bus.capabilities()[i].max_vel==configured_vel && bus.capabilities()[i].max_pos==12.5,
+            "configured motor protocol bounds are incorrect");
         require(std::abs(bus.capabilities()[i].effort_resolution-2.0*configured_tau/4095.0)<1e-14,
             "configured model torque quantum was not exposed");
     }
     require(bool(bus.connect()),"hardware parameter handshake failed");
+    for(const auto& frame:physical->sent_frames)
+        require(frame.id!=0x7ff || frame.data[2]!=damiao::PARAM_WRITE_CMD,"readback sent a register write");
     require(bus.capabilities().front().supports_csp,"position mode capability missing");
     require(!bus.select_control_path(ControlPath::CSP),"missing speed limit must be rejected");
     require(bool(bus.select_control_path(ControlPath::CSP, ActuatorVector(count, 0.5))),"position mode selection failed");
     require(bool(bus.select_control_path(ControlPath::MIT)),"MIT selection failed");
-    require(bus.capabilities().front().max_vel==10.0,"confirmed register range was not used");
     for(std::size_t i=0;i<count;++i) {
         const auto& cap=bus.capabilities()[i];const double confirmed_tau=10.0+i;
+        const double confirmed_vel=b601?11.0+i:10.0;
+        require(cap.max_vel==confirmed_vel && std::abs(cap.velocity_resolution-2*confirmed_vel/4095.)<1e-14,
+            "confirmed VMAX did not refresh velocity range and resolution");
         require(cap.max_effort==confirmed_tau &&
             std::abs(cap.effort_resolution-2.0*confirmed_tau/4095.0)<1e-14,
             "confirmed TMAX did not refresh the torque quantum");
@@ -193,7 +214,18 @@ void check_axis_count(std::size_t count) {
     require(state->feedback_received_ns.front()==latest,"latest real feedback timestamp was not retained");
     require(state->feedback_timing_valid.front()==0,"invalid feedback timing was promoted to valid");
     require(std::abs(state->pos.front()-(34000.0*25.0/65535.0-12.5))<2e-6,"position codec or latest-frame selection changed");
-    require(std::abs(state->vel.front()-(2250.0*20.0/4095.0-10.0))<2e-6,"confirmed velocity codec changed");
+    const auto first_vel=bus.capabilities().front().max_vel;
+    require(std::abs(state->vel.front()-(2250.0*2*first_vel/4095.0-first_vel))<2e-6,"confirmed velocity codec changed");
+    if(b601) {
+        for(std::size_t i=1;i<count;++i)
+            require(std::abs(state->pos[i]-((33000.+i)*25./65535.-12.5))<2e-6,"incorrect Master ID feedback route");
+        physical->feedback(1,30500,2020,2050);
+        physical->frames.back().id=0x12;
+        const auto mismatched=bus.read();
+        require(mismatched && mismatched->feedback_received_ns==state->feedback_received_ns,
+            "mismatched motor and Master IDs were accepted");
+        std::cout<<"PASS B601 V4 (V1.1) DM4340P / DM4310, Master IDs, register failure and atomic range refresh\n";
+    }
     for(auto online:state->online)require(online==1,"fresh motor was marked offline");
 
     const auto before=*state;
@@ -304,6 +336,10 @@ void check_yaml_configuration() {
 )");
     const auto configure=[&](const YAML::Node& node){std::ofstream(path)<<node;DamiaoMotorBus bus;return bool(bus.configure(path.string()));};
     require(configure(base),"configuration without removed stop fields was rejected");
+    for(const auto* type:{"DM4340","DM4340P","DM4340_48V","UNKNOWN"}) {
+        auto changed=YAML::Clone(base);changed["damiao"]["actuators"]["joint"]["motor_type"]=type;
+        require(configure(changed)==(std::string(type)!="UNKNOWN"),"motor type validation mismatch");
+    }
     for(const char* key:{"stop_kp","stop_kd","stop_cycles"}) {
         auto changed=YAML::Clone(base);changed["damiao"][key]=1;
         require(!configure(changed),"removed backend stop field was accepted");
@@ -320,7 +356,7 @@ void check_yaml_configuration() {
 int main() {
     try {
         require(ActuatorCapability{}.effort_resolution==0.0,"undeclared torque resolution must remain unknown");
-        check_yaml_configuration();check_axis_count(1);check_axis_count(6);
+        check_yaml_configuration();check_axis_count(1);check_axis_count(6);check_axis_count(6,true);
     }
     catch(const std::exception& error) { std::cerr<<error.what()<<'\n';return 1; }
 }

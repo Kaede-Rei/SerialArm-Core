@@ -818,6 +818,7 @@ tl::expected<damiao::DmMotorType, MotorBusErr> DamiaoMotorBus::parse_motor_type(
     if(value == "DMH6215") return damiao::DMH6215;
     if(value == "DMG6220") return damiao::DMG6220;
     if(value == "DMJH11") return damiao::DMJH11;
+    if(value == "DM4340P") return damiao::DM4340P;
     return tl::make_unexpected(MotorBusErr::INVALID_CFG);
 }
 

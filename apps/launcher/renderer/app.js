@@ -1674,7 +1674,7 @@ const profileEnums = {
 };
 // GUI suggestions mirror the existing Damiao Backend parser
 // Other plugins and transport backends remain editable by their own exact identifiers
-const knownMotorTypes = ['DM4310', 'DM4310_48V', 'DM4340', 'DM4340_48V', 'DM6006', 'DM6248P', 'DM8006', 'DM8009', 'DM10010L', 'DM10010', 'DMH3510', 'DMH6215', 'DMG6220', 'DMJH11'];
+const knownMotorTypes = ['DM4310', 'DM4310_48V', 'DM4340', 'DM4340_48V', 'DM6006', 'DM6248P', 'DM8006', 'DM8009', 'DM10010L', 'DM10010', 'DMH3510', 'DMH6215', 'DMG6220', 'DMJH11', 'DM4340P'];
 const damiaoHardwarePlugin = 'serial_arm_hardware_damiao';
 const knownBusTypes = ['can'];
 const knownBusBackends = ['damiao_usb2can'];
