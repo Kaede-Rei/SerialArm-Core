@@ -241,6 +241,15 @@
 #page .studio-page-context #control-task-state { color:var(--text); font:500 13px/1.6 var(--studio-mono-font) }
 #page .studio-page-context .robot-operation-guidance .hint { margin:0; font-size:12px; line-height:1.6 }
 #page .studio-page-context .robot-operation-recovery { padding:0; border:0 }
+#page .studio-page-context:has(#workbench-session-details:not([hidden])) .workspace-status > div:has([data-status-field=connection],[data-status-field=behavior]) { order:-1 }
+#page.studio-page > .studio-page-context[data-session-moving] {
+    --session-progress:clamp(0, (var(--session-height) - var(--session-closed)) / max(1px, var(--session-open) - var(--session-closed)), 1);
+    block-size:var(--session-height); overflow:clip; align-content:start; grid-auto-rows:max-content;
+}
+#page .studio-page-context[data-session-moving] .workspace-operation-panel,
+#page .studio-page-context[data-session-moving] .workspace-status > div:not(:has([data-status-field=connection],[data-status-field=behavior])) {
+    opacity:var(--session-progress);
+}
 #page .studio-page-context:has(#workbench-session-details:not([hidden])) .workspace-status > div:has([data-status-field=connection]) > dt,
 #page .studio-page-context.session-compact .workspace-status > div:not(:has([data-status-field=connection],[data-status-field=behavior])),
 #page .studio-page-context.session-compact .workspace-operation-panel,
@@ -252,12 +261,10 @@
 #workbench-session-details { align-self:start }
 #workbench-session-details[hidden] { display:none }
 #workbench-session-details svg, .pivot-heading svg, .task-stage-panel [data-stage-next] svg { width:15px; height:15px; flex:none }
-#workbench-session-details svg:last-child { transition:rotate .2s var(--out) }
 #workbench-session-details[aria-expanded=true] svg:last-child { rotate:180deg }
+#page [data-session-moving] #workbench-session-details svg:last-child { rotate:calc(180deg * var(--session-progress)) }
 #page #workbench-session-details:hover, #page .pivot-heading .button:hover, #page .task-stage-panel [data-stage-next]:hover { background:var(--hover); color:var(--brand-foreground) }
 #page #workbench-session-details:active, #page .pivot-heading .button:active, #page .task-stage-panel [data-stage-next]:active { background:var(--brand-surface) }
-@media(prefers-reduced-motion:reduce) { #workbench-session-details svg:last-child { transition:none } }
-html[data-reduce-motion=true] #workbench-session-details svg:last-child { transition:none }
 #page.studio-page > .page-head:has(.workspace-connection) { gap:14px; flex-wrap:wrap; padding-block:22px 18px }
 #page .workspace-connection :is(.ros-select-trigger,#workspace-scan-ports),
 #page .page-head-actions :is(#start-workbench,#stop-workbench) { min-height:34px; height:34px; font-size:13px; border-radius:7px }
@@ -327,7 +334,7 @@ html[data-reduce-motion=true] #workbench-session-details svg:last-child { transi
 /* The disconnected task heading scrolls with the task column. Once connected,
    keep session feedback and every available robot action above both columns */
 #page.studio-page:has(> .studio-page-context > #workbench-session-details:not([hidden])):has(.studio-workspace-layout[data-layout-dock=side][data-layout-open=true]):is([data-studio-route^="geometry:"],[data-studio-route^="calibration:"],[data-studio-route^="workbench:"]) {
-    --task-intro:calc(var(--task-head-height,74px) + var(--task-strip-height,43px) + var(--task-strip-gap,16px));
+    --task-intro:calc(var(--task-head-height,74px) + var(--session-height,var(--task-strip-height,43px)) + var(--task-strip-gap,16px));
     & > :is(.page-head,.studio-page-context) {
         position:relative; inset:auto; z-index:2; width:calc(100% - var(--studio-dock-width) - 43px);
         align-self:flex-start; pointer-events:none;

@@ -294,6 +294,43 @@ function bindStudioTaskDetails(root = document) {
 
 // Only idle, disconnected controls may collapse. Any live, starting or fault
 // session keeps all interlocks, telemetry and recovery actions in the open
+let sessionStripView = null;
+function finishSessionStrip(context, compact) {
+    const page = context.parentElement;
+    context.classList.toggle('session-compact', compact);
+    if (!context.hasAttribute('data-session-moving') && !page.style.getPropertyValue('--session-height')) return;
+    window.serialArmStudio.clearGeometry(page);
+    delete context.dataset.sessionMoving;
+    context.style.removeProperty('--session-closed');
+    context.style.removeProperty('--session-open');
+    context.querySelector('.workspace-operation-panel').inert = false;
+    updateRobotOperationOffset();
+}
+function animateSessionStrip(context, open, from) {
+    const page = context.parentElement, motion = window.serialArmStudio;
+    if (!motion?.springGeometry || motion.motionReduced()) {
+        finishSessionStrip(context, !open);
+        updateRobotOperationOffset();
+        return;
+    }
+    // Measure both natural layouts without removing the controls from the DOM
+    const scroll = page.querySelector(':scope > .studio-page-body');
+    const top = scroll?.scrollTop;
+    delete context.dataset.sessionMoving;
+    context.classList.add('session-compact');
+    const closed = context.getBoundingClientRect().height;
+    context.classList.remove('session-compact');
+    const expanded = context.getBoundingClientRect().height;
+    context.style.setProperty('--session-closed', closed+'px');
+    context.style.setProperty('--session-open', expanded+'px');
+    context.dataset.sessionMoving = open ? 'opening' : 'closing';
+    context.querySelector('.workspace-operation-panel').inert = !open;
+    // The heading and docked task share one live height, including on reversal
+    motion.springGeometry(page, [['--session-height', from, open ? expanded : closed]], () => {
+        if (context.isConnected) finishSessionStrip(context, !open);
+    });
+    if (scroll && scroll.scrollTop !== top) scroll.scrollTop = top;
+}
 function refreshSessionStrip() {
     const button = $('workbench-session-details');
     if (!button) return;
@@ -302,33 +339,51 @@ function refreshSessionStrip() {
         !['starting','stopping','running'].includes(state.session?.state) &&
         !context.querySelector('.workspace-fault-context, #workspace-recovery-notice:not(:empty)');
     button.toggleAttribute('hidden', !offline);
-    if (!offline && button.getAttribute('aria-expanded') !== 'false') button.setAttribute('aria-expanded','false');
-    const compact = offline && button.getAttribute('aria-expanded') !== 'true';
-    if (context.classList.contains('session-compact') !== compact) context.classList.toggle('session-compact',compact);
+    if (!offline) {
+        sessionStripView = null;
+        if (button.getAttribute('aria-expanded') !== 'false') button.setAttribute('aria-expanded','false');
+        finishSessionStrip(context, false);
+    } else if (!context.hasAttribute('data-session-moving')) {
+        context.classList.toggle('session-compact', button.getAttribute('aria-expanded') !== 'true');
+    }
 }
 function bindSessionStrip() {
     const context = document.querySelector('#page > .studio-page-context');
     const status = context?.querySelector('.workspace-status');
     const controls = context?.querySelector('.workspace-operation-panel');
-    if (!status || !controls || $('workbench-session-details')) return;
+    if ($('workbench-session-details')) return;
+    const page = $('page');
+    const from = parseFloat(page?.style.getPropertyValue('--session-height'));
+    if (!status || !controls) {
+        if (Number.isFinite(from)) window.serialArmStudio.clearGeometry(page);
+        sessionStripView = null;
+        return;
+    }
+    const sameView = sessionStripView?.key === pageViewKey();
+    if (!sameView) sessionStripView = null;
+    if (!sameView && Number.isFinite(from)) window.serialArmStudio.clearGeometry(page);
     const button = document.createElement('button');
     button.id = 'workbench-session-details';
     button.type = 'button';
     button.className = 'button';
-    button.setAttribute('aria-expanded','false');
+    button.setAttribute('aria-expanded', String(!!sessionStripView?.open));
     button.setAttribute('aria-controls','robot-operation');
     button.innerHTML = wbIcon('activity') + busyText('设备状态','Robot status') + wbIcon('chevron-down');
     const scroll = context.parentElement.querySelector(':scope > .studio-page-body');
     scroll?.addEventListener('scroll',()=>context.style.setProperty('--task-scroll',scroll.scrollTop+'px'),{passive:true});
-    button.onclick = event => {
+    button.onclick = () => {
+        if (button.hidden) return;
+        const current = context.getBoundingClientRect().height;
         const open = button.getAttribute('aria-expanded') !== 'true';
+        sessionStripView = {key:pageViewKey(), open};
+        if (!open && controls.contains(document.activeElement)) button.focus({preventScroll:true});
         button.setAttribute('aria-expanded',String(open));
-        refreshSessionStrip();
-        updateRobotOperationOffset();
-        if (open && event.detail) window.serialArmStudio?.enterSurface(controls);
+        animateSessionStrip(context, open, current);
     };
     status.after(button);
     refreshSessionStrip();
+    if (sameView && Number.isFinite(from) && !button.hidden)
+        animateSessionStrip(context, button.getAttribute('aria-expanded') === 'true', from);
 }
 function studioRepeatGuide() {
     const record = activeTrajectoryRecord();
