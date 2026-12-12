@@ -83,17 +83,27 @@ function snapshot(){
  const frame=page.closest('.content-wrap,.onboarding-body').getBoundingClientRect();
  const lane=node=>{
   const style=getComputedStyle(node),left=node.getBoundingClientRect().left+node.clientLeft;
-  return [left+parseFloat(style.paddingLeft)-frame.left,frame.right-left-node.clientWidth+parseFloat(style.paddingRight)];
+  return [left+parseFloat(style.paddingLeft)-frame.left,frame.right-node.getBoundingClientRect().right+parseFloat(style.paddingRight)];
  };
  const body=page.querySelector(':scope > .studio-page-body');
  const frameInsets={body:lane(body||page)};
- if(body)frameInsets.header=lane(page.querySelector(':scope > .page-head'));
+ if(body){
+  const head=page.querySelector(':scope > .page-head');
+  frameInsets.header=lane(head);
+  // A docked comparison has its own lane beside the task heading
+  const dock=page.querySelector('.studio-context-workspace [data-layout-dock=side][data-layout-open=true] #studio-model-reference');
+  if(dock && getComputedStyle(page).getPropertyValue('--heading-space').trim()){
+   frameInsets.header[1]-=parseFloat(getComputedStyle(page).getPropertyValue('--studio-dock-width'))+28;
+  }
+ }
  const breadcrumb=document.querySelector('.studio-shell-context');
  if(breadcrumb)frameInsets.breadcrumb=lane(breadcrumb);
  const visibleText=[...page.querySelectorAll('*')].filter(n=>{const r=n.getBoundingClientRect(),style=getComputedStyle(n);return r.width&&r.height&&r.top<innerHeight&&r.bottom>0&&style.visibility!=='hidden'&&([...n.childNodes].some(child=>child.nodeType===3&&child.textContent.trim())||n.matches('input:not([type=checkbox]):not([type=radio]),textarea,select'));});
  const sizes=[...new Set(visibleText.flatMap(node=>{
   const size=getComputedStyle(node).fontSize;
-  return node.matches('.start-hero .home-brand-title h1')&&size==='32px'?[]:[size];
+  if(node.matches('.start-hero .home-brand-title h1') && parseFloat(size)>=32 && parseFloat(size)<=46)return [];
+  if(node.matches('.welcome-heading')&&size==='22px')return [];
+  return [size];
  }))];
  const outer=[...document.querySelectorAll('.content,.studio-page-body')].filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>({class:n.className,width:n.clientWidth,scroll:n.scrollWidth}));
  const navigationLabelOverflow=[...page.querySelectorAll('.workspace-subpage-nav .calibration-entry-title')].filter(node=>node.getBoundingClientRect().left+node.scrollWidth>node.closest('button').getBoundingClientRect().right+2).map(node=>({text:node.textContent.trim(),width:node.clientWidth,scroll:node.scrollWidth,buttonWidth:node.closest('button').getBoundingClientRect().width}));
@@ -200,14 +210,15 @@ async function testParameterContinuity(){
  const field=path=>document.querySelector('[data-profile-field='+JSON.stringify(JSON.stringify(path))+']');
  const set=(path,value,type='input')=>{const node=field(path);node.value=value;node.dispatchEvent(new Event(type,{bubbles:true}));return node;};
  setScene('parameters-safety','light');state.page='settings';render();state.page='profile_setup';render();
- assert(document.querySelector('.setup-save-context[data-studio-content-enter]')&&document.querySelector('.setup-inspector[data-studio-content-enter]')&&document.querySelector('.setup-main[data-studio-content-enter]'),'entering parameters animates save context, configuration check and editor together');
+ assert(document.querySelector('#page[data-studio-content-enter] .setup-main')&&!document.querySelector('#page [data-studio-content-enter]')&&getComputedStyle($('page')).translate==='none','entering parameters fades the entire page without moving it');
  await settled();
  assert(!document.querySelector('[data-studio-content-enter]'),'parameter entrance clears all temporary presentation '+JSON.stringify([...document.querySelectorAll('[data-studio-content-enter]')].map(node=>[node.className,node.style.cssText])));
  const scroller=profileScrollport();switchProfileGroup('motion');await settled();
  // Error/detail navigation explicitly reveals a target; ordinary group changes preserve scroll.
  scrollProfileTarget(document.querySelector('.setup-editor-head'));
  const sticky=document.querySelector('.setup-save-context'),head=document.querySelector('.setup-editor-head');
- assert(Math.abs(head.getBoundingClientRect().top-sticky.getBoundingClientRect().bottom-16)<3&&scroller.scrollTop>0,'group switch positions the editing title below the measured sticky height');
+ const edge=scroller.getBoundingClientRect().top+profileStickyInset()+16;
+ assert(Math.abs(head.getBoundingClientRect().top-edge)<3&&scroller.scrollTop>0,'group switch aligns the editing title with the current scrollport and header inset');
  const selector=field(['core','control','runtime','control_path']),main=document.querySelector('.setup-main'),bar=sticky;
  const initial=scroller.scrollTop,frequency=field(['core','control','runtime','ctrl_frequency_hz']);
  set(['core','control','runtime','ctrl_frequency_hz'],'210');await wait(100);
@@ -363,6 +374,14 @@ async function testCommissioningViews(){
  assert(!!document.querySelector('.onboarding-next')&&!document.querySelector('[data-commissioning-task]'),'overview exposes the next task without mounting every task editor');
  assert(!document.querySelector('[data-readiness-section^="group:"]')&&!document.querySelector('[data-readiness-section^="step:"]'),'required work uses task pages rather than nested disclosures');
  assert(state.readiness.commissioning.groups[0].steps.length===4&&state.readiness.commissioning.paths.MIT.steps.length===3&&state.readiness.commissioning.paths.CSP.steps.length===3,'production API supplies four foundation tasks and three tasks per control path');
+ assert(document.querySelectorAll('.wb-phases [data-onboarding-phase]').length===5&&!document.querySelector('[data-commissioning-check]'),'Phase overview is read-only');
+ document.querySelector('[data-next-phase]').click();
+ assert(document.querySelector('.wb-phases .active').dataset.onboardingPhase==='hardware'&&!!document.querySelector('[data-onboarding-task=mapping_safety]'),'Next phase opens hardware checks');
+ document.querySelector('[data-onboarding-phase=validation]').click();
+ document.querySelector('[data-commissioning-path=CSP]').click();
+ assert(state.readiness.commissioning.selected_path==='MIT'&&!!document.querySelector('[data-onboarding-task=admittance_response]'),'Path preview changes the checklist without changing the configured path');
+ document.querySelector('[data-commissioning-path=MIT]').click();
+ document.querySelector('[data-onboarding-phase=description]').click();
  document.querySelector('[data-onboarding-task=model_connection]').click();
  assert(onboardingState().view==='task'&&onboardingState().task==='model_connection'&&document.querySelectorAll('[data-commissioning-task]').length===1,'selecting a foundation item mounts exactly its task editor');
  const check=document.querySelector('[data-commissioning-check]');check.checked=true;check.dispatchEvent(new Event('change',{bubbles:true}));
@@ -641,8 +660,12 @@ app.whenReady().then(async()=>{
   console.log('STUDIO_SCENE '+JSON.stringify({scene,width,height,theme,language}));
   const dom=await win.webContents.executeJavaScript('window.studioFixtureSnapshot()');
   if(dom.bodyWidth>width||dom.outerOverflow.length)finding('Outer overflow',{scene,width,height,theme,language,dom});
-  const expectedInset=Math.max(16,Math.min(32,width*.022));
-  if(Object.values(dom.frameInsets).flat().some(value=>Math.abs(value-expectedInset)>1.5))finding('Page frame alignment',{scene,width,height,theme,language,insets:dom.frameInsets,expectedInset});
+  const expectedInset=Math.max(15,Math.min(26,width*.015));
+  const welcome=['start','library'].includes(scene);
+  const aligned=welcome
+   ? dom.frameInsets.body.every(v=>v>=24)&&Math.abs(dom.frameInsets.body[0]-dom.frameInsets.body[1])<2
+   : Object.values(dom.frameInsets).flat().every(value=>Math.abs(value-expectedInset)<=1.5);
+  if(!aligned)finding('Page frame alignment',{scene,width,height,theme,language,insets:dom.frameInsets,expectedInset});
   if(dom.navigationLabelOverflow.length)finding('Subpage label overflow',{scene,width,height,theme,language,labels:dom.navigationLabelOverflow});
   if(dom.buttons.some(b=>!b.disabled&&(b.color!==dom.primaryPalette.color||b.background!==dom.primaryPalette.background)))finding('Primary button palette',{scene,width,height,theme,language,buttons:dom.buttons,expected:dom.primaryPalette});
   const tree=await win.webContents.debugger.sendCommand('DOM.getDocument');const fontNode=await win.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:tree.root.nodeId,selector:'#page .page-title,#page h1,#page h2,#page h3'});const platformFonts=fontNode.nodeId?(await win.webContents.debugger.sendCommand('CSS.getPlatformFontsForNode',{nodeId:fontNode.nodeId})).fonts:[];

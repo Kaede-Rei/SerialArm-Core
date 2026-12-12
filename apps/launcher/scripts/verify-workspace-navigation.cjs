@@ -22,6 +22,23 @@ async function verifyWorkspaces(){
   const toggle=document.querySelector('[data-ref-toggle-slot] [data-layout-action="preview-toggle"]');
   return !!preview&&toggle?.getAttribute('aria-controls')===preview.id&&toggle.getAttribute('aria-expanded')===String(preview.open);
  };
+ window.seedWorkspace('start');await tick();state.config.profile='';shell();await tick();
+ assert(!$('railbody')&&!$('tabs')&&document.querySelector('.start-hero h1')?.textContent==='SerialArm Studio','The initial robot list has a branded entrance without disabled navigation');
+ const search=$('library-search');
+ search.focus();
+ assert(getComputedStyle(search).outlineStyle==='none'&&getComputedStyle(search.parentElement).boxShadow!=='none','Robot search has one focus outline around the complete field');
+ search.value='absent-profile-fixture';search.dispatchEvent(new Event('input'));
+ assert(!document.querySelector('[data-library-empty]').hidden&&![...document.querySelectorAll('[data-library-row]')].some(row=>row.getClientRects().length),
+  'Empty results never leave a clickable robot row');
+ search.value='';search.dispatchEvent(new Event('input'));
+ assert(document.querySelector('[data-library-empty]').hidden&&document.querySelector('[data-library-setup]')&&document.querySelector('[data-library-export]'),
+  'Clearing search restores robot actions');
+ window.seedWorkspace('description');await tick();
+ const source=$('description-source');
+ source.value='  '; source.dispatchEvent(new Event('input'));
+ assert($('description-analyze').disabled&&$('description-browse').classList.contains('primary'),'An empty description prompts for a file');
+ source.value='fixture.urdf';source.dispatchEvent(new Event('input'));
+ assert(!$('description-analyze').disabled&&$('description-analyze').classList.contains('primary'),'A path enables analysis');
  for(const entry of studioUiData.library){
   window.seedWorkspace('start');state.config.profile='';state.profileEditor=null;render();await tick();
   document.querySelector(`[data-library-open="${CSS.escape(entry.id)}"]`).click();
@@ -31,10 +48,32 @@ async function verifyWorkspaces(){
    'A Profile row click opens commissioning without bubbling back to the startup route',{profile:entry.profile,route:studioRouteKey()});
  }
  window.seedWorkspace();await tick();
+ assert(!!$('railbody')&&!!$('tabs'),'Profile selection restores the workspace');
+ {
+ const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ await withPageProgress('fast',()=>Promise.resolve());await delay(170);
+ assert(!$('page-wait'),'Fast navigation does not display progress');
+ let releaseFirst,releaseLast;
+ const first=withPageProgress('first',()=>new Promise(resolve=>releaseFirst=resolve));
+ await delay(190);
+ const wait=$('page-wait'),box=wait.getBoundingClientRect();
+ assert(wait.matches(':modal')&&getComputedStyle(wait,'::backdrop').backdropFilter.includes('blur')&&
+  Math.abs(box.x+box.width/2-innerWidth/2)<2&&Math.abs(box.y+box.height/2-innerHeight/2)<2,'A slow page uses a centered frosted progress dialog');
+ const last=withPageProgress('last',()=>new Promise(resolve=>releaseLast=resolve));
+ await delay(190);releaseFirst();await first;
+ assert($('page-wait')?.open&&$('page-wait-label').textContent==='last','Stale completion cannot dismiss newer navigation');
+ releaseLast();await last;
+ try {await withPageProgress('failure',async()=>{await delay(180);throw Error('fixture');});}catch(error){if(error.message!=='fixture')throw error;}
+ assert(!$('page-wait')&&!state.blockingBusy,'Navigation failure cleans up its dialog');
+ await showProfilePicker();await tick();
+ const input=$('picker-search'),wrapper=input.closest('.robot-manager-search');
+ assert(document.activeElement===input&&getComputedStyle(input).outlineStyle==='none'&&getComputedStyle(wrapper).boxShadow!=='none','The picker encloses the magnifier and input with a single focus ring');
+ $('profile-picker').close();
+ }
  const routes=studioSections().map(item=>item[4]);
  assert(JSON.stringify(routes)===JSON.stringify(['lifecycle','profile_setup','models','observation','hardware','motion','integration'])&&document.querySelectorAll('[data-studio-section]').length===7,'Two workflow entries and five workspaces are rendered in their navigation order');
  for(const route of routes){
-  const marker=route==='profile_setup'?document.querySelector('.studio-shell-sidebar > .studio-segment-indicator'):null;
+  const marker=route==='profile_setup'?document.querySelector('#railbody > .studio-segment-indicator'):null;
   const start=marker?.getBoundingClientRect().top;
   const navigating=studioNavigate(route);
   if(marker){
@@ -46,7 +85,7 @@ async function verifyWorkspaces(){
     const y=marker.getBoundingClientRect().top,target=row.getBoundingClientRect().top;
     travelled=y>Math.min(start,target)+1&&y<Math.max(start,target)-1;
    }
-   assert(travelled&&document.querySelector('.studio-shell-sidebar > .studio-segment-indicator')===marker,'A single sidebar highlight travels between routes');
+   assert(travelled&&document.querySelector('#railbody > .studio-segment-indicator')===marker,'A single sidebar highlight travels between routes');
   }
   await navigating;await tick();
   const active=[...document.querySelectorAll('[data-studio-section].active')];
@@ -79,6 +118,18 @@ async function verifyWorkspaces(){
  key('ArrowRight',{altKey:true});await waitForPage('kinematics');
  document.querySelector('#breadcrumb [data-studio-route="models"]').click();
  await waitForPage('models');
+ assert(document.querySelector('.wb-resume')?.dataset.studioRoute==='kinematics','The section resumes the last visited task');
+ await openSettings();await waitForPage('settings');
+ const lines=[...document.querySelectorAll('.wb-display-options .font-ligature-setting')];
+ assert(lines.length===4&&lines.every((line,i)=>(parseFloat(getComputedStyle(line).borderTopWidth)>0)===(i>0)&&parseFloat(getComputedStyle(line).borderBottomWidth)===0),
+  'Display options share a single divider without doubled row borders',lines.map(line=>[getComputedStyle(line).borderTopWidth,getComputedStyle(line).borderBottomWidth]));
+ for(const key of ['reduceMotion','showGrid','showTcp']){
+  const toggle=$('wb-'+key),before=toggle.checked;toggle.click();
+  assert(document.documentElement.dataset[key]===String(!before)&&localStorage.getItem('studio-'+key)===String(!before),'Display option updates immediately and persists: '+key);
+  toggle.click();
+ }
+ await studioNavigate('about');await waitForPage('about');
+ await openSettings();await openSettings();await waitForPage('models');
  await studioNavigate('integration');
  await document.querySelector('.studio-integration [data-studio-route="run:hardware"]').onclick();
  assert(studioRouteKey()==='run:hardware'&&document.getElementById('launch-session').disabled,'Missing optional ROS2 is shown on its integration page and cannot be launched');
@@ -136,6 +187,22 @@ async function verifyWorkspaces(){
  assert(sharedReference(),'Calibration uses the shared model comparison and heading control');
  window.seedWorkspace('workbench','monitor');await tick();
  assert(sharedReference(),'Workbenches use the shared model comparison and heading control');
+ {
+  const page=$('page'),dock=$('studio-model-reference'),task=page.querySelector('.workbench-task');
+  const alpha=()=>Number(getComputedStyle(page).opacity);
+  state.workbenchTab='control';render();
+  const start=alpha();
+  assert(page.hasAttribute('data-studio-content-enter')&&!page.querySelector('[data-studio-content-enter]')&&
+   dock.isConnected&&task.isConnected&&page.contains(dock)&&page.contains(task),'Changing workbench routes fades the retained dock, controls and task together');
+  await new Promise(requestAnimationFrame);
+  const before=alpha();
+  state.workbenchTab='monitor';render();
+  const after=alpha();
+  assert(start<1&&before>=start&&(before>=.9||Math.abs(before-after)<.001),'Rapid route reversal keeps the visible opacity',{start,before,after});
+  for(let n=0;page.hasAttribute('data-studio-content-enter')&&n<80;n++)await new Promise(requestAnimationFrame);
+  render();
+  assert(alpha()===1&&!page.hasAttribute('data-studio-content-enter'),'An ordinary workbench refresh does not replay the fade');
+ }
  const name=state.profileEditor.joint_names[0];
  state.session={state:'running',mode:'workbench'};
  state.telemetry={valid:true,robot_state:'INACTIVE',joint_names:[name],joint:{pos:[.1],vel:[.2],tor:[.3],ref_pos:[.4],residual_raw:[.5]},monotonic_ns:3e9,feedback_age_ms:0,observer_valid:true};
@@ -247,14 +314,16 @@ async function verifyWorkspaces(){
    {route:$('page').dataset.studioRoute,session:state.session.state,landingGroups});
   landing.release();
   await Promise.all([first,second]);
-  const content=document.querySelector('.setup-main[data-studio-content-enter],.setup-main [data-studio-content-enter]');
+  const content=document.querySelector('#page[data-studio-content-enter]');
+  assert(content?.querySelector('.setup-main')&&!content.querySelector('[data-studio-content-enter]'),'The parameter heading and body share one page transition');
   let animated=false;
   for(let frame=0;content?.hasAttribute('data-studio-content-enter')&&frame<90;frame++){
    await new Promise(requestAnimationFrame);
-   const progress=Number(content.style.getPropertyValue('--studio-content-progress'));
+   const style=getComputedStyle(content),progress=Number(style.opacity);
+   if(style.translate!=='none'||style.transform!=='none')throw Error('Page entrance moved the workspace');
    animated ||= progress>0&&progress<1;
   }
-  assert(animated&&!content.hasAttribute('data-studio-content-enter'),'The correct parameter group enters with the shared content spring and settles');
+  assert(animated&&!content.hasAttribute('data-studio-content-enter'),'The whole page fades through intermediate opacity and settles');
  }finally{
   landing.restore();window.serialArmStudio.prepareContentChange=prepareContentChange;
  }
@@ -320,7 +389,7 @@ async function verifyWorkspaces(){
  await sleep(80);
  const navToggle=document.querySelector('[data-layout-action="focus"]');
  assert(navToggle?.closest('.titlebar')?.firstElementChild===navToggle&&side.id===navToggle.getAttribute('aria-controls'),'Main navigation is controlled from the left edge of the title bar');
- assert(side.querySelectorAll(':scope > .studio-segment-indicator').length===1&&!!tabGroup.querySelector(':scope > .studio-segment-indicator'),'Main navigation and response tabs each use a single spring indicator');
+ assert(side.querySelectorAll('#railbody > .studio-segment-indicator').length===1&&!!tabGroup.querySelector(':scope > .studio-segment-indicator'),'Main navigation and response tabs each use a single spring indicator');
  const pressButton=document.querySelector('[data-response-view="parameters"]');
  pressButton.dispatchEvent(new PointerEvent('pointerdown',{button:0,bubbles:true}));
  await waitFrames(()=>(Number.parseFloat(getComputedStyle(pressButton).scale)||1)<.999);
@@ -341,12 +410,19 @@ async function verifyWorkspaces(){
  assert(priority.open&&priorityCard.hasAttribute('data-studio-spring-surface')&&Number(priorityCard.style.opacity)>=.85,'Priority error uses the same visible surface spring',{open:priority.open,present:priorityCard.hasAttribute('data-studio-spring-surface'),opacity:priorityCard.style.opacity,active:activePriorityError?.title,queued:priorityErrorQueue.length});
  acknowledgePriorityError();
  window.seedWorkspace('model');await tick();
- const activeSidebar=document.querySelector('.sidebar .nav-item[data-studio-section].active');
- const sidebarMarker=document.querySelector('.sidebar > .studio-segment-indicator');
- const sidebarAligned=()=>{const mark=sidebarMarker?.getBoundingClientRect(),row=activeSidebar?.getBoundingClientRect();
+ const activeSidebar=document.querySelector('#railbody .tree-label[aria-current="page"]');
+ const sidebarMarker=document.querySelector('#railbody > .studio-segment-indicator');
+ const sidebarAligned=()=>{const mark=sidebarMarker?.getBoundingClientRect(),row=activeSidebar?.closest('.tree-line').getBoundingClientRect();
   return mark&&row&&['left','top','width','height'].every(axis=>Math.abs(mark[axis]-row[axis])<2);};
  await waitFrames(sidebarAligned);
- assert(activeSidebar?.getAttribute('aria-current')==='location'&&sidebarAligned(),'The sidebar spring settles on the active workspace row');
+ assert(activeSidebar?.dataset.studioRoute===studioRouteKey()&&sidebarAligned(),'The sidebar spring settles on the current route row');
+ const sectionToggle=document.querySelector('[data-tree-key="models"] > .tree-line .tree-expander');
+ const sectionRow=sectionToggle.closest('.tree-line');
+ sectionToggle.click();await sleep(480);
+ assert(sectionToggle.getAttribute('aria-expanded')==='false'&&Math.abs(sectionRow.getBoundingClientRect().top-sidebarMarker.getBoundingClientRect().top)<2,
+  'Folding the selected branch keeps the marker behind the parent');
+ sectionToggle.click();await sleep(480);
+ assert(sidebarAligned(),'Reopening the branch restores selection to the visible leaf');
  const layer=document.querySelector('.model-toolbar label:has(input[type=checkbox])'),layerInput=layer?.querySelector('input');
  assert(!!layerInput,'Model layer control is available for keyboard motion');
  layerInput.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}));await sleep(70);

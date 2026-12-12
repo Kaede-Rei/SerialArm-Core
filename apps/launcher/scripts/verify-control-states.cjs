@@ -52,6 +52,15 @@ app.whenReady().then(async () => {
         check(await js(`[...document.querySelectorAll('.profile-disclosure-trigger')].every(n=>n.getAttribute('aria-expanded')==='true')`), 'Visible triggers report actual expanded state ' + [width, theme, language]);
         if (width === 1300) await shot(`parameters-expanded-${theme}-${language}`);
         await set('parameters-mapping', theme, language); check(await js(`document.querySelector('.profile-control-table thead [data-parameter-unit]')&&!document.querySelector('.profile-control-table tbody [data-parameter-unit]')`), 'Common units move to table header ' + [width, theme, language]);
+        const motorLayout=await js(`(()=>{
+          const buttons=[...document.querySelectorAll('.profile-motor-table .ros-select-trigger')].filter(button=>button.getClientRects().length);
+          const edge=document.querySelector('.profile-center').getBoundingClientRect().right;
+          return {widths:buttons.map(n=>n.clientWidth),heights:buttons.map(n=>n.clientHeight),
+            gap:edge-document.querySelector('.parameter-top-actions').getBoundingClientRect().right};
+        })()`);
+        check(motorLayout.widths.length>0&&motorLayout.widths.every(v=>v>=110)&&motorLayout.heights.every(v=>v<48),
+              'Motor labels fit on one line '+JSON.stringify(motorLayout));
+        check(motorLayout.gap>=8,'Parameter actions keep clear of the scrollbar '+JSON.stringify(motorLayout));
         await shot(`mapping-${width}x${height}-${theme}-${language}`);
         report.layouts.push({ theme, language, initial, expanded });
     }
@@ -104,10 +113,10 @@ app.whenReady().then(async () => {
     }
     await set('library');
     const avatar = '.studio-shell-manager .robot-row-avatar';
-    const avatarVisible = () => js(`(()=>{const n=document.querySelector('${avatar}'),s=getComputedStyle(n),icon=n.querySelector('img:is(.association-icon,.wb-arm)');return s.backgroundColor==='rgba(0, 0, 0, 0)'&&s.borderWidth==='0px'&&icon.naturalWidth>0&&icon.getBoundingClientRect().width>0;})()`);
-    check(await avatarVisible(), 'Robot artwork loads on a transparent borderless base');
+    const avatarVisible = () => js(`(()=>{const n=document.querySelector('${avatar}'),s=getComputedStyle(n),icon=n.querySelector('img:is(.association-icon,.wb-arm)');return (icon.matches(".wb-arm") ? s.backgroundColor!=="rgba(0, 0, 0, 0)"&&parseFloat(s.borderRadius)>0 : s.backgroundColor==="rgba(0, 0, 0, 0)"&&s.borderWidth==="0px")&&icon.naturalWidth>0&&icon.getBoundingClientRect().width>0;})()`);
+    check(await avatarVisible(), 'Robot artwork loads on its model tile or a transparent icon base');
     await move('.studio-shell-manager .robot-row-open');
-    check((await style('.studio-shell-manager .robot-row-open')).hover && await avatarVisible(), 'Row hover preserves the transparent artwork base'); await shot('robot-asset-hover');
+    check((await style('.studio-shell-manager .robot-row-open')).hover && await avatarVisible(), 'Row hover preserves the artwork base'); await shot('robot-asset-hover');
     await set('settings', 'dark'); await locate(checkbox); await js(`document.querySelector('#font-ligatures').checked=true`); await resetPointer();
     check((await bitmap(checkbox)).darkInk >= 5, 'Dark theme renders contrasting ink on the light rose fill'); await shot('checkbox-dark');
     await set('model'); await js(`document.querySelector('.model-display-options').open=true`); await settle();

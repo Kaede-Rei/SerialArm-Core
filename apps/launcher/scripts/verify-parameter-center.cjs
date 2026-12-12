@@ -39,7 +39,7 @@ app.whenReady().then(async()=>{
    assert(document.querySelector('.profile-review-empty')&&!document.querySelector('[data-profile-review-all],[data-profile-save-selected]'),'An empty review shows no selection or save controls');
    assert(!document.querySelector('.setup-inspector,[data-profile-review]')&&document.querySelector('[data-profile-review-close]'),'Review keeps editing controls out of its workspace');
    assert(document.activeElement===document.querySelector('.profile-review .section-title'),'Opening review focuses its heading');
-   assert(window.serialArmStudio.motionReduced()||document.querySelector('.profile-review[data-studio-content-enter]'),'Review body uses the content spring');
+   assert(window.serialArmStudio.motionReduced()||document.querySelector('#page[data-studio-content-enter] .profile-review')&&!document.querySelector('#page [data-studio-content-enter]'),'Review enters as one page');
    document.querySelector('[data-profile-review-close]').click();bindProfileCenter();
    assert(document.activeElement===document.querySelector('[data-profile-review]')&&document.querySelector('.setup-inspector'),'Returning from review restores editing controls and focus');
    switchProfileGroup('safety');
@@ -50,7 +50,7 @@ app.whenReady().then(async()=>{
    groupReview.focus({preventScroll:true});
    document.documentElement.dataset.reduceMotion='true';
    groupReview.click();
-   assert(!document.querySelector('.profile-review[data-studio-content-enter]'),'Reduced motion settles review without animating');
+   assert(!document.querySelector('[data-studio-content-enter]'),'Reduced motion settles review without animating');
    document.querySelector('[data-profile-review-close]').click();
    assert(Math.abs(profileScrollport().scrollTop-editorScroll)<2&&document.activeElement===document.querySelector('[data-profile-save-group]'),'Back to editing restores the original scroll and control');
    delete document.documentElement.dataset.reduceMotion;
