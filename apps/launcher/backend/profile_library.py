@@ -687,7 +687,7 @@ class ProfileLibrary:
         gain_purposes = self._gain_purpose_status(core, meta, scopes, modes_by_path['MIT'])
         next_actions = [issue['action'] for issue in setup_issues]
         if not next_actions:
-            next_actions = [{'page': 'workbench', 'label': '进入控制工作台'}] if profile_setup else [{'page': 'profile_setup', 'label': '补齐机器人配置'}]
+            next_actions = [{'page': 'workbench', 'tab': 'control', 'label': '进入控制工作台'}] if profile_setup else [{'page': 'profile_setup', 'label': '补齐机器人配置'}]
         urdf_limits = {}
         if offline_ready:
             try:

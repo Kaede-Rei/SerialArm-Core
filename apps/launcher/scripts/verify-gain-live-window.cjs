@@ -20,6 +20,7 @@ assert.equal(vm.runInContext('gainLiveSnapshot().rows[0].kp',context),null,'Miss
 app.commandLine.appendSwitch('force-device-scale-factor','1');
 app.whenReady().then(async()=>{
   const owner=new BrowserWindow({show:false,webPreferences:{sandbox:true}});
+  const listeners=ipcMain.listenerCount('launcher:gain-live-update');
   const monitor=new GainLiveWindow({BrowserWindow,ipcMain,owner,trusted:()=>{},directory});
   await monitor.open({...snapshot,rows:[]});const child=monitor.window;
   const read=code=>child.webContents.executeJavaScript(code);
@@ -81,5 +82,6 @@ app.whenReady().then(async()=>{
   await reopened.webContents.executeJavaScript('window.gainMonitor.current().then(paintGainMonitor)');
   assert((await reopened.webContents.executeJavaScript("document.querySelector('#gain-live-phase').textContent")).includes('已结束'));
   owner.destroy();assert(reopened.isDestroyed(),'Closing owner closes its monitor');
+  assert.equal(ipcMain.listenerCount('launcher:gain-live-update'),listeners,'Closed window receives no late gain snapshots');
   console.log('GAIN_LIVE_WINDOW_PASS '+out);app.exit(0);
 }).catch(error=>{console.error(error.stack);app.exit(1);});

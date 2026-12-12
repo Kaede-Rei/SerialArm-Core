@@ -529,10 +529,13 @@
             </div>
             <p class="hint">${tr('模型根坐标系相对组合原点的位姿，平移用米，转角用度', 'Model root pose in the robot group frame, using metres and degrees')}</p>
             <form data-station-mount-form>
-                <div class="studio-station-mount-fields">${axes.map(([name, label, value], i) => `<label class="field">
-                    <span>${label} ${i < 3 ? '(m)' : '(°)'}</span>
-                    <input type="text" inputmode="decimal" name="${name}" required value="${escape(value)}">
-                </label>`).join('')}</div>
+                ${[tr('平移 / m', 'Translation / m'), tr('旋转 / °', 'Rotation / °')].map((unit, group) => `
+                    <fieldset class="studio-mount-group"><legend>${unit}</legend>
+                        <div class="studio-station-mount-fields">${axes.slice(group*3, group*3+3).map(([name, label, value]) => `
+                            <label class="field"><span>${label}</span>
+                                <input type="text" inputmode="decimal" name="${name}" required value="${escape(value)}">
+                            </label>`).join('')}</div>
+                    </fieldset>`).join('')}
                 <div class="actions">
                     <button type="submit" class="button">${tr('保存安装位姿', 'Save mounting pose')}</button>
                     <p class="hint" data-station-mount-status role="status">${model.mount ? tr('已设置', 'Placement set') : tr('待设置', 'Placement pending')}</p>

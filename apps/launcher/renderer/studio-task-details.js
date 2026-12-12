@@ -7,7 +7,7 @@ const studioTaskStages = {
         ['fit','候选求解','Fit candidate'],['validation','独立验证','Independent validation'],['result','结果与采用','Results & adoption'],
     ],
     'geometry-repeat': [
-        ['setup','测试设置与轨迹','Test setup & trajectory'],['capture','执行与采集','Run & capture'],['result','结果与记录','Results & records'],
+        ['setup','测试设置','Setup'],['capture','执行与采集','Run & capture'],['result','结果与记录','Results & records'],
     ],
     gravity: [
         ['setup','设置与采集','Setup & acquisition'],['fit','候选求解','Fit candidate'],
@@ -39,6 +39,30 @@ function studioTaskViewKey(tool, record='draft') {
 function studioStageViewKey(tool,record) {
     return studioTaskViewKey(tool,record||'draft');
 }
+function studioPivotGuide(fixed) {
+    const fan=[-54,-35,-16,3,22,41,60];
+    const tips=fan.map((a,i)=>`<g transform="rotate(${a})" opacity="${i===2?1:.24}"><path d="M0 -97 V-22 L0 -3"/><rect x="-6" y="-108" width="12" height="45" rx="1" fill="var(--surface)"/><path d="M-5 -81 H5 M-5 -75 H5 M-4 -62 V-54 H4 V-62"/></g>`).join('');
+    const count = x => Number.isFinite(x) ? x.toFixed(3)+' mm' : '—';
+    const stats = [
+        [busyText('训练姿态','Training poses'), fixed.train || 0],
+        [busyText('验证姿态','Validation poses'), fixed.validation || 0],
+        [busyText('训练 RMS','Training RMS'), count(fixed.candidate?.training_rms_mm)],
+        [busyText('独立 RMS','Validation RMS'), count(fixed.report?.rms_mm)],
+    ];
+    return `<section class="pivot-guide">
+        <div class="pivot-heading"><h3>${busyText('固定点残差','Fixed-point residuals')}</h3>
+            <button type="button" class="button" data-repeat-test ${studioNavigationLocked('geometry:repeat')?'disabled':''}>${wbIcon('arrow-right')}${busyText('重复到位测试','Repeat positioning')}</button></div>
+        <div class="pivot-illustration">
+            <svg viewBox="0 0 300 175" width="300" height="175" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><g transform="translate(150,130)">
+                <g stroke="var(--line)" stroke-width="1"><path d="M-123 0 H123 M0 -125V29" stroke-dasharray="3 4"/><ellipse rx="88" ry="20"/><ellipse rx="48" ry="11"/></g>
+                <path d="M-99 -66A119 119 0 0 1 100 -65" stroke-dasharray="3 5" stroke="var(--muted)" stroke-opacity=".55"/>
+                ${tips}<circle r="4" fill="var(--brand-foreground)" stroke="var(--surface)"/>
+            </g></svg>
+            <p class="hint">${busyText('改变工具朝向，保持针尖位置不变','Keep the tip fixed while changing the tool orientation')}</p>
+        </div>
+        <dl>${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    </section>`;
+}
 function studioTaskStagesHtml(tool, record, panels, initial) {
     const stages=studioTaskStages[tool],identity=studioStageViewKey(tool,record);
     const selected=studioTaskViewState.get(identity)?.stage||initial||stages[0][0];
@@ -47,6 +71,7 @@ function studioTaskStagesHtml(tool, record, panels, initial) {
         <div class="task-stage-layout">
             <nav class="task-stage-navigation" aria-label="${busyText('任务阶段','Task stages')}">${stages.map(([key,zh,en])=>
                 `<button type="button" class="task-stage-button ${key===selected?'selected':''}" id="${id(key)}-button" data-task-stage="${key}" aria-controls="${id(key)}" ${key===selected?'aria-current="step"':''}>${busyText(zh,en)}</button>`).join('')}</nav>
+            ${tool==='geometry-fixed'?studioPivotGuide(state.geometryState||{}):tool==='geometry-repeat'?studioRepeatGuide():''}
             <div class="task-stage-content">${stages.map(([key])=>
                 `<section class="task-stage-panel" id="${id(key)}" data-task-panel="${key}" aria-labelledby="${id(key)}-button" ${key===selected?'':'hidden'}>
                     ${panels[key]||''}
@@ -88,7 +113,19 @@ function bindStudioTaskStages(root) {
             drawResponseChart();
             modelView?.resize();
         };
+        const repeat = host.querySelector('[data-repeat-test]');
+        if (repeat) repeat.onclick=()=>operation(()=>studioNavigate('geometry:repeat'));
         buttons.forEach(button=>button.onclick=()=>show(button));
+        if (host.querySelector('.repeat-guide')) {
+            host.addEventListener('change', event=>{
+                if (!event.target.matches('#geometry-cycles,#geometry-dwell,#geometry-rate')) return;
+                host.querySelector('.repeat-guide').outerHTML=studioRepeatGuide();
+            });
+        }
+        host.querySelectorAll('[data-stage-next]').forEach(action=>action.onclick=()=>{
+            const target = buttons.find(button=>button.dataset.taskStage===action.dataset.stageNext);
+            if (target) { show(target); target.focus({preventScroll:true}); }
+        });
         if(scroll&&stageView.scroll[initial]!=null)requestAnimationFrame(()=>{
             if(host.isConnected&&stageView.stage===initial)scroll.scrollTop=stageView.scroll[initial];
         });
@@ -141,18 +178,45 @@ function bindStudioTeachDetails(root) {
     showDetail(!!selected&&(studioTaskViewState.get(identity)??false));
     if(selected&&timeline)refreshTeachTimeline();
 }
+function studioCalibrationCaptureHtml(selected) {
+    const trajectory = selected?.trajectory;
+    const formatTime = (value, factor, unit) => Number.isFinite(value) ? Number((value * factor).toFixed(3)) + ' ' + unit : '—';
+    const stats = [
+        [busyText('离散样本','Samples'),trajectory?.samples ?? '—'],
+        [busyText('轨迹时长','Duration'),formatTime(trajectory?.duration_s,1,'s')],
+        [busyText('采样间隔','Sample interval'),formatTime(trajectory?.sample_dt_s,1000,'ms')]
+    ];
+    let hint;
+    if (!selected) {
+        hint = workbenchConnected() ? busyText('浏览任务记录可查看已采集的轨迹','Browse task records to review a saved trajectory') :
+            busyText('浏览任务记录可查看已采集的轨迹，录制新轨迹需要先连接工作台','Browse task records to review a saved trajectory, or connect the workspace to start recording');
+    } else if (!trajectory?.valid) {
+        hint = busyText('这条记录没有可预览的轨迹','No trajectory is available for this record');
+    } else {
+        hint = modelCanPreview(selected) ? busyText('在模型对照中拖动时间轴，查看已记录的关节姿态','Scrub the timeline in Model reference to inspect recorded poses') :
+            busyText('当前模型与记录不匹配，仍可查看采样数据','The model differs from the recording, but sample data remains available');
+    }
+    return `<section class="calibration-capture">
+        <h3>${busyText('采集会话','Capture session')}</h3>
+        <p class="hint">${hint}</p>
+        ${trajectory?.valid?`<dl>${stats.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`:''}
+        <div class="workspace-actions">${studioRouteButton('calibration:gravity')}${studioRouteButton('calibration:dynamics')}</div>
+    </section>`;
+}
 function bindStudioCalibrationRecords(root) {
     const panel=root.querySelector('#calibration-task-panel'),history=panel?.querySelector(':scope > .calibration-tool-history');
     if(!panel||!history||history.dataset.taskRecordReady)return;
     history.dataset.taskRecordReady='true';
     const kind=state.calibrationEntry,identity=studioTaskViewKey(`records-${kind}`),toolbar=document.createElement('div');toolbar.className='task-record-toolbar';
     const open=document.createElement('button');open.type='button';open.className='button';
-    open.textContent=busyText('浏览任务记录','Browse task records');
-    const back=document.createElement('button');back.type='button';back.className='button';back.textContent=busyText('返回当前任务','Back to current task');
+    open.innerHTML=wbIcon('archive')+busyText('浏览任务记录','Browse task records');
+    const back=document.createElement('button');back.type='button';back.className='button';back.innerHTML=wbIcon('arrow-left')+busyText('返回当前任务','Back to current task');
     const context=document.createElement('div');context.className='task-record-active-context';
     const selected=state.calibrationToolSelected[kind];
     if(selected){const label=document.createElement('span');label.className='hint';label.textContent=busyText('当前记录　','Current record　')+(selected.task_id||studioFileName(selected.directory||''));context.append(label);}
-    toolbar.append(open,back,context);panel.prepend(toolbar);
+    const heading=panel.querySelector(':scope > .model-calibration-card > .gravity-task-overview > .workspace-section-head, :scope > #idim-workflow > .workspace-section-head, :scope > .calibration-standalone-card > :is(.gain-page-heading,.workspace-section-head)');
+    toolbar.append(open,back);
+    if(selected)toolbar.append(context);
     const candidates=history.querySelector(':scope > .candidate-rounds');if(candidates)panel.append(candidates);
     const taskNodes=[...panel.children].filter(node=>node!==toolbar&&node!==history);
     const priorHidden=new Map(taskNodes.map(node=>[node,node.hidden]));
@@ -160,10 +224,12 @@ function bindStudioCalibrationRecords(root) {
         const key=identity+':'+(records?'list':'task');
         window.serialArmStudio?.prepareContentChange(panel,key);
         studioTaskViewState.set(identity,records);history.hidden=!records;open.hidden=records;back.hidden=!records;
+        if(records||!heading)panel.prepend(toolbar);else heading.append(toolbar);
         for(const node of taskNodes)node.hidden=records||priorHidden.get(node);
         window.serialArmStudio?.finishContentChange(panel,key);
     };
-    open.onclick=()=>setView(true);back.onclick=()=>setView(false);
+    open.onclick=()=>{setView(true);back.focus({preventScroll:true});};
+    back.onclick=()=>{setView(false);open.focus({preventScroll:true});};
     history.querySelectorAll('[data-tool-select],[data-tool-load]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
     setView(studioTaskViewState.get(identity)??false);
 }
@@ -224,4 +290,71 @@ function bindStudioTaskDetails(root = document) {
     bindStudioGainDraft(root);
     bindStudioTeachDetails(root);
     bindStudioCalibrationRecords(root);
+}
+
+// Only idle, disconnected controls may collapse. Any live, starting or fault
+// session keeps all interlocks, telemetry and recovery actions in the open
+function refreshSessionStrip() {
+    const button = $('workbench-session-details');
+    if (!button) return;
+    const context = button.parentElement;
+    const offline = !workbenchConnected() && !workbenchRecoveryRequired() && !state.connectingWorkbench &&
+        !['starting','stopping','running'].includes(state.session?.state) &&
+        !context.querySelector('.workspace-fault-context, #workspace-recovery-notice:not(:empty)');
+    button.toggleAttribute('hidden', !offline);
+    if (!offline && button.getAttribute('aria-expanded') !== 'false') button.setAttribute('aria-expanded','false');
+    const compact = offline && button.getAttribute('aria-expanded') !== 'true';
+    if (context.classList.contains('session-compact') !== compact) context.classList.toggle('session-compact',compact);
+}
+function bindSessionStrip() {
+    const context = document.querySelector('#page > .studio-page-context');
+    const status = context?.querySelector('.workspace-status');
+    const controls = context?.querySelector('.workspace-operation-panel');
+    if (!status || !controls || $('workbench-session-details')) return;
+    const button = document.createElement('button');
+    button.id = 'workbench-session-details';
+    button.type = 'button';
+    button.className = 'button';
+    button.setAttribute('aria-expanded','false');
+    button.setAttribute('aria-controls','robot-operation');
+    button.innerHTML = wbIcon('activity') + busyText('设备状态','Robot status') + wbIcon('chevron-down');
+    const scroll = context.parentElement.querySelector(':scope > .studio-page-body');
+    scroll?.addEventListener('scroll',()=>context.style.setProperty('--task-scroll',scroll.scrollTop+'px'),{passive:true});
+    button.onclick = event => {
+        const open = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded',String(open));
+        refreshSessionStrip();
+        updateRobotOperationOffset();
+        if (open && event.detail) window.serialArmStudio?.enterSurface(controls);
+    };
+    status.after(button);
+    refreshSessionStrip();
+}
+function studioRepeatGuide() {
+    const record = activeTrajectoryRecord();
+    const path = busyText('触点往返示意','Contact cycle diagram');
+    const stats = [
+        [busyText('循环次数','Cycles'), state.geometryCycles],
+        [busyText('触点停留','Dwell'), state.geometryDwell + ' s'],
+        [busyText('回放速度','Playback speed'), Number((state.geometryRate * 100).toFixed(2)) + '%']
+    ];
+    const start = busyText('安全点 A','Safe A'), end = busyText('触点 B','Contact B');
+    return `<section class="pivot-guide repeat-guide">
+        <h3>${path}</h3>
+        <div class="repeat-path">
+            <div class="repeat-points"><span>${start}</span><span>${end}</span><span>${start}</span></div>
+            <svg viewBox="0 0 380 114" width="380" height="114" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round">
+                <g stroke="var(--line)" stroke-width="1" stroke-dasharray="3 5">
+                    <path d="M3 18H377 M3 57H377 M3 96H377 M22 4V110 M190 4V110 M358 4V110"/>
+                </g>
+                <path stroke-width="2" d="M22 96C82 96 92 18 154 18H226C288 18 298 96 358 96"/>
+                <path fill="currentColor" fill-opacity=".08" stroke="none" d="M22 96C82 96 92 18 154 18H226C288 18 298 96 358 96Z"/>
+                <g stroke-width="2" fill="var(--surface)"><circle cx="22" cy="96" r="4"/><circle cx="190" cy="18" r="4"/><circle cx="358" cy="96" r="4"/></g>
+                <g stroke-width="2" fill="none"><path d="M77 57.5L87.25 57L87.8 67 M292.2 47L292.75 57L282.5 56.5"/></g>
+            </svg>
+            <p class="hint">${busyText('从 A 倒放至 B，停留后按示教方向返回 A','Reverse from A to B, dwell at contact, then follow the taught path to A')}</p>
+        </div>
+        <dl>${stats.map(([name,value])=>`<div><dt>${name}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+        ${record?.duration_s>0?`<p class="hint">${busyText('已录制','Recorded')} ${Number(record.duration_s).toFixed(2)} s</p>`:''}
+    </section>`;
 }

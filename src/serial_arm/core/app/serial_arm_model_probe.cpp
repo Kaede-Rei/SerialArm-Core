@@ -333,6 +333,13 @@ void emit_payload(const serial_arm::DynamicsCfg& cfg,
 
     const auto& info = dynamics.get_info();
     const auto& state = dynamics.get_state();
+    // Display TCP velocity and orientation rates along the configured base axes
+    Eigen::MatrixXd jacobian = dynamics.get_tool_jacobian();
+    const auto world = dynamics.get_frame_pose("universe");
+    if (world) {
+        for (int row : {0, 3})
+            jacobian.middleRows<3>(row) = (world->linear() * jacobian.middleRows<3>(row)).eval();
+    }
     std::cout << std::setprecision(17);
     std::cout << "{\"ok\":true,\"schema\":\"serial-arm-model\",\"config\":{";
     std::cout << "\"urdf_path\":"; print_string(std::cout, cfg.urdf_path);
@@ -371,6 +378,9 @@ void emit_payload(const serial_arm::DynamicsCfg& cfg,
     std::cout << ",\"gravity\":"; print_vector(std::cout, state.gravity);
     std::cout << ",\"gravity_compensation\":"; print_vector(std::cout, state.gravity_compensation);
     std::cout << ",\"mass_matrix\":"; print_matrix(std::cout, state.mass_matrix);
+    if (world && jacobian.allFinite()) {
+        std::cout << ",\"tool_jacobian\":"; print_matrix(std::cout, jacobian);
+    }
     std::cout << ",\"center_of_mass\":"; print_vec3(std::cout, state.center_of_mass);
     std::cout << ",\"frames\":[";
     bool first_frame = true;

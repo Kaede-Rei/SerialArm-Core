@@ -1047,6 +1047,7 @@ void bind_robot_session(py::module_& module) {
  * @brief 创建 SerialArm Python 扩展模块并注册全部公开绑定
  */
 PYBIND11_MODULE(_serial_arm, module) {
+    module.attr("__version__") = SERIAL_ARM_VERSION;
     module.doc() = "SerialArm C++17 control, dynamics and hardware bindings";
 
     py::register_exception<serial_arm::SerialArmPythonError>(module, "SerialArmError");

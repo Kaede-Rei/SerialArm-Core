@@ -14,7 +14,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/install'))
-from provenance import gui_assets, gui_inputs, installed_content, native_inputs
+from provenance import (check_profile_paths, gui_assets, gui_inputs, installed_content, native_inputs,
+                        profile_defaults, profile_hashes)
 
 REQUIRED_BINARIES = (
     'serial_arm_terminal',
@@ -22,6 +23,7 @@ REQUIRED_BINARIES = (
     'serial_arm_scene_probe',
     'serial_arm_model_calibrator',
 )
+RL_PROBE = 'serial_arm_rl_probe'
 DEVELOPMENT_DIRS = {'test', 'tests', '__tests__', '.pytest_cache', '__pycache__'}
 TERMINAL_ASSETS = {
     '@xterm/xterm': ('css/xterm.css', 'lib/xterm.js'),
@@ -33,14 +35,54 @@ def fail(message):
     raise SystemExit('[SerialArm] Error: ' + str(message))
 
 
-def copytree(source: Path, target: Path):
+def native_entrypoints(prefix):
+    if (prefix / 'bin' / RL_PROBE).is_file():
+        return (*REQUIRED_BINARIES, RL_PROBE)
+    return REQUIRED_BINARIES
+
+
+def copytree(source: Path, target: Path, *, copy_function=shutil.copy2):
     if not source.is_dir():
         fail(f'Missing directory: {source}')
     # Colcon --symlink-install creates links back to the checkout
     # Dereference those links so a release never depends on the build host
-    shutil.copytree(source, target, symlinks=False,
+    shutil.copytree(source, target, symlinks=False, copy_function=copy_function,
                     ignore=shutil.ignore_patterns('__pycache__', '*.pyc', '*.pyo',
                                                   '.DS_Store', '.git', '.serialarm'))
+
+
+def release_defaults(root, prefix, manifest):
+    defaults = profile_defaults(root)
+    if manifest['native_receipt'].get('profile_defaults') != profile_hashes(defaults):
+        fail('Profile defaults differ from the verified sources; rebuild the complete installation')
+    # Older symlink installations could persist local edits directly into the checkout
+    if (root / '.git').exists():
+        paths = [str(path.relative_to(root)) for path in defaults.values()]
+        if subprocess.run(['git', 'diff', '--quiet', 'HEAD', '--', *paths], cwd=root).returncode:
+            fail('Built-in Profile defaults differ from HEAD; review local changes before packaging')
+    check_profile_paths(prefix, defaults, ros2=manifest.get('ros2', False))
+    return defaults
+
+
+def copy_native(root, prefix, target, manifest):
+    defaults = release_defaults(root, prefix, manifest)
+    configs = {Path(*Path(name).parts[:3]) for name in defaults}
+    protected = {prefix / name for name in defaults}
+
+    def copy_resource(original, destination):
+        path = Path(original)
+        relative = path.relative_to(prefix)
+        source = defaults.get(relative.as_posix())
+        if source is None:
+            if any(folder in relative.parents for folder in configs) or path.resolve() in protected:
+                fail(f'Unexpected file in built-in Profile configuration: {relative}')
+            source = path
+        return shutil.copy2(source, destination)
+
+    # Never write a local configuration into the staging tree, even transiently
+    copytree(prefix, target, copy_function=copy_resource)
+    if installed_content(target) != manifest['native_receipt']['installed_sha256']:
+        fail('Installed files changed while copying the release payload')
 
 
 def development_path(name):
@@ -92,7 +134,7 @@ def read_manifest(root, with_ros2=False):
     if not isinstance(prefix_raw, str) or not prefix_raw:
         fail('Installation prefix is not recorded')
     prefix = Path(prefix_raw).resolve()
-    if not prefix.is_relative_to((root / 'install').resolve()):
+    if prefix != Path(prefix_raw) or prefix.parent != root.resolve() / 'install/unified':
         fail('Installation prefix does not belong to this repository')
     receipt = data.get('native_receipt')
     if not isinstance(receipt, dict):
@@ -100,13 +142,18 @@ def read_manifest(root, with_ros2=False):
     current = native_inputs(root, data)
     if any(receipt.get(key) != value for key, value in current.items()):
         fail('Native sources or build options changed; rebuild the complete installation')
-    if receipt.get('installed_sha256') != installed_content(prefix):
+    defaults = release_defaults(root, prefix, data)
+    if receipt.get('installed_sha256') != installed_content(prefix, defaults):
         fail('Installed files changed after verification; rebuild the complete installation')
     if data.get('gui_source_sha256') != gui_inputs(root):
         fail('Launcher sources changed; reinstall the GUI before packaging')
     if data.get('gui_assets_sha256') != gui_assets(root):
         fail('Launcher dependencies changed; reinstall the GUI before packaging')
-    for binary in REQUIRED_BINARIES:
+    with_rl = data.get('rl') is True
+    if (with_rl != ('rl' in data['installed_components']) or
+            with_rl != (prefix / 'bin' / RL_PROBE).is_file()):
+        fail('Robotics Library selection, installed components and probe must agree')
+    for binary in native_entrypoints(prefix):
         exe = prefix / 'bin' / binary
         if not exe.is_file() or not os.access(exe, os.X_OK):
             fail(f'Missing compiled executable: {exe}')
@@ -140,7 +187,7 @@ def check_elf_dependencies(prefix, library_paths=()):
     env = clean_runtime_environment()
     env['LD_LIBRARY_PATH'] = os.pathsep.join(
         [str(prefix / 'lib'), str(prefix / 'lib64'), *map(str, library_paths), env.get('LD_LIBRARY_PATH', '')])
-    for name in REQUIRED_BINARIES:
+    for name in native_entrypoints(prefix):
         result = subprocess.run(['ldd', str(prefix / 'bin' / name)],
                                 env=env, text=True, capture_output=True)
         if '/opt/ros/' in result.stdout:
@@ -299,14 +346,18 @@ def clean_runtime_environment():
     return env
 
 
-def validate_python_payload(payload):
+def validate_python_payload(payload, version):
     """Exclude build-host site packages and exercise the solver shipped to users"""
     check = r'''
 import sys
 from pathlib import Path
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / 'python'))
-import yaml, numpy as np, scipy, cvxpy as cp, clarabel, osqp, scs, serial_arm, xacro
+import serial_arm
+actual = getattr(serial_arm, '__version__', None)
+if actual != sys.argv[2]:
+    raise ValueError(f'Packaged serial_arm version {actual!r} differs from Core {sys.argv[2]}')
+import yaml, numpy as np, scipy, cvxpy as cp, clarabel, osqp, scs, xacro
 for module in (yaml, np, scipy, cp, clarabel, osqp, scs, serial_arm, xacro):
     if not Path(module.__file__).resolve().is_relative_to(root / 'python'):
         raise ValueError('Dependency escaped payload: ' + module.__name__)
@@ -332,10 +383,34 @@ print('PYTHON_PAYLOAD_SOLVE_PASS')
     env = clean_runtime_environment()
     env.update(PYTHONDONTWRITEBYTECODE='1', OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1')
     env['LD_LIBRARY_PATH'] = os.pathsep.join(str(payload / 'native' / folder) for folder in ('lib', 'lib64'))
-    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', '-c', check, str(payload)],
+    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', '-c', check, str(payload), version],
                             env=env, text=True, capture_output=True, timeout=60)
     if result.returncode != 0:
-        raise ValueError('Isolated packaged Python solver check failed: ' + result.stderr[-2200:])
+        raise ValueError('Isolated packaged Python check failed: ' + result.stderr[-2200:])
+
+
+def write_runtime_manifest(payload, manifest):
+    (payload / 'runtime.json').write_text(json.dumps({
+        'installed_components': manifest['installed_components'],
+        'rl': manifest.get('rl') is True,
+        'ros_distro': manifest.get('ros_distro') if manifest.get('ros2') else '',
+    }, indent=2) + '\n')
+
+
+def copy_dependency_notices(root, licenses, manifest):
+    notices = {path.name: path for path in (root / 'packaging/linux/licenses').glob('*.txt')}
+    if not manifest.get('rl'):
+        notices.pop('rl.txt', None)
+    else:
+        # The fallback is the upstream 91df9f2 notice for system-wide RL installations
+        if manifest.get('rl_prefix'):
+            original = Path(manifest['rl_prefix']) / 'share/doc/rl-LICENSE.md'
+            if original.is_file():
+                notices['rl.txt'] = original
+        if 'rl.txt' not in notices or not notices['rl.txt'].read_bytes().strip():
+            fail('Missing Robotics Library license')
+    for name, source_file in sorted(notices.items()):
+        shutil.copy2(source_file, licenses / name)
 
 
 def release_evidence(root, payload, manifest):
@@ -356,8 +431,7 @@ def release_evidence(root, payload, manifest):
         ('three', root / 'apps/launcher/node_modules/three/LICENSE'),
     ):
         shutil.copy2(source_file, licenses / (name + '.txt'))
-    for source_file in sorted((root / 'packaging/linux/licenses').glob('*.txt')):
-        shutil.copy2(source_file, licenses / source_file.name)
+    copy_dependency_notices(root, licenses, manifest)
     for name in ('pinocchio', 'coal', 'eigenpy', 'boost'):
         bundled = licenses / (name + '.txt')
         found = []
@@ -382,7 +456,7 @@ def release_evidence(root, payload, manifest):
 def wrap_native_entrypoints(native):
     real = native / 'libexec' / 'serial-arm'
     real.mkdir(parents=True, exist_ok=True)
-    for name in REQUIRED_BINARIES:
+    for name in native_entrypoints(native):
         executable = native / 'bin' / name
         shutil.move(executable, real / name)
         executable.write_text('#!/usr/bin/env bash\nset -euo pipefail\n'
@@ -397,17 +471,45 @@ def core_version(root):
                .getroot().findtext('version') or '').strip()
     if not re.fullmatch(r'\d+\.\d+\.\d+', version):
         fail('Invalid Core version in package.xml')
+
+    def check(path, actual):
+        if actual != version:
+            fail(f'{path.relative_to(root)} version {actual!r} differs from Core {version}')
+
+    for directory in ('serial_arm/bringup/ros2_control', 'robot_supports/profiles',
+                      'robot_supports/hardware/damiao', 'robot_supports/protocol/damiao_usb2can',
+                      'robot_supports/robots/dm_arm/description',
+                      'robot_supports/robots/dm_arm/moveit_config/dm_arm_with_gripper',
+                      'robot_supports/robots/seeed_b601_dm/description'):
+        path = root / 'src' / directory / 'package.xml'
+        check(path, (ET.parse(path).getroot().findtext('version') or '').strip())
+    for directory in ('serial_arm/core', 'serial_arm/bringup/robotics_library',
+                      'robot_supports/hardware/damiao', 'robot_supports/protocol/damiao_usb2can'):
+        path = root / 'src' / directory / 'CMakeLists.txt'
+        match = re.search(r'(?im)^\s*project\s*\(\s*\w+\s+VERSION\s+([^\s)]+)', path.read_text())
+        check(path, match and match[1])
+    # Ubuntu 22.04 ships Python 3.10 without tomllib
+    path = root / 'src/serial_arm/core/python/pyproject.toml'
+    project = path.read_text().partition('[project]')[2].split('\n[', 1)[0]
+    match = re.search(r'''(?m)^\s*version\s*=\s*["']([^"']+)["']''', project)
+    check(path, match and match[1])
+    for filename in ('package.json', 'package-lock.json'):
+        path = root / 'apps/launcher' / filename
+        package = json.loads(path.read_text())
+        check(path, package.get('version'))
+        if filename == 'package-lock.json':
+            check(path, package.get('packages', {}).get('', {}).get('version'))
     return version
 
 
-def make_manifest(root, stage, payload):
+def make_manifest(root, stage, payload, version):
     gui_package = json.loads((root / 'apps/launcher/package.json').read_text(encoding='utf-8'))
     # Three.js is already in renderer/vendor/three
     gui_package['dependencies'].pop('three', None)
     gui_package.pop('scripts', None)
     gui_package.update({
         'name': 'serial-arm-core',
-        'version': core_version(root),
+        'version': version,
         'description': 'SerialArm-Core native control and desktop workbench with optional ROS2 adapters',
         'productName': 'SerialArm Core',
         'main': 'desktop/main.cjs',
@@ -470,6 +572,7 @@ def main():
     parser.add_argument('--with-ros2', action='store_true', help='Include explicitly selected ROS2 adapters')
     args = parser.parse_args()
     root = args.root.resolve()
+    version = core_version(root)
     prefix = read_manifest(root, args.with_ros2)
     if args.check_only:
         print(prefix)
@@ -485,34 +588,29 @@ def main():
     payload.mkdir(parents=True, exist_ok=True)
 
     print('[SerialArm] Copying native Core, Python Binding, DM-Arm, Seeed B601-DM and selected adapters')
-    copytree(prefix, payload / 'native')
-    if installed_content(payload / 'native') != manifest['native_receipt']['installed_sha256']:
-        fail('Installed files changed while copying the release payload')
+    copy_native(root, prefix, payload / 'native', manifest)
     shutil.rmtree(payload / 'native/python-venv', ignore_errors=True)
     bundle_external_libs(payload / 'native', manifest.get('native_library_paths', []))
     wrap_native_entrypoints(payload / 'native')
     print('[SerialArm] Staging Electron GUI and Python bridge')
     prepare_gui(root, project)
     copytree(root / 'apps/launcher/backend', payload / 'apps/launcher/backend')
-    fallback = root / 'src/robot_supports/profiles/config'
-    if fallback.is_dir():
-        copytree(fallback, payload / 'src/robot_supports/profiles/config')
+    fallback = Path('src/robot_supports/profiles/config/robot_profiles.yaml')
+    (payload / fallback.parent).mkdir(parents=True, exist_ok=True)
+    shutil.copy2(root / fallback, payload / fallback)
     shutil.copy2(root / 'LICENSE', payload / 'LICENSE')
     python_gui_modules(root, payload)
     prune_development_paths(payload)
     prune_development_paths(project)
-    validate_python_payload(payload)
+    validate_python_payload(payload, version)
     print('[SerialArm] GUI Python dependencies, native binding and CLARABEL solve verified')
     if read_manifest(root, args.with_ros2) != prefix:
         fail('Active installation changed while preparing the release payload')
     if (root / '.install/manifest.json').read_text(encoding='utf-8') != receipt_text:
         fail('Installation receipt changed while preparing the release payload')
-    (payload / 'runtime.json').write_text(json.dumps({
-        'installed_components': manifest['installed_components'],
-        'ros_distro': manifest.get('ros_distro') if manifest.get('ros2') else '',
-    }, indent=2) + '\n')
+    write_runtime_manifest(payload, manifest)
     release_evidence(root, payload, manifest)
-    make_manifest(root, stage, payload)
+    make_manifest(root, stage, payload, version)
     print('[SerialArm] Selected release runtime staged successfully')
 
 

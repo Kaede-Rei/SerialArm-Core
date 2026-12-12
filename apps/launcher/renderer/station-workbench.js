@@ -232,9 +232,7 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
         if (page === 'workbench' || page === 'profile_setup') {
             try {
                 const editor = await api.request('profile_editor_load', { config });
-                state.capabilityProfile = editor;
-                if (!state.profileEditor) state.profileEditor = structuredClone(editor);
-                state.capabilityProfileError = '';
+                syncProfileEditor(editor);
             } catch (error) {
                 if (page === 'profile_setup') throw error;
                 state.capabilityProfileError = error.message;
@@ -526,8 +524,9 @@ function refreshStationComparisonPose(view) {
 }
 
 function stationModelNoteHtml() {
-    const name = esc(activeStation()?.name || '');
-    return `<span>${name}</span><span class="teach-ghost-legend" hidden>${busyText('目标草稿 · 紫色叠影', 'Target draft · Purple overlay')}</span>`;
+    const station=activeStation();
+    const name=station?.standalone ? '' : `<span>${esc(station?.name || '')}</span>`;
+    return `${name}<span class="teach-ghost-legend" hidden>${busyText('目标草稿 · 紫色叠影', 'Target draft · Purple overlay')}</span>`;
 }
 
 function stationResultsHtml() {
@@ -642,3 +641,63 @@ async function checkStationConnection() {
     if (!binding || binding.connection_error) throw new Error(binding?.connection_error ||
         busyText('找不到此组合的操作对象', 'The control target was not found in this robot group'));
 }
+
+// Use the same scene and feedback validity rules as joint control, with the
+// optional offline preview as a separate target, never as measured feedback
+function stationInspectionHtml() {
+    return `<section class="card wb-inspection">
+        <div class="card-head"><h2 class="section-title">${busyText('碰撞网格检查','Collision mesh check')}</h2>
+        <button type="button" class="button primary" id="wb-scene-sample">${busyText('检查姿态','Check pose')}</button></div>
+        <div class="card-body">
+            <p>${busyText('检查当前场景及离线编辑姿态，仅计算单个位姿的网格相交情况','Check mesh intersections at a single scene pose and any offline preview')}</p>
+            <p class="hint" id="wb-scene-status" role="status"></p>
+            <div id="station-interference-results" aria-live="polite"></div>
+        </div></section>`;
+}
+
+function bindStationInspection() {
+    const button = $('wb-scene-sample'), status = $('wb-scene-status'), results = $('station-interference-results');
+    const station = activeStation(), selection = stationSelection;
+    if (!station) {
+        button.disabled = true;
+        status.textContent = busyText('请先选择机械臂或组合', 'Select a robot or group first');
+        return;
+    }
+    let version = 0;
+    const clear = () => {
+        version++;
+        results.replaceChildren();
+        delete results.dataset.content;
+        status.textContent = busyText('姿态已更新，请重新检查', 'Pose changed, check again');
+        button.disabled = false;
+    };
+    results.addEventListener('invalidate', clear);
+    button.onclick = async () => {
+        clear();
+        const request = version;
+        const valid = () => button.isConnected && request === version && selection === stationSelection;
+        button.disabled = true;
+        status.textContent = busyText('正在检查', 'Checking');
+        try {
+            const record = await ensureStationScene(station);
+            if (!valid()) return;
+            const target = window.serialArmReference.previewPose();
+            const input = stationSceneState(record, target);
+            const sampled = new Date().toLocaleTimeString();
+            const sample = await api.request('scene_sample', input);
+            if (!valid()) return;
+            showStationResults(sample, input);
+            status.textContent = busyText('场景快照', 'Scene snapshot') + ' · ' + sampled;
+        } catch (error) {
+            if (valid()) status.textContent = error.message || String(error);
+        } finally {
+            if (valid()) button.disabled = false;
+        }
+    };
+}
+
+function invalidateStationInspection() {
+    document.querySelector('.wb-inspection #station-interference-results')?.dispatchEvent(new Event('invalidate'));
+}
+window.addEventListener('studio-reference-pending', invalidateStationInspection);
+window.addEventListener('studio-reference-pose', invalidateStationInspection);

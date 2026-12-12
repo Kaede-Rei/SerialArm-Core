@@ -64,24 +64,12 @@ function studioIntegrationRunHtml(mode) {
     </div></div>`;
 }
 function studioIntegrationOverview() {
-    const profile=state.config.profile || state.info?.profile || '—';
-    return `<div class="studio-integration"><div class="integration-layout">
-        <section class="integration-map" aria-labelledby="integration-map-title">
-            <h2 id="integration-map-title">${busyText('接入通路','Integration paths')}</h2>
-            <div class="integration-profile"><span class="integration-symbol">${icon('robot')}</span>
-                <div><small>${busyText('当前机械臂 Profile','Current robot profile')}</small><strong>${esc(profile)}</strong></div>
-            </div>
-            <div class="integration-lanes">
-                <div class="integration-lane">${studioIntegrationNode('terminal')}</div>
-                <div class="integration-lane integration-ros-lane">
-                    ${studioIntegrationNode('hardware')}
-                    <span class="integration-dependency" title="${busyText('MoveIt 依赖 ROS2 接入','MoveIt requires ROS2 integration')}">${busyText('前置','Required')}${icon('arrow')}</span>
-                    ${studioIntegrationNode('moveit')}
-                </div>
-            </div>
-        </section>
-        ${studioIntegrationFiles()}
-    </div></div>`;
+    const links=studioCatalog('integration',[
+        [busyText('调用与联调','Interfaces and integration'),['terminal','hardware','moveit'].map(studioIntegrationNode)],
+        [busyText('导出','Export'),[studioCatalogEntry('delivery',busyText('配置文件、实验结果和接入记录','Configuration, experiments and commissioning records'))]]
+    ],'studio-integration');
+    return links+`<details class="wb-adapters"><summary>${busyText('接入状态与配置文件','Adapter status and configuration')}</summary>
+        ${studioAdapterStatus()}${studioIntegrationFiles(null)}</details>`;
 }
 function studioIntegrationNode(mode) {
     const info=state.info || {},adapter=info.adapter_status?.[mode] || {};
@@ -103,23 +91,7 @@ function studioIntegrationNode(mode) {
     const description=native?busyText('C++ / Python 接口与终端','C++ / Python interfaces and terminal'):
         ros?busyText('通过 ros2_control 接入机械臂','Connect through ros2_control'):
             busyText('使用 MoveIt 进行规划与联调','Plan and commission with MoveIt');
-    const action=native?busyText('查看接口','View interfaces'):
-        blocked?busyText('查看启动条件','View requirements'):
-            ros?busyText('打开接入','Open integration'):busyText('打开联调','Open commissioning');
-    const actions=studioRouteButton(route,ros && blocked?'button primary':'button',action)+
-        (native?studioRouteButton('run:terminal','button primary',busyText('打开终端','Open terminal')):'');
-    const checkLabel=native?busyText('终端检查','Terminal checks'):busyText('状态详情','Status details');
-    return `<article class="integration-node${native?' integration-node-native':''}">
-        <header class="integration-node-head"><span class="integration-symbol">${icon(native?'adapter':ros?'plug':'moveit')}</span>
-            <h3>${esc(title)}</h3><span class="integration-status" data-tone="${tone}">${esc(label)}</span>
-        </header>
-        <p>${description}</p>
-        <div class="integration-actions">${actions}</div>
-        <details class="integration-checks">
-            <summary aria-label="${esc(`${title} ${checkLabel}`)}">${checkLabel}</summary>
-            ${studioAdapterChecks(mode)}
-        </details>
-    </article>`;
+    return studioCatalogEntry(route,description,`<span class="integration-status" data-tone="${tone}">${esc(label)}</span>`);
 }
 function studioResourceEntries() {
     const editor=state.profileEditor||state.capabilityProfile||{},info=state.info||{};

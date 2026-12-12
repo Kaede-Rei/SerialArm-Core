@@ -28,6 +28,10 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 from workspace_scene import SceneRuntime
 inspector = Inspector(payload)
+manifest = inspector.manifest()
+with_rl = 'rl' in manifest['installed_components']
+if manifest['rl'] != with_rl or bool(inspector.rl_probe(manifest)) != with_rl:
+    raise ValueError('Relocated Robotics Library availability differs from installed components')
 for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
     config = {'profile': name}
     info = inspector.inspect(config)
@@ -35,6 +39,10 @@ for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
     if not all(Path(path).resolve().is_relative_to(native) and Path(path).is_file() for path in paths):
         raise ValueError('Profile resources escaped installation: ' + name)
     pose = [0.0] * 6
+    if with_rl:
+        comparison = inspector.compare_rl(config, [0, -0.2, 0.3, 0, 0, 0], info['fingerprint'])
+        if not comparison['within_tolerance']:
+            raise ValueError('Relocated Robotics Library comparison failed: ' + name)
     model = inspector.model(config, pose)
     if (model['native']['info']['nq'] != 6 or model['native']['info']['nv'] != 6
             or model['description_mismatch']):
@@ -89,8 +97,8 @@ for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
         raise ValueError('Relocated Profile scene failed: ' + result.stderr[-1800:])
 
 
-def validate_payload(payload):
-    from stage import clean_runtime_environment, development_path, validate_python_payload
+def validate_payload(payload, *, with_rl, version):
+    from stage import RL_PROBE, clean_runtime_environment, development_path, validate_python_payload
     unwanted = next((path for path in payload.rglob('*') if development_path(path.name)), None)
     if unwanted is not None:
         raise ValueError('Development content in packaged resources: ' + str(unwanted.relative_to(payload)))
@@ -105,6 +113,13 @@ def validate_payload(payload):
         if not (payload/'licenses'/name).is_file():raise ValueError('Missing dependency notice: '+name)
     env=clean_runtime_environment()
     native=payload/'native'
+    runtime = json.loads((payload / 'runtime.json').read_text())
+    if runtime.get('rl') is not with_rl or (native / 'bin' / RL_PROBE).is_file() != with_rl:
+        raise ValueError('Packaged Robotics Library selection differs from the installation')
+    if with_rl:
+        notice = payload / 'licenses/rl.txt'
+        if not notice.is_file() or not notice.read_bytes().strip():
+            raise ValueError('Missing dependency notice: rl.txt')
     config=native/'share/dm_arm_description/config/core/dm_arm.yaml'
     result=subprocess.run([str(native/'bin/serial_arm_model_probe'),'--config',str(config)],
         env=env,capture_output=True,text=True,timeout=30)
@@ -117,7 +132,7 @@ def validate_payload(payload):
     if scene.returncode or len(replies) != 2 or not all(json.loads(line).get('ok') for line in replies):
         raise ValueError('Relocated scene probe failed: ' + scene.stderr[-1800:])
     check_relocated_scenes(payload, env)
-    validate_python_payload(payload)
+    validate_python_payload(payload, version)
     return receipt
 
 
@@ -168,6 +183,7 @@ def main():
     if deb_version != version:
         raise ValueError('Incorrect deb version: ' + deb_version)
     installation=json.loads((args.root/'.install/manifest.json').read_text())
+    with_rl = installation.get('rl') is True
     with tempfile.TemporaryDirectory(prefix='serialarm-release-check-') as temporary:
         folder=Path(temporary)
         # dpkg extracts generated assets into an isolated directory, never into the host installation
@@ -175,7 +191,7 @@ def main():
         subprocess.run(['dpkg-deb','--extract',str(args.deb.resolve()),str(deb)],check=True,timeout=120)
         deb_app=next((deb/'opt').iterdir())
         deb_payload=deb_app/'resources/serial-arm'
-        receipt=validate_payload(deb_payload)
+        receipt=validate_payload(deb_payload, with_rl=with_rl, version=version)
         if (receipt['source']['native']!=installation['native_receipt']['source_sha256'] or
                 receipt['source']['gui']!=installation['gui_source_sha256']):
             raise ValueError('Release payload does not match the verified current installation')
@@ -191,7 +207,7 @@ def main():
         unpack=subprocess.run(['unsquashfs','-no-progress','-o',str(offset),'-d',str(appimage),str(args.appimage.resolve())],
                               capture_output=True,text=True,timeout=120)
         if unpack.returncode:raise ValueError('AppImage extraction failed: '+unpack.stderr[-1200:])
-        other=validate_payload(appimage/'resources/serial-arm')
+        other=validate_payload(appimage/'resources/serial-arm', with_rl=with_rl, version=version)
         if receipt!=other:raise ValueError('deb and AppImage contain different native payloads')
         if (deb_app/'resources/app.asar').read_bytes()!=(appimage/'resources/app.asar').read_bytes():
             raise ValueError('deb and AppImage contain different GUI payloads')

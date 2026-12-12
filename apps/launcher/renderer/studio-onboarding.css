@@ -7,7 +7,7 @@
   flex:none;
   overflow:visible;
   padding-block:clamp(16px,1.75vw,24px) 24px;
-  padding-inline:var(--studio-scroll-padding);
+  padding-inline:var(--studio-outer-scroll-padding);
 }
 .robot-manager-page { container:profile-library / inline-size; }
 .robot-manager-page:has(> .start-hero) {

@@ -422,7 +422,7 @@ class NativeProfileInitializationTests(unittest.TestCase):
             self.assertIn('双对角化模型，仅供参考',config.read_text())
             from control_parameters import canonical_core
             core=canonical_core(yaml.safe_load(config.read_text()))
-            self.assertNotIn('enabled', core['capability']['admittance'])
+            self.assertNotIn('capability', core)
             self.assertNotIn('max_kp_override',core['safety_policy'])
             self.assertEqual(core['control']['controller']['rigid']['kp'],{axis['joint']:axis['kp'] for axis in initial['axes']})
             self.assertTrue(all(value==0 for value in core['control']['controller']['drag']['kp'].values()))
@@ -514,10 +514,10 @@ class NativeProfileInitializationTests(unittest.TestCase):
             # Save and reload the generated Profile through the same backend
             # entry points as the editor; all writes stay inside this temp dir.
             loaded=library.profile_editor_load(created['config'])
-            self.assertNotIn('enabled',loaded['core']['capability']['admittance'])
+            self.assertNotIn('capability',loaded['core'])
             before=config.read_bytes()
             invalid=deepcopy(loaded)
-            invalid['core']['capability']['admittance']['enabled']=False
+            invalid['core']['capability']={'admittance':{'enabled':False}}
             with self.assertRaisesRegex(ValueError,'enabled'):
                 library.profile_editor_save(created['config'],invalid)
             self.assertEqual(config.read_bytes(),before)
@@ -537,29 +537,43 @@ class NativeProfileInitializationTests(unittest.TestCase):
                     csp['core']['control']['controller'][role][term]={'j2':0.,'j1':0.}
             saved_csp=library.profile_editor_save(created['config'],csp)
             self.assertEqual(saved_csp['core']['control']['runtime']['control_path'],'CSP')
-            self.assertNotIn('enabled',yaml.safe_load(config.read_text())['capability']['admittance'])
+            self.assertNotIn('capability',yaml.safe_load(config.read_text()))
             from bridge import verify_machine_admission
             from types import SimpleNamespace
             class Feedback:
-                def __init__(self,path):self.path=path;self.state='INACTIVE'
+                def __init__(self,path):self.path=path;self.state='INACTIVE';self.validated=False
                 def request(self,method,params,timeout):
-                    if method=='get_admittance':return {'enabled':True}
+                    if method=='get_admittance':
+                        return {'validation':{'observation_validated':self.validated,'response_validated':self.validated}}
                     assert method=='status',method
                     return {'control_path':self.path,'robot_state':self.state,'valid':True,'sequence':1,
                             'feedback_age_ms':0,'fault':{'code':'NONE'}}
-            def check_admission(readiness):
+            def check_admission(readiness, *, optional_configured=False):
                 self.assertTrue(readiness['control_available'],readiness.get('reason'))
                 self.assertEqual(readiness['modes_by_path']['MIT']['RIGID'],'unconfigured')
-                self.assertTrue(all(value=='configured' for value in readiness['modes_by_path']['CSP'].values()))
+                flexible='configured' if optional_configured else 'unconfigured'
+                self.assertEqual(readiness['modes_by_path']['CSP'],{
+                    'RIGID':'configured','SERVO_TRACKING':'configured','COMPLIANT':flexible,'DRAG':flexible})
                 admitted=deepcopy(readiness);admitted['info']['write_enabled']=True
                 view=SimpleNamespace(_readiness=lambda config:admitted)
                 feedback=Feedback('CSP')
                 verify_machine_admission(view,{},'activate',{},feedback)
                 verify_machine_admission(view,{},'set_control_path',{'path':'CSP'},feedback)
                 feedback.state='ACTIVE'
-                verify_machine_admission(view,{},'park',{},feedback)
-                for mode in ('RIGID','COMPLIANT','DRAG','SERVO_TRACKING'):
+                if optional_configured:
+                    verify_machine_admission(view,{},'park',{},feedback)
+                else:
+                    with self.assertRaisesRegex(ValueError,'停放'):
+                        verify_machine_admission(view,{},'park',{},feedback)
+                for mode in ('RIGID','SERVO_TRACKING'):
                     verify_machine_admission(view,{},'set_impedance_mode',{'mode':mode},feedback)
+                for mode in ('COMPLIANT','DRAG'):
+                    with self.assertRaisesRegex(ValueError,'响应验收' if optional_configured else '目标交互模式参数'):
+                        verify_machine_admission(view,{},'set_impedance_mode',{'mode':mode},feedback)
+                if optional_configured:
+                    feedback.validated=True
+                    for mode in ('COMPLIANT','DRAG'):
+                        verify_machine_admission(view,{},'set_impedance_mode',{'mode':mode},feedback)
                 feedback.path='MIT';feedback.state='INACTIVE'
                 with self.assertRaisesRegex(ValueError,'启动保持增益'):
                     verify_machine_admission(view,{},'activate',{},feedback)
@@ -571,33 +585,45 @@ class NativeProfileInitializationTests(unittest.TestCase):
             saved_csp['core']['control']['runtime']['control_path']='MIT'
             loaded=library.profile_editor_save(created['config'],saved_csp)
             check_admission(library._readiness(created['config']))
-            from artifact_exports import gain_candidate_targets
+            # A new Profile does not opt in to parking or supply measured interaction parameters
+            def axes(value):return dict.fromkeys(['j2','j1'],value)
+            loaded['core']['shutdown']['paths']['CSP']['enabled']=True
+            loaded['core']['capability']={'admittance':{
+                'observer':{'momentum_gain':axes(10.)},
+                'calibration':{'torque_bias':axes(0.),'torque_threshold':axes(.1)},
+                'joint_enabled':axes(True),
+                'controller':{'mass':axes(1.),'damping':axes(2.),'stiffness':axes(3.),
+                              'max_delta_q':axes(.1),'max_delta_q_dot':axes(.2)},
+                'validation':{'velocity_tolerance':axes(.05)}}}
+            loaded=library.profile_editor_save(created['config'],loaded)
+            check_admission(library._readiness(created['config']),optional_configured=True)
+            from artifact_exports import _replace_core
             from persistence import preview, save, sha256_file
             candidate={'category':'rigid','joint_names':['j2','j1'],'gains':{'kp':[1.5,2.5],'kd':[.05,.06]},
                 'validated':True,'hold_verification':{'validated':True}}
             targets,compensation=gain_candidate_targets(candidate,loaded['core'],['j2','j1'],hardware=loaded['hardware'])
             self.assertEqual(set(path[2] for path in targets if path[:2]==('control','controller')),{'rigid'})
-            def native_values(value):
-                if isinstance(value,dict):
-                    if set(value)=={'j2','j1'}:return [value[name] for name in ['j2','j1']]
-                    return {key:native_values(item) for key,item in value.items()}
-                return value
-            admittance=loaded['core']['capability']['admittance']
-            runtime={'enabled':True,'joint_enabled':native_values(admittance['joint_enabled']),
-                **native_values(admittance['observer']),**native_values(admittance['calibration']),
-                **native_values(admittance['controller']),'execution_gains':{'rigid':candidate['gains']}}
-            scales=native_values(loaded['core']['model']['gravity_scale'])
-            pending=preview(config,['j2','j1'],runtime,scales)
+            # Deploy gains through the editor, then verify narrower runtime writes cannot replace them
+            deployment=deepcopy(loaded)
+            deployment['core']=yaml.safe_load(_replace_core(config.read_text(),targets,hold_compensation=compensation))
+            deployment['selected_paths']=[['core','control','controller','rigid']]
+            library.profile_editor_save(created['config'],deployment)
+            runtime={'enabled':True,'momentum_gain':[11.,12.],'execution_gains':{'rigid':{'kp':[0.,0.],'kd':[0.,0.]}}}
+            with self.assertRaisesRegex(ValueError,'不可保存'):
+                preview(config,['j2','j1'],runtime,fields=['execution_gains'])
+            fields=['observer.momentum_gain.j2']
+            pending=preview(config,['j2','j1'],runtime,fields=fields)
             self.assertTrue(pending['changed'])
             self.assertEqual(sha256_file(config),pending['sha256'])
-            persisted=save(config,pending['sha256'],['j2','j1'],runtime,scales,storage_home=Path(created['package']))
+            persisted=save(config,pending['sha256'],['j2','j1'],runtime,fields=fields,storage_home=Path(created['package']))
             self.assertTrue(persisted['changed']);self.assertTrue(Path(persisted['backup']).is_file())
             final=library.profile_editor_load(created['config'])['core']
             self.assertEqual(final['control']['controller']['rigid'],{'kp':{'j2':1.5,'j1':2.5},'kd':{'j2':.05,'j1':.06}})
             self.assertEqual(final['control']['controller']['compliant'],loaded['core']['control']['controller']['compliant'])
             self.assertNotIn('enabled',final['capability']['admittance'])
+            self.assertEqual(final['capability']['admittance']['observer']['momentum_gain'],{'j2':11.,'j1':10.})
             with self.assertRaisesRegex(ValueError,'reload before saving'):
-                save(config,pending['sha256'],['j2','j1'],runtime,scales,storage_home=Path(created['package']))
+                save(config,pending['sha256'],['j2','j1'],runtime,fields=fields,storage_home=Path(created['package']))
 
 
 if __name__=='__main__':unittest.main()

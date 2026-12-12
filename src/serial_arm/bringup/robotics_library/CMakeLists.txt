@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(serial_arm_rl VERSION 0.6.3 LANGUAGES C CXX)
+project(serial_arm_rl VERSION 0.6.4 LANGUAGES C CXX)
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
 

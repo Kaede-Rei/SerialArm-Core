@@ -473,7 +473,18 @@ class WorkspaceSceneTests(unittest.TestCase):
         csv = folder / 'trajectory.csv'
         samples = 'sample_dt,0.02\n' + ','.join(scope['joints']) + '\n' + ('0,0,0,0,0,0,0\n' * 20)
         csv.write_text(samples)
-        self.assertEqual(library.preview(scope, record_id, 0.5)['positions'][0], 0)
+        frame = library.preview(scope, record_id, 0.5)
+        self.assertEqual(frame['positions'][0], 0)
+        self.assertNotIn('series', frame)
+        sampled = library.preview(scope, record_id, 0.5, sample_limit=4)
+        self.assertEqual(sampled['samples'], 20)
+        self.assertEqual([row['index'] for row in sampled['series']], [0, 6, 12, 19])
+        self.assertEqual(sampled['series'][-1]['time'], sampled['duration_s'])
+        self.assertEqual(sampled['sample_index'], frame['sample_index'])
+        self.assertEqual(len(library.preview(scope, record_id, sample_limit=512)['series']), 20)
+        for invalid in (False, 1, 513, 3.5, '5'):
+            with self.assertRaises(ValueError):
+                library.preview(scope, record_id, sample_limit=invalid)
         replacement = folder / 'new.csv'
         replacement.write_text(samples.replace('0,0,0,0,0,0,0', '1,0,0,0,0,0,0'))
         os.utime(replacement, ns=(csv.stat().st_atime_ns, csv.stat().st_mtime_ns))

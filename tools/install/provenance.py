@@ -17,6 +17,47 @@ GUI_ASSETS = ('apps/launcher/node_modules/electron/dist',
 BUILD_OPTIONS = ('terminal', 'python', 'ros2', 'moveit', 'robot', 'ros_distro', 'packages', 'rl', 'rl_prefix')
 
 
+def profile_defaults(root):
+    """Only these installed paths can differ from the release defaults"""
+    resources = (
+        ('serial_arm_robot_profiles', 'profiles', ('robot_profiles.yaml',)),
+        ('dm_arm_description', 'robots/dm_arm/description',
+         ('core/dm_arm.yaml', 'hardware.yaml', 'ros2_controllers.yaml')),
+        ('seeed_b601_dm_description', 'robots/seeed_b601_dm/description',
+         ('core/Seeed-B601-DM.yaml', 'core/Seeed-B601-DM-Soft.yaml', 'hardware.yaml', 'hardware_soft.yaml')),
+    )
+    base = Path(root).resolve() / 'src/robot_supports'
+    defaults = {}
+    for package, source, names in resources:
+        for name in names:
+            path = base / source / 'config' / name
+            if path.resolve(strict=True) != path or not path.is_file():
+                raise OSError(f'Invalid source Profile default: {path}')
+            defaults[f'share/{package}/config/{name}'] = path
+    return defaults
+
+
+def profile_hashes(defaults):
+    return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in defaults.items()}
+
+
+def check_profile_paths(prefix, defaults, *, ros2=False, allow_missing=False):
+    """Colcon may link a resource to its exact source, never to a different file"""
+    prefix = Path(prefix)
+    for name, source in defaults.items():
+        path = prefix / name
+        if path.parent.resolve() != path.parent:
+            raise OSError(f'Unexpected Profile directory link: {path.parent}')
+        if path.is_symlink():
+            if ros2 and path.resolve(strict=True) == source:
+                continue
+            raise OSError(f'Unexpected Profile file link: {path}')
+        if allow_missing and not path.exists():
+            continue
+        if not path.is_file() or path.stat().st_nlink != 1:
+            raise OSError(f'Invalid installed Profile file: {path}')
+
+
 def recovery_command(root, manifest):
     """Rebuild the recorded component selection at the checkout's current path"""
     argv = [str(Path(root).resolve() / 'install.sh'), '--preset', manifest.get('preset', 'standalone')]
@@ -67,7 +108,7 @@ def environment_problem(root):
         return f'无法读取有效安装记录：{exc}\n请运行 ./install.sh 重新选择安装组件'
 
 
-def fingerprint(root, paths, *, source=False):
+def fingerprint(root, paths, *, source=False, defaults=None):
     root = Path(root)
     digest = hashlib.sha256()
 
@@ -88,6 +129,8 @@ def fingerprint(root, paths, *, source=False):
             return
         if not path.is_file():
             raise OSError(f'Unsupported installation resource: {path}')
+        if defaults:
+            path = defaults.get(relative, path)
         content = hashlib.sha256()
         with path.open('rb') as stream:
             for block in iter(lambda: stream.read(1024 * 1024), b''):
@@ -115,5 +158,5 @@ def gui_assets(root):
     return fingerprint(root, GUI_ASSETS)
 
 
-def installed_content(prefix):
-    return fingerprint(prefix, ('.',))
+def installed_content(prefix, defaults=None):
+    return fingerprint(prefix, ('.',), defaults=defaults)

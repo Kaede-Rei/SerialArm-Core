@@ -16,7 +16,6 @@ sys.path.insert(0, str(ROOT / 'apps/launcher/backend'))
 sys.path.insert(0, str(ROOT / 'tools'))
 from control_parameters import canonical_core
 from profile_library import ProfileLibrary
-from parameter_contract import field_constraints
 from check_backend_parameters import BackendParameters, runtime_values
 
 home = Path(sys.argv[1]).resolve()
@@ -47,7 +46,7 @@ class Inspector:
         return {'profile': 'review', 'profile_file': str(profile_path), 'hardware_plugin': 'test_backend',
                 'resources': {'core': str(core_path), 'hardware': str(hardware_path), 'description': core['model']['urdf_path']},
                 'checks': [{'name': key, 'ok': True} for key in ('core', 'hardware', 'description')],
-                'fingerprint': hashlib.sha256(core_path.read_bytes()).hexdigest(), 'write_enabled': True, 'devices': []}
+                'fingerprint': hashlib.sha256(core_path.read_bytes()).hexdigest(), 'write_enabled': core['control']['runtime']['write_enabled'], 'devices': []}
     def validate_model_config(self, *args): return {'valid': True}
     def profiles(self, _config): return {'profile_file': str(profile_path)}
 
@@ -94,10 +93,13 @@ elif operation == 'response':
     result = case.record_response(window, native, 'response-' + str(time.time_ns()) + '.json')
     result['readiness'] = library._readiness(config)
 elif operation == 'profile_editor_load':
-    result = {'profile': 'review', 'core': core, 'hardware': yaml.safe_load(hardware_path.read_text()),
-              'field_constraints': field_constraints(core, yaml.safe_load(hardware_path.read_text())), 'joint_names': names, 'profile_entry': {'hardware': {'plugin': 'test_backend'}},
-              'core_sha': hashlib.sha256(core_path.read_bytes()).hexdigest(), 'hardware_sha': hashlib.sha256(hardware_path.read_bytes()).hexdigest(),
-              'profile_sha': hashlib.sha256(profile_path.read_bytes()).hexdigest(), 'core_path': str(core_path), 'hardware_path': str(hardware_path)}
+    result = library.profile_editor_load(config)
+elif operation == 'profile_editor_save':
+    result = library.profile_editor_save(config, params['payload'])
+elif operation == 'clear_tracking_limits':
+    core['safety_policy'].pop('max_tracking_error', None)
+    core_path.write_text(yaml.safe_dump(core, sort_keys=False))
+    result = library.profile_editor_load(config)
 else:
     result = library._readiness(config)
 if operation == 'initialize': result = {'config': config, 'readiness': result}

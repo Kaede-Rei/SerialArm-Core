@@ -1,37 +1,39 @@
 'use strict';
 
 const studioModelHardwareTools = {
-    model: ['model', '检查模型图层、关节边界和惯量，离线预览姿态', 'Inspect layers, joint limits, and inertia, and preview poses offline'],
-    geometry: ['geometry', '标定工具尖端位置，或测试重复到位', 'Calibrate the tool tip or test repeat positioning'],
+    model: ['model', '检查连杆、坐标系与质量属性', 'Inspect layers, joint limits, and inertia, and preview poses offline'],
+    geometry: ['geometry', '标定工具尖端，复核重复到位情况', 'Calibrate the tool tip or test repeat positioning'],
     'geometry:fixed': ['geometry', '以多组姿态接触同一固定点，拟合针尖偏移并独立验证', 'Fit the tip offset from multiple poses at a fixed point, then validate on independent poses'],
     'geometry:repeat': ['workbench', '录制撤离轨迹，检查重复返回触点的表现', 'Record a withdrawal and check repeat returns to contact'],
-    'calibration:teaching': ['calibration', '采集可供各标定工具复用的示教轨迹', 'Record a trajectory for use across calibration tools'],
-    'calibration:gravity': ['model', '拟合、核对并导出重力模型候选', 'Fit, review, and export a gravity model candidate'],
-    'calibration:dynamics': ['parameters', '从采样记录辨识动力学并比较候选', 'Identify dynamics from recorded samples and compare candidates'],
+    'calibration:teaching': ['calibration', '从示教轨迹采集标定数据', 'Record a trajectory for use across calibration tools'],
+    'calibration:gravity': ['model', '拟合并比较重力参数', 'Fit, review, and export a gravity model candidate'],
+    'calibration:dynamics': ['parameters', '以采样轨迹比较动力学候选模型', 'Identify dynamics from recorded samples and compare candidates'],
     'calibration:gravity_consistency': ['model', '核对 CSP 路径上的重力模型一致性', 'Check gravity model consistency on the CSP path'],
     'hardware:driver': ['hardware', '选择驱动，查看总线和执行路径参数', 'Select a driver and inspect buses and execution settings'],
     'hardware:mapping': ['geometry', '逐关节核对执行器地址、方向、比例与零位', 'Check actuator address, direction, ratios, and zero by joint'],
     diagnostics: ['diagnostics', '检查资源和连接状态，查看当前会话反馈', 'Check resources and connection status, and inspect session feedback'],
 };
 
+function studioCatalogEntry(key, summary, status='') {
+    return `<button type="button" class="studio-directory-link studio-catalog-entry" data-studio-route="${key}" ${studioNavigationLocked(key)?'disabled':''}>
+        <span class="studio-catalog-icon">${wbIcon(workbenchNavigation.glyphs[key])}</span>
+        <span class="studio-catalog-label"><strong>${esc(studioPageLabel(key))}</strong><small>${esc(summary)}</small></span>${status}${wbIcon('arrow-right')}
+    </button>`;
+}
+function studioCatalog(route, groups, css='') {
+    return `<section class="studio-catalog ${css}" data-studio-catalog="${route}">
+        ${groups.map(([title,items])=>`<section class="studio-catalog-explore"><h2>${title}</h2>${items.join('')}</section>`).join('')}
+        ${workbenchNavigation.recent(route)}</section>`;
+}
 function studioModelHardwareDirectoryHtml(route, children) {
     if (!['models','geometry','hardware'].includes(route)) return '';
-    const routes = children.map(([key]) => key);
-    const entry = (key, featured = false) => {
-        const [symbol, zh, en] = studioModelHardwareTools[key];
-        return `<button type="button" class="studio-directory-link studio-catalog-entry ${featured ? 'studio-catalog-featured' : ''}" data-studio-route="${key}" ${studioNavigationLocked(key) ? 'disabled' : ''}>
-            <span class="studio-catalog-icon">${icon(symbol)}</span><span class="studio-catalog-label"><strong>${esc(studioPageLabel(key))}</strong><small>${esc(busyText(zh,en))}</small></span>${icon('arrow')}
-        </button>`;
-    };
-    let body;
-    if (route === 'models') {
-        const tools = routes.filter(key => key.startsWith('calibration:'));
-        body = `<div class="studio-catalog-explore">${entry('model',true)}${entry('geometry')}</div>
-            <section class="studio-catalog-workflows"><h2>${busyText('标定任务','Calibration tasks')}</h2><div class="studio-catalog-grid">${tools.map(key => entry(key)).join('')}</div></section>`;
-    } else {
-        body = `<div class="${route === 'hardware' ? 'studio-catalog-grid' : 'studio-catalog-explore'}">${routes.map(key => entry(key)).join('')}</div>`;
-    }
-    return `<section class="studio-catalog" data-studio-catalog="${route}">${body}</section>`;
+    const routes=children.map(([key])=>key);
+    const entry=key=>studioCatalogEntry(key,busyText(...studioModelHardwareTools[key].slice(1)));
+    if(route==='models')return studioCatalog(route,[
+        [busyText('模型检查','Model inspection'),[entry('model'),entry('geometry')]],
+        [busyText('标定与辨识','Calibration and identification'),routes.filter(key=>key.startsWith('calibration:')).map(entry)]
+    ]);
+    return studioCatalog(route,[[route==='hardware'?busyText('驱动与反馈','Drivers and feedback'):busyText('定位验证','Position checks'),routes.map(entry)]]);
 }
 
 function studioHardwareObjects(editor) {

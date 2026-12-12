@@ -330,8 +330,10 @@ input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srg
 .priority-error-card .error-technical summary { font-size:12px; color: var(--muted); }
 .priority-error-card .error-technical pre { max-height: 34vh; overflow: auto; }
 /* Native dialogs reverse from the current presentation; closing never locks input. */
-[data-studio-content-enter] { opacity:calc(.88 + .12 * var(--studio-content-progress,1)); translate:0 calc((1 - var(--studio-content-progress,1)) * 6px); will-change:opacity,translate; }
-@media(prefers-reduced-motion:reduce) { [data-studio-content-enter] { opacity:1; translate:none; } }
+@property --studio-content-progress { syntax:"<number>"; inherits:false; initial-value:1 }
+[data-studio-content-enter] { opacity:calc(.72 + .28 * var(--studio-content-progress,1)); will-change:opacity }
+#page[data-studio-content-enter] { opacity:var(--studio-content-progress,1) }
+@media(prefers-reduced-motion:reduce) { #page[data-studio-content-enter], [data-studio-content-enter] { opacity:1 } }
 .studio-dialog,.project-sheet {
   opacity:0; transform:translateY(6px) scale(.99);
   transition:opacity 160ms var(--motion-ease),transform 180ms var(--motion-ease),display 180ms allow-discrete,overlay 180ms allow-discrete;

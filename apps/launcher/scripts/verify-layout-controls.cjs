@@ -51,8 +51,9 @@ app.whenReady().then(async()=>{
  check(tall.height>820&&Math.abs(tall.remaining)<2,'tall parameter scrollport reaches the bottom of the window',tall);
  await js(`document.querySelector('[data-layout-action="model-focus"]').click();void 0`);
  await waitFor(()=>js(`!document.querySelector('[data-layout-preview-moving]')`),'parameter reference expansion spring');
- const large=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]'),preview=layout.querySelector('[data-workspace-preview]').getBoundingClientRect();return {expanded:layout.dataset.layoutExpanded==='true',taskHidden:!layout.querySelector('.studio-workspace-task').getClientRects().length,width:preview.width,layoutWidth:layout.clientWidth,height:preview.height};})()`);
- check(large.expanded&&large.taskHidden&&Math.abs(large.width-large.layoutWidth)<2&&Math.abs(large.height-(tall.height-tall.paddingTop-tall.paddingBottom))<2,'expanded parameter model fills the usable scrollport',large);report.states.push({tall,large});
+ // Opening the reference moves the heading into the task column
+ const large=await js(`(()=>{const layout=document.querySelector('[data-layout-ready]'),preview=layout.querySelector('[data-workspace-preview]').getBoundingClientRect();return {expanded:layout.dataset.layoutExpanded==='true',taskHidden:!layout.querySelector('.studio-workspace-task').getClientRects().length,width:preview.width,layoutWidth:layout.clientWidth,height:preview.height,top:preview.top,bottom:preview.bottom,toolbarBottom:document.querySelector('#tabs').getBoundingClientRect().bottom,windowHeight:innerHeight};})()`);
+ check(large.expanded&&large.taskHidden&&Math.abs(large.width-large.layoutWidth)<2&&Math.abs(large.top-large.toolbarBottom)<2&&Math.abs(large.bottom+tall.paddingBottom-large.windowHeight)<2,'expanded parameter model fills the usable scrollport',large);report.states.push({tall,large});
  win.setContentSize(1440,1100);
  const pane=async name=>{
   const axis=name==='referenceHeight'?'y':'x',sign=['inspector','referenceHeight'].includes(name)||(name==='reference'&&await js(`document.querySelector('[data-layout-ready]').dataset.layoutPosition==='right'`))?-1:1;
@@ -65,12 +66,15 @@ app.whenReady().then(async()=>{
   await mouse('mouseMove',point);await mouse('mouseDown',point,{button:'left',clickCount:1});await mouse('mouseMove',moved);await mouse('mouseUp',moved,{button:'left',clickCount:1});
   const committed=await value(name);check(committed.value===before.value+change,name+' release retains width',committed);
   const persisted=await js(`JSON.parse(localStorage.getItem('serialarm-studio-layout-v1')).widths['${name}']`);check(persisted===committed.value,name+' released width persists',persisted);
-  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:208,tree:224,inspector:288,reference:360,referenceHeight:240}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
+  await key('Home');const home=await value(name);check(home.value===Math.max(home.min,Math.min(home.max,{nav:208,tree:224,inspector:350,reference:420,referenceHeight:334}[name])),name+' Home resets the panel size',home);const direction=home.value+8<=home.max?1:-1;
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'));const small=await value(name);check(small.value===home.value+direction*8,name+' arrow adjusts eight pixels',{home,small});
   await key(axis==='y'?(direction*sign>0?'ArrowDown':'ArrowUp'):(direction*sign>0?'ArrowRight':'ArrowLeft'),['shift']);const fast=await value(name);check(fast.value===Math.max(fast.min,Math.min(fast.max,small.value+direction*24)),name+' Shift arrow adjusts twenty-four pixels',{small,fast});await key('Home');
   report.panes.push({name,before,during,cancelled,committed,home,small,fast});
  };
- await set('model');await js('window.layoutInitialView=modelView;window.layoutInitialCanvas=modelView.canvas;void 0');
+ await set('model');
+ await js(`if(document.querySelector('[data-layout-model]')?.dataset.layoutTree==='false')document.querySelector('[data-layout-action="tree"]').click();void 0`);
+ await settle();
+ await js('window.layoutInitialView=modelView;window.layoutInitialCanvas=modelView.canvas;void 0');
  for(const name of ['nav','tree','inspector'])await pane(name);
  check(await js('modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas'),'model pane resizing preserves renderer and canvas');
  // Model selection spans the row; the frame toggle keeps its own action.
@@ -95,6 +99,69 @@ app.whenReady().then(async()=>{
  check(await js(`!document.querySelector('.control-fine-control #workbench-speed')&&!!document.querySelector('.control-execution-panel #workbench-speed')`),'global speed belongs to the execution panel, outside single-joint fine control');
  check(await js(`document.querySelector('.control-execution-panel').innerText.includes('全部关节')`),'speed scope explicitly covers all joints');
  await pane('reference');
+ // Sample real animation frames, including an interruption. An empty hidden box
+ // is a valid start, and the WebGL backing store must not shrink on the way out.
+ const previewMotion=async dock=>{
+  const result=await js(`(async()=>{
+   const p=document.querySelector('[data-workspace-preview]'), toggle=document.querySelector('[data-layout-action="preview-toggle"]');
+   const data={},axis=${JSON.stringify(dock)}==='side'?'left':'top';
+   const read=()=>{
+    const r=p.getBoundingClientRect(), canvas=p.querySelector('canvas');
+    return {position:r[axis],left:r.left,top:r.top,opacity:Number(getComputedStyle(p).opacity),open:p.open,inert:p.inert,
+     size:[r.width,r.height],canvas:canvas&&[canvas.width,canvas.height],
+     moving:p.hasAttribute('data-layout-preview-moving'),expanded:toggle.getAttribute('aria-expanded')};
+   };
+   const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+   for (const action of ['close','open','reverse']){
+    const samples=data[action]=[read()];
+    toggle.click();samples.push(read());
+    for(let i=0;i<160&&p.hasAttribute('data-layout-preview-moving');i++){
+     await frame();const value=read();samples.push(value);
+     if(action==='reverse'&&!value.open&&value.moving&&value.opacity<.85){
+      toggle.click();data.turn=[value,read()];
+      // A second interruption must not reapply the old transform when closing
+      toggle.click();data.turnBack=read();
+      toggle.click();
+     }
+    }
+    await frame();
+   }
+   const reduced=document.documentElement.dataset.reduceMotion;
+   document.documentElement.dataset.reduceMotion='true';
+   toggle.click();data.reducedClose=read();
+   toggle.click();data.reducedOpen=read();
+   if(reduced===undefined)delete document.documentElement.dataset.reduceMotion;
+   else document.documentElement.dataset.reduceMotion=reduced;
+   return data;
+  })()`);
+  for(const action of ['close','reverse']){
+   const [before,first]=result[action];
+   check(first.moving&&Math.abs(first.left-before.left)<1&&Math.abs(first.top-before.top)<1&&
+     Math.abs(first.opacity-before.opacity)<.01,dock+' '+action+' starts at the visible dock before any spring travel',{before,first});
+  }
+  for(const action of ['close','open']){
+   const samples=result[action], frames=samples.filter(v=>v.moving),shown=action==='open';
+   const first=frames[0], last=frames.at(-1), resting=samples.at(-1);
+   check(frames.length>2&&frames.some(v=>v.opacity>.05&&v.opacity<.95)&&
+     (shown?first.position-last.position:last.position-first.position)>8&&
+     frames.every(v=>v.open===shown&&v.inert!==shown&&v.expanded===String(shown))&&
+     !resting.moving&&resting.open===shown,dock+' '+action+' has visible intermediate frames and immediate control state',samples);
+   const stores=new Set(frames.filter(v=>v.canvas).map(v=>v.canvas.join()));
+   check(frames.every(v=>Math.abs(v.size[0]-first.size[0])<1&&Math.abs(v.size[1]-first.size[1])<1)&&stores.size===1,
+      dock+' '+action+' keeps the model and WebGL viewport at their natural sizes',samples);
+  }
+  const [before,after]=result.turn||[];
+  check(before&&Math.abs(before.opacity-after.opacity)<.01&&Math.abs(before.position-after.position)<1&&
+      result.reverse.at(-1).open&&!result.reverse.at(-1).moving,dock+' reversal continues from its visible frame',result.turn);
+  check(!result.turnBack.open&&Math.abs(result.turnBack.position-after.position)<1&&Math.abs(result.turnBack.opacity-after.opacity)<.01,
+      dock+' interrupted opening starts to close without a second jump',{after,turnBack:result.turnBack});
+  check(!result.reducedClose.open&&!result.reducedClose.moving&&result.reducedOpen.open&&!result.reducedOpen.moving,
+      dock+' reduced motion goes straight to each endpoint');
+  await settle();
+  report.states.push({dock,previewMotion:result});
+ };
+ await previewMotion('side');
+
  await js('document.querySelector("#control-settings").open=true;void 0');await settle();
  const executionPathMarker=()=>js(`(()=>{
   const selected=document.querySelector('[data-reference-behavior="MIT"][aria-pressed="true"]');
@@ -110,6 +177,7 @@ app.whenReady().then(async()=>{
  const bottomPathMarker=await executionPathMarker();
  check(bottomPathMarker.width>sidePathMarker.width+40&&fitsExecutionPath(bottomPathMarker),'execution path marker follows the wider MIT button after docking below',bottomPathMarker);
  report.states.push({sidePathMarker,bottomPathMarker});
+ await previewMotion('bottom');
  await pane('referenceHeight');
  // Exercise the actual smallest permitted bottom dock, not only the remembered
  // Home height; the full canvas must fit inside the clipped preview body.
@@ -121,10 +189,13 @@ app.whenReady().then(async()=>{
  report.states.push({minimumDock});
  check(minimumDock.viewport.bottom<=minimumDock.body.bottom+1&&minimumDock.canvas.bottom<=minimumDock.body.bottom+1&&minimumDock.viewport.top>=minimumDock.body.top-1,'minimum bottom dock contains the complete model canvas',minimumDock);
  await key('Home');
- for(const action of ['model-focus','model-focus','dock']){await js(`document.querySelector('[data-layout-action="${action}"]').click();void 0`);await settle();}
+ for(const action of ['model-focus','model-focus','dock']){
+  await js(`document.querySelector('[data-layout-action="${action}"]').click();void 0`);await settle();
+  await waitFor(()=>js('!document.querySelector("[data-layout-task-moving],[data-layout-preview-moving]")'),'panel animation settles');
+ }
  check(await js('modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas'),'docking and expanding preserve renderer and canvas');
  check(await js('document.querySelector("#workbench-speed").value==="31"&&state.speedScale===.31'),'panel operations retain the edited global speed');
- await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center"});void 0');await settle();
+ await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center",behavior:"instant"});void 0');await settle();
  check(await js('(()=>{const a=document.querySelector(".control-fine-control").getBoundingClientRect(),b=document.querySelector(".control-execution-panel").getBoundingClientRect(),v=document.querySelector("#workbench-speed").getBoundingClientRect();return a.bottom<=b.top&&v.top>=0&&v.bottom<=innerHeight;})()'),'fine adjustment and global execution occupy separate, reachable blocks');
  fs.writeFileSync(path.join(output,'global-execution-controls.png'),(await win.webContents.capturePage()).toPNG());
  await js('document.querySelector("#control-settings").open=true;void 0');
@@ -135,6 +206,16 @@ app.whenReady().then(async()=>{
   const measured=await js(`(()=>{const v=modelView.container.getBoundingClientRect(),p=document.querySelector('.workbench-task').getBoundingClientRect(),s=document.querySelector('.studio-page-body').getBoundingClientRect(),root=document.querySelector('[data-layout-ready]'),m=document.querySelector('[data-workspace-preview]').getBoundingClientRect();return {width:innerWidth,dock:root.dataset.layoutDock,modelWidth:v.width,canvasHeight:v.height,modelHeight:m.height,canvasContained:v.top>=document.querySelector('.workspace-preview-body').getBoundingClientRect().top-1&&v.bottom<=document.querySelector('.workspace-preview-body').getBoundingClientRect().bottom+1,modelVisible:m.top>=s.top-1&&m.bottom<=s.bottom+1,separate:root.dataset.layoutDock==='bottom'?p.bottom<=m.top:m.right<=p.left||p.right<=m.left,overflow:document.documentElement.scrollWidth>innerWidth};})()`);
   check(task.height>=200&&task.visible>=180&&task.startsInView&&(task.visible>=task.height-1||task.canScroll),'task starts in the viewport and remains reachable at '+width,task);
   check(measured.modelWidth>=200&&measured.modelHeight>=170&&measured.canvasHeight>=180&&measured.canvasContained&&measured.modelVisible&&measured.separate&&!measured.overflow,'model reaches the viewport with its canvas contained at '+width,measured);
+  const axes=await js(`(()=>{
+   const group=document.querySelector('#refLower .ref-axes'),bounds=group.getBoundingClientRect();
+   const buttons=[...group.querySelectorAll('[data-ref-axis]')];
+   return {count:buttons.length,expected:state.modelData.native.config.joint_names.length,
+    fit:group.clientWidth>0&&group.scrollWidth<=group.clientWidth+1&&buttons.every(button=>{
+     const rect=button.getBoundingClientRect();
+     return rect.width>0&&rect.left>=bounds.left-1&&rect.right<=bounds.right+1;
+    })};
+  })()`);
+  check(axes.count===axes.expected&&axes.fit,'all model reference joints fit without horizontal scrolling at '+width,axes);
   if (width===1440) {
    const follow=await js(`(()=>{
     const scroll=document.querySelector('.studio-page-body'),panel=document.querySelector('[data-workspace-preview]'),task=document.querySelector('.workbench-task');

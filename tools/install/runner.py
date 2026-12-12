@@ -1,5 +1,6 @@
 """Installation execution. Commands are argv arrays; no user-controlled shell code"""
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import codecs
 import fcntl
@@ -17,7 +18,8 @@ import sys
 import tempfile
 import time
 
-from provenance import installed_content, native_inputs, recovery_command
+from provenance import (check_profile_paths, installed_content, native_inputs, profile_defaults,
+                        profile_hashes, recovery_command)
 
 
 class InstallError(RuntimeError):
@@ -36,13 +38,92 @@ def atomic_write(path, text):
             os.unlink(name)
 
 
+def replace_profile(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        shutil.copy2(source, temporary)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def preserve_profiles(runner):
+    """Keep local edits outside the prefix during CMake install and clean rebuilds"""
+    if runner.plan.robot != 'dm_arm':
+        yield
+        return
+    root, prefix, state = runner.root.resolve(), runner.prefix, runner.state
+    if prefix.parent != root / 'install/unified' or state.resolve() != root / '.install':
+        raise InstallError('内置配置安装路径不在当前工作区')
+    defaults = profile_defaults(root)
+    check_profile_paths(prefix, defaults, ros2=runner.plan.ros2, allow_missing=True)
+    incoming = profile_hashes(defaults)
+    # The active manifest may refer to another preset, e.g. a build without RL
+    record = state / f'profile-defaults-{prefix.name}.json'
+    if record.is_symlink():
+        raise InstallError(f'内置配置记录不能是符号链接：{record}')
+    try:
+        previous = json.loads(record.read_text()) if record.is_file() else {}
+    except ValueError as error:
+        raise InstallError(f'内置配置记录无法读取：{record}') from error
+    if not isinstance(previous, dict):
+        raise InstallError(f'内置配置记录无效：{record}')
+    # v0.6.3 predates the per-prefix receipt and has no Seeed catalogue entries
+    previous.setdefault('share/serial_arm_robot_profiles/config/robot_profiles.yaml',
+                        'd7d5b9140f38478737f0be7698a252b3f97c0b2648e13bb832e570592a8316d1')
+    backup = Path(tempfile.mkdtemp(prefix=f'profiles-{prefix.name}-', dir=state))
+    saved = {}
+    for name in defaults:
+        path = prefix / name
+        if path.is_file():
+            saved[name] = backup / name
+            saved[name].parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, saved[name])
+    original = profile_hashes(saved)
+    # Preserve any difference from an unknown baseline conservatively
+    edited = {name for name, value in original.items()
+              if value != previous.get(name, incoming[name]) and value != incoming[name]}
+    completed = False
+    try:
+        yield
+        check_profile_paths(prefix, defaults, ros2=runner.plan.ros2)
+        if profile_hashes(defaults) != incoming:
+            raise InstallError('安装期间内置配置发生变化，请重新执行安装')
+        completed = True
+    finally:
+        # Restore before verifying or committing the new installation
+        # Keep the private backup for recovery if any replacement itself fails
+        failures = []
+        for name, source in defaults.items():
+            if not completed and name not in saved:
+                continue
+            try:
+                check_profile_paths(prefix, {name: source}, ros2=runner.plan.ros2, allow_missing=True)
+                target = prefix / name
+                desired = saved[name] if not completed or name in edited else source
+                # Replace the link itself so later GUI edits cannot write through to the checkout
+                if target.is_symlink() or not target.is_file() or target.read_bytes() != desired.read_bytes():
+                    replace_profile(desired, target)
+            except OSError as error:
+                failures.append(f'{name}: {error}')
+        if failures:
+            raise InstallError(f'部分配置无法恢复，已保留备份 {backup}\n' + '\n'.join(failures))
+        shutil.rmtree(backup)
+    atomic_write(record, json.dumps(incoming, indent=2) + '\n')
+    if edited:
+        print('已保留本地内置配置：' + '、'.join(sorted(edited)), flush=True)
+
+
 def rosdep_failure_hint(message):
     """Return actionable advice without silently bypassing unresolved dependencies"""
     lower = message.lower()
     if "package version" in lower or "version conventions" in lower:
         return (
-            "先检查 package.xml 的 <version> 是否为 0.6.1 这样的 X.Y.Z 数字格式，"
-            "不要写 Git Tag 格式 v0.6.1"
+            "先检查 package.xml 的 <version> 是否为 1.2.3 这样的 X.Y.Z 数字格式，"
+            "不要写 Git Tag 格式 v1.2.3"
         )
     if (
         "cannot locate rosdep definition" in lower
@@ -680,9 +761,12 @@ class Runner:
             python_executable=str(self.python) if self.python else None,
         )
         manifest.update(getattr(self, "gui_state", {}))
+        defaults = profile_defaults(self.root) if self.plan.robot == "dm_arm" else {}
+        check_profile_paths(self.prefix, defaults, ros2=self.plan.ros2)
         manifest["native_receipt"] = {
             **self.native_inputs,
-            "installed_sha256": installed_content(self.prefix),
+            "profile_defaults": profile_hashes(defaults),
+            "installed_sha256": installed_content(self.prefix, defaults),
         }
         # Stable entry loads the setup selected by the committed manifest
         entry = self.state / "setup.bash"
@@ -773,7 +857,6 @@ def install(plan):
         atomic_write(runner.state / "last_attempt.json", json.dumps(attempt, indent=2))
         try:
             runner.preflight()
-            runner.clean_configuration()
             if plan.gui_only:
                 from gui import install_gui
 
@@ -804,10 +887,12 @@ def install(plan):
                 )
             else:
                 runner.native_inputs = native_inputs(runner.root, plan.describe())
-                if plan.ros2:
-                    runner.ros()
-                else:
-                    runner.native()
+                with preserve_profiles(runner):
+                    runner.clean_configuration()
+                    if plan.ros2:
+                        runner.ros()
+                    else:
+                        runner.native()
                 if plan.rl:
                     runner.robotics_library()
                 setup_text = runner.verify()

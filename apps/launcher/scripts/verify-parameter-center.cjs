@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawnSync}=require('node:child_process');
 const {app,BrowserWindow}=require('electron');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
+app.commandLine.appendSwitch('force-device-scale-factor','1');
 const out=fs.mkdtempSync(path.join(os.tmpdir(),'serialarm-parameter-center-'));
 const fixture=buildFixture(path.join(out,'fixture'));
 const dataPath=path.join(fixture.directory,'data.json'),data=JSON.parse(fs.readFileSync(dataPath));
@@ -16,6 +17,58 @@ preload=preload.replace("if(name==='status')",`if(['profile_editor_save','profil
 fs.writeFileSync(fixture.preload,preload);
 const renderScript=fs.readFileSync(path.join(__dirname,'render-studio-ui.cjs'),'utf8');
 const scene=renderScript.slice(renderScript.indexOf('function setScene('),renderScript.indexOf('function snapshot('));
+async function verifyReviewLayout(width,height){
+ const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ const check=(ok,message)=>{if(!ok)throw Error(width+'×'+height+' '+message);};
+ const rect=node=>node.getBoundingClientRect();
+ const exposed=node=>{
+  const {x,y,width,height}=rect(node);
+  return node.contains(document.elementFromPoint(x+width/2,y+height/2));
+ };
+ await frame();
+ check(innerWidth===width&&innerHeight===height,'Unexpected viewport '+innerWidth+'×'+innerHeight);
+ Object.assign(state,{profileCenterView:'edit',profileSearchQuery:'',profileReviewSelection:null,profileRawInputs:{},profileFieldErrors:{}});
+ setScene('parameters-hardware','light');
+ document.documentElement.dataset.reduceMotion='true';
+ const {core,joint_names}=state.profileEditor;
+ for(const joint of joint_names){
+  core.control.controller.rigid.kp[joint]+=1;
+  core.control.controller.rigid.kd[joint]+=1;
+  core.model.gravity_scale[joint]+=.01;
+ }
+ render();bindProfileCenter();
+ document.querySelector('[data-profile-review]').click();
+ await document.fonts.ready;await frame();
+ const footer=document.querySelector('.profile-review-footer'),table=document.querySelector('.profile-review-table');
+ const rows=table.tBodies[0].rows,scrollport=profileScrollport();
+ check(rows.length>=12&&scrollport.scrollHeight>scrollport.clientHeight,'Expected a scrollable review');
+ const gaps=()=>{
+  const box=rect(footer),label=rect(footer.querySelector('span')),save=rect(footer.querySelector('[data-profile-save-selected]'));
+  return [Math.min(label.left,save.left)-box.left,box.right-Math.max(label.right,save.right),Math.min(innerHeight,box.bottom)-Math.max(label.bottom,save.bottom)];
+ };
+ const start=gaps();
+ const first=rows[0].querySelector('[data-profile-review-field]');
+ const left=rect(first).left-rect(table).left;
+ check(exposed(first),'First review checkbox is covered');
+ const last=rows[rows.length-1].querySelector('[data-profile-revert]');
+ scrollport.scrollTop=scrollport.scrollHeight;
+ table.parentElement.scrollLeft=table.parentElement.scrollWidth;
+ await frame();
+ const end=gaps(),right=rect(table).right-rect(last).right;
+ const result={width,height,rows:rows.length,start,end,left,right,clearance:rect(footer).top-rect(last).bottom};
+ const details=JSON.stringify(result);
+ for(const [l,r,b] of [start,end])check(l>=12&&r>=12&&b>=10,'Review footer insets '+details);
+ for(const row of [table.tHead.rows[0],rows[0],rows[rows.length-1]]){
+  const firstCell=getComputedStyle(row.firstElementChild),lastCell=getComputedStyle(row.lastElementChild);
+  check(parseFloat(firstCell.paddingLeft)>=12&&parseFloat(lastCell.paddingRight)>=12,'Review cell insets '+details);
+ }
+ check(left>=12&&right>=12,'Review table insets '+details);
+ check(result.clearance>=0&&rect(last).right<=innerWidth&&exposed(last),'Final review action is clipped '+details);
+ check(exposed(footer.querySelector('[data-profile-save-selected]')),'Save action is covered '+details);
+ document.querySelector('[data-profile-review-close]').click();await frame();
+ check(document.querySelector('[data-profile-review]')&&!document.querySelector('.profile-review-footer'),'Back to editing');
+ return result;
+}
 app.setPath('userData',path.join(out,'userdata'));
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1440,height:900,frame:false,show:false,webPreferences:{preload:fixture.preload,sandbox:false,offscreen:true,backgroundThrottling:false}});
@@ -39,7 +92,7 @@ app.whenReady().then(async()=>{
    assert(document.querySelector('.profile-review-empty')&&!document.querySelector('[data-profile-review-all],[data-profile-save-selected]'),'An empty review shows no selection or save controls');
    assert(!document.querySelector('.setup-inspector,[data-profile-review]')&&document.querySelector('[data-profile-review-close]'),'Review keeps editing controls out of its workspace');
    assert(document.activeElement===document.querySelector('.profile-review .section-title'),'Opening review focuses its heading');
-   assert(window.serialArmStudio.motionReduced()||document.querySelector('.profile-review[data-studio-content-enter]'),'Review body uses the content spring');
+   assert(window.serialArmStudio.motionReduced()||document.querySelector('#page[data-studio-content-enter] .profile-review')&&!document.querySelector('#page [data-studio-content-enter]'),'Review enters as one page');
    document.querySelector('[data-profile-review-close]').click();bindProfileCenter();
    assert(document.activeElement===document.querySelector('[data-profile-review]')&&document.querySelector('.setup-inspector'),'Returning from review restores editing controls and focus');
    switchProfileGroup('safety');
@@ -50,7 +103,7 @@ app.whenReady().then(async()=>{
    groupReview.focus({preventScroll:true});
    document.documentElement.dataset.reduceMotion='true';
    groupReview.click();
-   assert(!document.querySelector('.profile-review[data-studio-content-enter]'),'Reduced motion settles review without animating');
+   assert(!document.querySelector('[data-studio-content-enter]'),'Reduced motion settles review without animating');
    document.querySelector('[data-profile-review-close]').click();
    assert(Math.abs(profileScrollport().scrollTop-editorScroll)<2&&document.activeElement===document.querySelector('[data-profile-save-group]'),'Back to editing restores the original scroll and control');
    delete document.documentElement.dataset.reduceMotion;
@@ -112,6 +165,11 @@ app.whenReady().then(async()=>{
    assert(added.length===2&&added.every(item=>item.group==='motion'),'Added parameter blocks produce exact field changes in the right group');
    return {groups:7,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true,hexIdSave:true};
   })()`);
-  console.log(JSON.stringify({out,...value}));win.destroy();app.quit();
+  const layouts=[];
+  for(const [width,height] of [[1000,720],[1800,960]]){
+   win.setContentSize(width,height);
+   layouts.push(await win.webContents.executeJavaScript(scene+';('+verifyReviewLayout+')('+width+','+height+')'));
+  }
+  console.log(JSON.stringify({out,...value,layouts}));win.destroy();app.quit();
  }catch(error){console.error(error);win.destroy();app.exit(1);}
 });
