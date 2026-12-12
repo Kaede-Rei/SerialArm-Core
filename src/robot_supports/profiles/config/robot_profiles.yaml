@@ -23,3 +23,29 @@ profiles:
       config: config/ros2_controllers.yaml # controller_manager 配置
     moveit:
       package: dm_arm_with_gripper  # 当前 Profile 使用的 MoveIt 配置包
+
+  Seeed-B601-DM:
+    core:
+      package: seeed_b601_dm_description
+      config: config/core/Seeed-B601-DM.yaml
+    hardware:
+      plugin: serial_arm_hardware_damiao
+      config_package: seeed_b601_dm_description
+      config: config/hardware.yaml
+    description:
+      package: seeed_b601_dm_description
+      urdf: model/urdf/ReBot_Arm_DM.urdf
+      srdf: model/urdf/ReBot_Arm_DM.srdf
+
+  Seeed-B601-DM-Soft:
+    core:
+      package: seeed_b601_dm_description
+      config: config/core/Seeed-B601-DM-Soft.yaml
+    hardware:
+      plugin: serial_arm_hardware_damiao
+      config_package: seeed_b601_dm_description
+      config: config/hardware_soft.yaml
+    description:
+      package: seeed_b601_dm_description
+      urdf: model/urdf/ReBot_Arm_DM_Soft_Gripper.urdf
+      srdf: model/urdf/ReBot_Arm_DM_Soft_Gripper.srdf

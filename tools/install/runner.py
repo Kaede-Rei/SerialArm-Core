@@ -598,7 +598,7 @@ class Runner:
                 source=candidate,
             )
         if self.plan.robot == "dm_arm":
-            for package in ("serial_arm_robot_profiles", "dm_arm_description"):
+            for package in ("serial_arm_robot_profiles", "dm_arm_description", "seeed_b601_dm_description"):
                 if not (self.prefix / "share" / package).is_dir():
                     raise InstallError(f"缺少机器人资源：{package}")
         return candidate.read_text()
@@ -625,7 +625,7 @@ class Runner:
             ],
             gui=False,
             gui_requested=self.plan.gui,
-            robot_supports=[self.plan.robot] if self.plan.robot != "none" else [],
+            robot_supports=["dm_arm", "seeed_b601_dm"] if self.plan.robot == "dm_arm" else [],
             ros_setup=str(self.ros_setup) if self.plan.ros2 else None,
             native_library_paths=self.dependency_library_paths(),
             workspace_setup=str(setup_path),

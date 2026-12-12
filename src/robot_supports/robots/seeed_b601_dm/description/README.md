@@ -1,0 +1,36 @@
+# Seeed B601-DM
+
+默认使用 `Seeed-B601-DM` 与标准夹爪，工具坐标系为 `end_link`，安装软指时可选 `Seeed-B601-DM-Soft` 与估算的 `soft_gripper_tcp`，两个 Profile 对应同一类设备，分别保存配置与验收记录，切换前断开原会话
+
+两个版本只控制从 `base_link` 出发的 `joint1` 至 `joint6`，动力学将夹指锁在中立位，模型不会随实机开度更新，夹爪电机 7 不参与主臂控制，未配置 ROS2 Control 或 MoveIt 入口
+
+初次打开为离线模式，增益来自各自 URDF 的名义惯量，零偏与映射是待核对的初值，重力未验收，停放未启用，连接设备前需核对实际装配、设备路径、反馈 ID、编码量程、方向、零位和动作限制
+
+## 电机与量程
+
+两版均按 [Seeed B601-DM 的 V4 物料清单](https://github.com/Seeed-Projects/reBot-DevArm/blob/15a080e22dd70275007104c50e4ba69719f5afb7/hardware/reBot_B601_DM/readme.md) 配置，J1–J3 的目标型号为 [DM-J4340P-2EC V1.1](https://www.damiaokeji.com/index.php?c=show&id=134)，J4–J6 为 DM4310，版本来自目标配置，软件未自动识别实机型号
+
+| 关节 | 离线型号 | PMAX（rad） | VMAX（rad/s） | TMAX（N·m） |
+| --- | --- | ---: | ---: | ---: |
+| J1–J3 | [DM4340P](https://files.seeedstudio.com/wiki/robotics/projects/rebot_arm/DM4340P_Default_Parameters.txt) | 12.5 | 10 | 28 |
+| J4–J6 | [DM4310](https://files.seeedstudio.com/wiki/robotics/projects/rebot_arm/DM4310_Default_Parameters.txt) | 12.5 | 30 | 10 |
+
+表中为 Seeed 参数快照提供的协议编解码初值，连接时逐轴读取设备量程，实际执行还受 URDF、硬件能力和控制策略共同约束，例如 J1–J3 的协议 TMAX 为 28 N·m，目标型号的标称峰值扭矩为 40 N·m，模型中的关节力矩上限为 27 N·m，不能用物理峰值替换协议量程或上调控制限值
+
+## 模型来源与修改
+
+Hardware Design © 2026 Seeed Studio Co., Ltd
+
+- 标准模型原样取自 [Seeed reBot-DevArm 的 DM 目录](https://github.com/Seeed-Projects/reBot-DevArm/tree/15a080e22dd70275007104c50e4ba69719f5afb7/Rebot_Arm_description/DM)，两份 URDF 共用内容相同的网格，仅收录实际引用的文件
+- 软指模型由本项目于 2026-11-29 在上述标准模型基础上按 [Seeed 软指装配资料](https://github.com/Seeed-Projects/reBot-DevArm/tree/15a080e22dd70275007104c50e4ba69719f5afb7/hardware/reBot_B601_DM/3D_Printed_Parts/Soft_Gripper) 修改，替换夹指网格与惯量，增加固定 TCP，2026-12-12 加入两版配置与碰撞排除对，模型和衍生文件使用随附的 [CERN-OHL-W-2.0](LICENSE-CERN-OHL-W-2.0.txt)
+- 软指以三孔定位并假设安装面与原夹指根部重合，PLA 安装座按实心、TPU95 软指按 30% 等效填充估算，包含滑块与紧固件后约 70.029 g/侧，刚性碰撞模型未模拟形变，详细假设与源文件摘要见 [惯量估算](model/inertial-estimates.json)
+- `soft_gripper_tcp` 在 `end_link` 中估算为 `[-0.13, 0, 0] m`，实际装配、行程、工作点与负载需要测量后校正
+- 电机分组和反馈 ID 参考 [Seeed 控制示例](https://github.com/Seeed-Projects/reBotArm_control_py/blob/131dcf2c252802be54903e3f14c3222e16ce4125/config/rebotarm_dm.yaml)，可用 `--serial-port` 覆盖默认设备
+
+## 碰撞模型
+
+两个版本均排除底座至 `link5` 沿途的五对相邻装配接触，保留底座与 `link2`、`link3` 的非相邻干涉检测，不按姿态样本批量忽略碰撞
+
+标准版另排除左右滑块与夹爪底座的导轨接触，左右夹指在中立位的交叉齿条网格仍有重叠，保留该提示
+
+软指版的安装座和分段凸包与 `end_link`、`link6` 都有重叠，夹指与底座之间的接触不只发生在滑块，因此保留这四对提示，需按实物复核安装方向与间隙

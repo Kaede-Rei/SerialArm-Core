@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<package format="3">
+    <name>seeed_b601_dm_description</name>
+    <version>0.6.4</version>
+    <description>Seeed B601-DM standard and soft-finger six-axis arm models and profiles</description>
+    <maintainer email="kaerei86@gmail.com">kaede-rei</maintainer>
+    <license>GPL-3.0-only</license>
+    <license>CERN-OHL-W-2.0</license>
+
+    <buildtool_depend>ament_cmake</buildtool_depend>
+
+    <export>
+        <build_type>ament_cmake</build_type>
+    </export>
+</package>

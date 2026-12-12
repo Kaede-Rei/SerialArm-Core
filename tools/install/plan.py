@@ -67,7 +67,7 @@ class Plan:
             names += ['serial_arm_robot_profiles', 'serial_arm_ros2_control']
         if self.robot == 'dm_arm':
             names += ['serial_arm_protocol_damiao_usb2can', 'serial_arm_hardware_damiao',
-                      'serial_arm_robot_profiles', 'dm_arm_description']
+                      'serial_arm_robot_profiles', 'dm_arm_description', 'seeed_b601_dm_description']
         if self.moveit:
             names += ['dm_arm_with_gripper']
         return list(dict.fromkeys(names))

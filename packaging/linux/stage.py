@@ -72,13 +72,13 @@ def read_manifest(root, with_ros2=False):
     if bool(data.get('ros2')) != bool(with_ros2):
         fail('Installation adapter selection differs from the release target; use --with-ros2 for the optional ROS release')
     if data.get('robot') != 'dm_arm':
-        fail('The built-in Linux release needs DM-Arm resources')
+        fail('The built-in Linux release needs DM-Arm and Seeed B601-DM resources')
     if with_ros2 and data.get('ros_distro') != 'humble':
         fail('The optional ROS adapter release targets Humble')
     if data.get('gui_status') != 'ready':
         fail('GUI installation has not been verified')
     required = {'serial_arm_core', 'serial_arm_robot_profiles', 'serial_arm_protocol_damiao_usb2can',
-                'serial_arm_hardware_damiao', 'dm_arm_description'}
+                'serial_arm_hardware_damiao', 'dm_arm_description', 'seeed_b601_dm_description'}
     if with_ros2:
         required.add('serial_arm_ros2_control')
     if data.get('moveit'):
@@ -123,6 +123,8 @@ def read_manifest(root, with_ros2=False):
             fail(f'ROS2 package resources not installed: {package}')
     if not (prefix / 'share/serial_arm_robot_profiles/config/robot_profiles.yaml').is_file():
         fail('Built-in robot_profiles.yaml was not installed')
+    if not (prefix / 'share/seeed_b601_dm_description/LICENSE-CERN-OHL-W-2.0.txt').is_file():
+        fail('Missing Seeed B601-DM model license')
     if not (root / '.install/gui-venv/bin/python').is_file():
         fail('GUI Python environment is not installed')
     for required in ('apps/launcher/node_modules/electron/dist/electron',
@@ -482,7 +484,7 @@ def main():
     project.mkdir(parents=True, exist_ok=True)
     payload.mkdir(parents=True, exist_ok=True)
 
-    print('[SerialArm] Copying native Core, Python Binding, DM-Arm and selected adapters')
+    print('[SerialArm] Copying native Core, Python Binding, DM-Arm, Seeed B601-DM and selected adapters')
     copytree(prefix, payload / 'native')
     if installed_content(payload / 'native') != manifest['native_receipt']['installed_sha256']:
         fail('Installed files changed while copying the release payload')

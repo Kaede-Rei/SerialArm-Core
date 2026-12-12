@@ -25,7 +25,7 @@ Dependency strategy:
 
 Use --without-terminal for a library-only installation
 With --robot dm_arm, also install the Damiao USB2CAN protocol, Damiao hardware
-backend, robot profiles and resources required by the DM-Arm Profile
+backend, robot profiles and resources for DM-Arm and Seeed B601-DM
 
 Environment overrides:
   BUILD_TYPE                    CMake build type (default: Release)
@@ -343,6 +343,10 @@ if [[ "${ROBOT}" == "dm_arm" ]]; then
     configure_build_install \
         "${ROOT_DIR}/src/robot_supports/robots/dm_arm/description" \
         "${BOOTSTRAP_BUILD_ROOT}/dm_arm_description"
+
+    configure_build_install \
+        "${ROOT_DIR}/src/robot_supports/robots/seeed_b601_dm/description" \
+        "${BOOTSTRAP_BUILD_ROOT}/seeed_b601_dm_description"
 fi
 
 mkdir -p "${INSTALL_PREFIX}"
@@ -365,7 +369,7 @@ printf '  dependencies: %s\n' "${DEPENDENCY_MODE}"
 printf '  build:        %s\n' "${CORE_BUILD_DIR}"
 printf '  install:      %s\n' "${INSTALL_PREFIX}"
 if [[ "${ROBOT}" == "dm_arm" ]]; then
-    printf '  robot:        dm_arm (protocol + hardware + profiles + description)\n'
+    printf '  robot:        dm_arm (DM-Arm + Seeed B601-DM, standard and soft fingers)\n'
 fi
 printf '\nBefore running installed binaries in a new shell:\n'
 printf '  source %q\n' "${SETUP_FILE}"

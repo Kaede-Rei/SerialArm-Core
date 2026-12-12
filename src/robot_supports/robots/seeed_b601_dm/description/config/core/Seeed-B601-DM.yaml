@@ -1,0 +1,83 @@
+# 初始增益由本版 URDF 的中立位惯量生成，未经过实机整定
+# 非受控夹指固定于中立位，实际开度不会更新模型
+model:
+  urdf_path: ../../model/urdf/ReBot_Arm_DM.urdf
+  joint_names:
+  - joint1
+  - joint2
+  - joint3
+  - joint4
+  - joint5
+  - joint6
+  base_frame: base_link
+  tool_frame: end_link
+  gravity:
+  - 0.0
+  - 0.0
+  - -9.81
+  gravity_scale: {joint1: 1.0, joint2: 1.0, joint3: 1.0, joint4: 1.0, joint5: 1.0, joint6: 1.0}
+  gravity_model_validated: false
+calibration:
+  joints:
+    joint1: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+    joint2: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+    joint3: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+    joint4: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+    joint5: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+    joint6: {direction: 1.0, pos_ratio: 1.0, tor_ratio: 1.0, joint_zero_offset: 0.0, actuator_zero_offset: 0.0}
+control:
+  runtime:
+    ctrl_frequency_hz: 200.0
+    joint_acc_filter_alpha: 0.2
+    write_enabled: false
+    model_feedforward_mode: GRAVITY
+    control_path: MIT
+  controller:
+    allow_full_cmd: false
+    rigid:
+      kp: {joint1: 14.407814407814408, joint2: 29.670329670329668, joint3: 64.83516483516483, joint4: 21.978021978021978, joint5: 3.4188034188034186, joint6: 0.1221001221001221}
+      kd: {joint1: 1.4383394383394383, joint2: 2.230769230769231, joint3: 5.0, joint4: 0.8241758241758241, joint5: 0.21367521367521367, joint6: 0.009768009768009768}
+    compliant:
+      kp: {joint1: 3.5409035409035408, joint2: 7.448107448107448, joint3: 16.23931623931624, joint4: 5.4945054945054945, joint5: 0.8547008547008547, joint6: 0.1221001221001221}
+      kd: {joint1: 0.7191697191697192, joint2: 1.1147741147741148, joint3: 2.614163614163614, joint4: 0.41147741147741146, joint5: 0.10622710622710622, joint6: 0.004884004884004884}
+    drag:
+      kp: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
+      kd: {joint1: 1.4383394383394383, joint2: 2.230769230769231, joint3: 5.0, joint4: 0.8241758241758241, joint5: 0.21367521367521367, joint6: 0.009768009768009768}
+safety_policy:
+  position_margin: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
+  cmd_vel_scale: 0.25
+  state_vel_scale: 1.0
+  max_acc: {joint1: 2.0, joint2: 2.0, joint3: 2.0, joint4: 2.0, joint5: 2.0, joint6: 2.0}
+  max_dt_s: 0.02
+  state_timeout_s: 0.05
+  cmd_timeout_s: 0.1
+  require_all_actuators_online: true
+  require_all_actuators_enabled: true
+  reject_motor_error: true
+  require_continuous_cmd: false
+  fault_recovery:
+    default_mode: rigid_hold
+    allow_drag_recovery: true
+    require_operator_request: true
+    recovery_timeout_s: 30.0
+    velocity_tolerance: {joint1: 0.05, joint2: 0.05, joint3: 0.05, joint4: 0.05, joint5: 0.05, joint6: 0.05}
+shutdown:
+  paths:
+    MIT:
+      enabled: false
+      strategy: RIGID
+      park_pos: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
+      speed_scale: 0.05
+      position_tolerance: {joint1: 0.05, joint2: 0.05, joint3: 0.05, joint4: 0.05, joint5: 0.05, joint6: 0.05}
+      velocity_tolerance: {joint1: 0.05, joint2: 0.05, joint3: 0.05, joint4: 0.05, joint5: 0.05, joint6: 0.05}
+      settle_time_s: 0.25
+      timeout_s: 10.0
+    CSP:
+      enabled: false
+      strategy: RIGID
+      park_pos: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
+      speed_scale: 0.05
+      position_tolerance: {joint1: 0.05, joint2: 0.05, joint3: 0.05, joint4: 0.05, joint5: 0.05, joint6: 0.05}
+      velocity_tolerance: {joint1: 0.05, joint2: 0.05, joint3: 0.05, joint4: 0.05, joint5: 0.05, joint6: 0.05}
+      settle_time_s: 0.25
+      timeout_s: 10.0

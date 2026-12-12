@@ -30,9 +30,9 @@ def wizard(argv):
     names = list(PRESETS)
     labels = [
         ('基础核心库 / C++ Core', '安装 Core 与 Dynamics，用于 C++ 集成，不含调试终端、Python、ROS2 或 GUI'),
-        ('独立机械臂调试 / Standalone', '安装 Core、C++ Terminal 与 GUI，不依赖 ROS2，内置 DM-Arm 支持可选'),
+        ('独立机械臂调试 / Standalone', '安装 Core、C++ Terminal 与 GUI，不依赖 ROS2，可选 DM-Arm 与 Seeed B601-DM 资源'),
         ('Python 接口开发 / Python Binding', '安装 Core 与 Python Binding，使用独立 Python 环境，不含 Terminal、ROS2 或 GUI'),
-        ('ROS2 控制与规划 / ROS2 + MoveIt', '安装 Core、Terminal、Python Binding、ROS2 Adapter、DM-Arm、MoveIt 与 GUI'),
+        ('ROS2 控制与规划 / ROS2 + MoveIt', '安装 Core、Terminal、Python Binding、ROS2 Adapter、DM-Arm 规划配置、Seeed B601-DM 模型与 GUI'),
         ('完整组件开发 / Developer', '安装 Core、Python、Terminal、GUI 与 ROS2 / MoveIt，便于完整组件集成'),
         ('自定义组件 / Custom', '从 Core 起步逐项选择组件，自动补齐依赖，例如 ROS2 需要 Python Binding'),
     ]
@@ -53,14 +53,14 @@ def wizard(argv):
             'terminal': 'C++ 交互终端（连接机械臂并调试控制功能）',
             'python': 'Python Binding（在 Python 中调用 Core）',
             'ros2': 'ROS2 Adapter（接入 ros2_control，同时包含 Python Binding）',
-            'moveit': 'MoveIt（内置 DM-Arm 规划配置，同时包含 ROS2 与 DM-Arm 支持）',
+            'moveit': 'MoveIt（内置 DM-Arm 规划配置，同时安装 ROS2 和两款机械臂资源）',
             'gui': 'GUI（Profile、运行入口与诊断，需要 Node.js 20+ 和 npm）',
         }
         for c in COMPONENTS:
             if ask_bool('安装 ' + descriptions[c], False):
                 extra.append('--with-' + c)
     if preset in ('standalone', 'ros2', 'dev', 'custom', 'python'):
-        robot = ask_bool('安装内置 DM-Arm 支持（外部 Profile 可选 n，MoveIt 会自动包含 DM-Arm）',
+        robot = ask_bool('安装 DM-Arm 与 Seeed B601-DM 支持（仅使用外部 Profile 可选 n，MoveIt 会自动包含两款资源）',
                          preset in ('standalone', 'ros2', 'dev'))
         extra += ['--robot', 'dm_arm' if robot else 'none']
         if not robot and preset in ('ros2', 'dev'):

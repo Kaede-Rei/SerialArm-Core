@@ -15,6 +15,57 @@ def digest(stream):
     return result.hexdigest()
 
 
+def check_relocated_scenes(payload, env):
+    # Run only the packaged resolver, Python dependencies, models and native probes
+    check = r"""
+import sys
+from pathlib import Path
+payload = Path(sys.argv[1]).resolve()
+native = payload / 'native'
+sys.path[:0] = [str(payload / 'python'), str(payload / 'apps/launcher/backend')]
+from profiles import Inspector
+from workspace_scene import SceneRuntime
+inspector = Inspector(payload)
+for name in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft'):
+    config = {'profile': name}
+    info = inspector.inspect(config)
+    paths = [info['profile_file'], *(info['resources'][key] for key in ('core', 'description', 'hardware'))]
+    if not all(Path(path).resolve().is_relative_to(native) and Path(path).is_file() for path in paths):
+        raise ValueError('Profile resources escaped installation: ' + name)
+    pose = [0.0] * 6
+    model = inspector.model(config, pose)
+    if (model['native']['info']['nq'] != 6 or model['native']['info']['nv'] != 6
+            or model['description_mismatch']):
+        raise ValueError('Invalid six-axis model: ' + name)
+    if any('error' in shape for link in model['model']['links'] for shape in link['visuals']):
+        raise ValueError('Missing visual geometry: ' + name)
+    if not all(Path(path).resolve().is_relative_to(native) for path in model['mesh_files']):
+        raise ValueError('Mesh escaped installation: ' + name)
+    runtime = SceneRuntime(inspector)
+    try:
+        scene = runtime.configure({'models': [{'id': 'arm', 'config': config}],
+                                   'groups': [{'id': 'main', 'model': 'arm', 'config': config}]})
+        sample = runtime.sample({'revision': scene['revision'],
+            'models': {'arm': {'mount': {'xyz': [0]*3, 'rpy': [0]*3}}},
+            'groups': {'main': {'positions': pose, 'known': True}}})['current']
+        if sample['missing'] or sample['unavailable'] or not sample['checked']:
+            raise ValueError('Incomplete collision check: ' + name)
+        if name == 'DM-Arm' and (len(runtime.native_config['models'][0]['excluded_pairs']) != 17
+                                or sample['checked'] != 19 or sample['contacts']):
+            raise ValueError('DM-Arm zero-pose collision matrix mismatch')
+    finally:
+        runtime.close()
+"""
+    isolated = {k: v for k, v in env.items() if not k.startswith('SERIAL_ARM_')}
+    native = payload / 'native'
+    isolated.update(SERIAL_ARM_BUNDLE_PREFIX=str(native), PATH='/usr/bin:/bin',
+                    LD_LIBRARY_PATH=os.pathsep.join(str(native / d) for d in ('lib', 'lib64')))
+    result = subprocess.run(['/usr/bin/python3', '-I', '-S', '-B', '-c', check, str(payload.resolve())],
+                            cwd=payload, env=isolated, text=True, capture_output=True, timeout=60)
+    if result.returncode:
+        raise ValueError('Relocated Profile scene failed: ' + result.stderr[-1800:])
+
+
 def validate_payload(payload):
     from stage import clean_runtime_environment, development_path, validate_python_payload
     unwanted = next((path for path in payload.rglob('*') if development_path(path.name)), None)
@@ -42,6 +93,7 @@ def validate_payload(payload):
     replies = scene.stdout.splitlines()
     if scene.returncode or len(replies) != 2 or not all(json.loads(line).get('ok') for line in replies):
         raise ValueError('Relocated scene probe failed: ' + scene.stderr[-1800:])
+    check_relocated_scenes(payload, env)
     validate_python_payload(payload)
     return receipt
 
