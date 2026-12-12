@@ -817,8 +817,7 @@ class ProfileLibrary:
                                                gravity_validated=trusted, modes_by_path=modes_by_path)
         official_profile = self._is_official_profile(info)
         commissioning['show_builtin_configuration_progress'] = (
-            official_profile and info['profile'] == 'DM-Arm' and
-            bool(os.environ.get('SERIAL_ARM_BUNDLE_PREFIX'))
+            official_profile and info['profile'] in ('DM-Arm', 'Seeed-B601-DM', 'Seeed-B601-DM-Soft')
         )
         parking = parking_by_path[selected_path]
         operation_readiness['parking'] = {'allowed': hardware_connectable and parking['enabled'] and parking['configured'],

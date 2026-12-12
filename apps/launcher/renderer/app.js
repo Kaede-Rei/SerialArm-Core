@@ -1678,18 +1678,22 @@ function onboardingOverviewHtml() {
     const phase=phases.find(item=>item[0]===view.phase) || phases.find(item=>!item[4]) || phases.at(-1);
     const following=phases[phases.indexOf(phase)+1], model=state.readiness.info?.model_identity;
     const frames=model?.base_frame && model?.tool_frame ? esc(model.base_frame)+' → '+esc(model.tool_frame) : '';
-    const configurationProgress=commissioning.show_builtin_configuration_progress===true;
-    const progress=required.filter(step=>configurationProgress ? step.configuration_ready || step.forced : step.completed).length;
-    const progressLabel=configurationProgress ? busyText('内置配置进度','Built-in configuration progress') : busyText('接入检查进度','Commissioning checks');
+    const showConfiguration=commissioning.show_builtin_configuration_progress===true;
+    const progress=(kind,label,value)=>`<div class="wb-progress" data-progress="${kind}">${label}　${value} / ${required.length}
+        <div class="onboarding-progress" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${value}"><span style="width:${required.length?100*value/required.length:0}%"></span></div>
+    </div>`;
+    const checks=progress('checks',busyText('接入检查进度','Commissioning checks'),required.filter(step=>step.completed).length);
+    const identity=`<strong>${esc(state.config.profile)}</strong><span>${frames}</span>`;
     const evidence=required.filter(step=>step.completed || (step.evidence_status && step.evidence_status!=='pending'));
     const count=items=>items.filter(step=>step.completed).length+' / '+items.length;
     const next=phase[3].find(step=>!step.completed) || phase[3][0];
     return `<div class="wb-overview">
-        <header class="wb-phase-head">
-            <strong>${esc(state.config.profile)}</strong><span>${frames}</span>
-            <div class="wb-progress">${progressLabel}　${progress} / ${required.length}
-                <div class="onboarding-progress" role="progressbar" aria-label="${progressLabel}" aria-valuemin="0" aria-valuemax="${required.length}" aria-valuenow="${progress}"><span style="width:${required.length?100*progress/required.length:0}%"></span></div>
-            </div>
+        <header class="wb-phase-head${showConfiguration?' with-configuration':''}">
+            ${showConfiguration?`<div class="wb-phase-identity">${identity}</div>
+                <div class="wb-progress-pair">
+                    ${progress('configuration',busyText('配置齐备度','Configuration readiness'),required.filter(step=>step.configuration_ready===true).length)}
+                    ${checks}
+                </div>`:`${identity}${checks}`}
             <div class="wb-phase-path">${busyText('执行路径','Execution path')}${commissioningPathTabs(commissioning,true)}</div>
         </header>
         <div class="wb-phase-layout">

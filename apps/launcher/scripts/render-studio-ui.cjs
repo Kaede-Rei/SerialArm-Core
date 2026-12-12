@@ -399,6 +399,29 @@ async function testCommissioningViews(){
  assert(!!document.querySelector('.onboarding-next')&&!document.querySelector('[data-commissioning-task]'),'overview exposes the next task without mounting every task editor');
  assert(!document.querySelector('[data-readiness-section^="group:"]')&&!document.querySelector('[data-readiness-section^="step:"]'),'required work uses task pages rather than nested disclosures');
  assert(state.readiness.commissioning.groups[0].steps.length===4&&state.readiness.commissioning.paths.MIT.steps.length===3&&state.readiness.commissioning.paths.CSP.steps.length===3,'production API supplies four foundation tasks and three tasks per control path');
+ const bars=()=>[...document.querySelectorAll('.wb-phase-head [role=progressbar]')];
+ assert(bars().length===1&&bars()[0].getAttribute('aria-label')==='接入检查进度','external profiles show only commissioning checks');
+ for(const [profile,language] of [['DM-Arm','zh-CN'],['Seeed-B601-DM','zh-CN'],['Seeed-B601-DM-Soft','en']]){
+  setScene('lifecycle','light',language);
+  state.config.profile=profile;
+  const commissioning=state.readiness.commissioning;
+  commissioning.show_builtin_configuration_progress=true;
+  const {foundation,path}=onboardingSteps(commissioning.selected_path);
+  for(const task of [...foundation,...path])Object.assign(task,{configuration_ready:true,completed:false,forced:false});
+  Object.assign(path[0],{configuration_ready:false,completed:true,forced:true});
+  render();
+  const [configured,checked]=bars();
+  assert(bars().length===2&&configured.getAttribute('aria-valuemax')==='7'&&checked.getAttribute('aria-valuemax')==='7'&&
+   configured.getAttribute('aria-valuenow')==='6'&&checked.getAttribute('aria-valuenow')==='1',profile+' keeps forced checks separate from configuration readiness');
+  assert(configured.getAttribute('aria-label')===(language==='en'?'Configuration readiness':'配置齐备度')&&
+   checked.getAttribute('aria-label')===(language==='en'?'Commissioning checks':'接入检查进度'),profile+' exposes distinct localized progress labels');
+  const overview=document.querySelector('.wb-overview');
+  overview.style.width='420px';
+  const header=overview.querySelector('.wb-phase-head');
+  assert(header.scrollWidth<=header.clientWidth+1&&configured.getBoundingClientRect().bottom<=checked.getBoundingClientRect().top,
+   profile+' stacks progress indicators without narrow workspace overflow');
+ }
+ setScene('lifecycle','light');
  assert(document.querySelectorAll('.wb-phases [data-onboarding-phase]').length===5&&!document.querySelector('[data-commissioning-check]'),'Phase overview keeps checklists read-only');
  document.querySelector('[data-next-phase]').click();
  assert(document.querySelector('.wb-phases .active').dataset.onboardingPhase==='hardware'&&!!document.querySelector('[data-onboarding-task=mapping_safety]'),'Next phase opens hardware checks');

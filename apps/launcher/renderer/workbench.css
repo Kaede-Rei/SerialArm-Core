@@ -319,6 +319,20 @@ html[data-reduce-motion=true] :is(#studio-navigation,#bar,#tabs,.studio-catalog,
 .wb-progress {color:var(--success);margin-inline:4px}
 #page .wb-progress .onboarding-progress {height:3px;background:var(--divide);border-radius:4px;overflow:hidden;margin-top:5px}
 .wb-progress .onboarding-progress span {display:block;background:var(--success);height:100%}
+.wb-phase-head.with-configuration {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) auto;gap:14px 22px}
+.wb-phase-identity {display:grid;gap:3px}
+.wb-progress-pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 22px}
+.wb-progress-pair .wb-progress {margin:0}
+.wb-progress-pair [data-progress=configuration] {color:var(--brand-foreground)}
+.wb-progress-pair [data-progress=configuration] .onboarding-progress span {background:currentColor}
+@container overview (max-width:1100px) {
+    .wb-phase-head.with-configuration {grid-template-columns:minmax(0,1fr) auto}
+    .wb-progress-pair {grid-column:1 / -1;grid-row:2}
+}
+@container overview (max-width:520px) {
+    .wb-phase-head.with-configuration,.wb-progress-pair {grid-template-columns:minmax(0,1fr)}
+    .wb-phase-head.with-configuration .wb-phase-path {margin-inline-start:0}
+}
 .wb-phase-layout {display:grid;grid-template-columns:clamp(248px,24%,308px) minmax(0,1fr);gap:clamp(16px,2.2cqw,32px);margin-top:26px}
 .wb-phases {display:grid;align-content:start;gap:5px;align-self:start;position:relative}
 .wb-phases button {display:flex;align-items:baseline;text-align:start;gap:8px;min-height:45px;background:none;border:none;border-radius:8px;padding:12px 10px;font-size:14px;line-height:1.5;color:var(--ink)}
