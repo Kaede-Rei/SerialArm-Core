@@ -39,6 +39,29 @@ function studioTaskViewKey(tool, record='draft') {
 function studioStageViewKey(tool,record) {
     return studioTaskViewKey(tool,record||'draft');
 }
+function studioPivotGuide(fixed) {
+    const fan=[-54,-35,-16,3,22,41,60];
+    const tips=fan.map((a,i)=>`<g transform="rotate(${a})" opacity="${i===2?1:.24}"><path d="M0 -97 V-22 L0 -3"/><rect x="-6" y="-108" width="12" height="45" rx="1" fill="var(--surface)"/><path d="M-5 -81 H5 M-5 -75 H5 M-4 -62 V-54 H4 V-62"/></g>`).join('');
+    const count = x => Number.isFinite(x) ? x.toFixed(3)+' mm' : '—';
+    const stats = [
+        [busyText('训练姿态','Training poses'), fixed.train || 0],
+        [busyText('验证姿态','Validation poses'), fixed.validation || 0],
+        [busyText('训练 RMS','Training RMS'), count(fixed.candidate?.training_rms_mm)],
+        [busyText('独立 RMS','Validation RMS'), count(fixed.report?.rms_mm)],
+    ];
+    return `<section class="pivot-guide">
+        <h3>${busyText('固定点残差','Fixed-point residuals')}</h3>
+        <div class="pivot-illustration">
+            <svg viewBox="0 0 300 175" width="300" height="175" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><g transform="translate(150,130)">
+                <g stroke="var(--line)" stroke-width="1"><path d="M-123 0 H123 M0 -125V29" stroke-dasharray="3 4"/><ellipse rx="88" ry="20"/><ellipse rx="48" ry="11"/></g>
+                <path d="M-99 -66A119 119 0 0 1 100 -65" stroke-dasharray="3 5" stroke="var(--muted)" stroke-opacity=".55"/>
+                ${tips}<circle r="4" fill="var(--brand-foreground)" stroke="var(--surface)"/>
+            </g></svg>
+            <p class="hint">${busyText('改变工具朝向，保持针尖位置不变','Keep the tip fixed while changing the tool orientation')}</p>
+        </div>
+        <dl>${stats.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+    </section>`;
+}
 function studioTaskStagesHtml(tool, record, panels, initial) {
     const stages=studioTaskStages[tool],identity=studioStageViewKey(tool,record);
     const selected=studioTaskViewState.get(identity)?.stage||initial||stages[0][0];
@@ -47,6 +70,7 @@ function studioTaskStagesHtml(tool, record, panels, initial) {
         <div class="task-stage-layout">
             <nav class="task-stage-navigation" aria-label="${busyText('任务阶段','Task stages')}">${stages.map(([key,zh,en])=>
                 `<button type="button" class="task-stage-button ${key===selected?'selected':''}" id="${id(key)}-button" data-task-stage="${key}" aria-controls="${id(key)}" ${key===selected?'aria-current="step"':''}>${busyText(zh,en)}</button>`).join('')}</nav>
+            ${tool==='geometry-fixed'?studioPivotGuide(state.geometryState||{}):''}
             <div class="task-stage-content">${stages.map(([key])=>
                 `<section class="task-stage-panel" id="${id(key)}" data-task-panel="${key}" aria-labelledby="${id(key)}-button" ${key===selected?'':'hidden'}>
                     ${panels[key]||''}

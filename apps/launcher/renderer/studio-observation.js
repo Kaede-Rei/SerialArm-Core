@@ -122,39 +122,167 @@ function studioObservationChartHtml(){
     const names=state.telemetry?.joint_names?.length?state.telemetry.joint_names:state.modelData?.native?.config?.joint_names||state.profileEditor?.joint_names||state.info?.joint_names||[];
     const selected=names.includes(state.studioObservedJoint)?state.studioObservedJoint:names[0]||'';
     state.studioObservedJoint=selected;
-    return `<section class="workspace-section studio-observation-chart"><div class="studio-task-heading"><h3>${busyText('关节时序','Joint history')}</h3><div class="studio-observation-fields"><label><span>${busyText('对象','Joint')}</span><select id="studio-observed-joint">${names.map(name=>`<option ${name===selected?'selected':''}>${esc(name)}</option>`).join('')}</select></label><label><span>${busyText('信号','Signal')}</span><select id="studio-observed-signal">${[['pos','位置 / 参考','Position / reference'],['vel','速度','Velocity'],['tor','力矩 / 推力','Effort'],['residual_raw','模型残差','Model residual']].map(([key,zh,en])=>`<option value="${key}" ${(state.studioObservedSignal||'pos')===key?'selected':''}>${busyText(zh,en)}</option>`).join('')}</select></label></div></div><canvas id="workbench-chart" height="240" tabindex="0" aria-label="${busyText('关节历史曲线；左右方向键移动时间游标','Joint history; left and right arrows move the time cursor')}"></canvas><output id="studio-observation-value" class="studio-observation-value" aria-live="off"></output><p class="hint">${busyText('来自当前会话的有效反馈；灰线为位置参考，过期或缺失区间断开显示','Current-session feedback; grey line shows position reference, stale or missing intervals are gaps')}</p></section>`;
+    const signals=[['pos','位置 / 参考','Position / reference'],['vel','速度','Velocity'],['tor','力矩 / 推力','Effort'],['residual_raw','模型残差','Model residual']];
+    const pause=busyText('暂停曲线','Pause chart');
+    return `<section class="workspace-section studio-observation-chart">
+        <div class="studio-observation-fields">
+            <label><span>${busyText('关节','Joint')}</span><select id="studio-observed-joint">${names.map(name=>`<option ${name===selected?'selected':''}>${esc(name)}</option>`).join('')}</select></label>
+            <label><span>${busyText('信号','Signal')}</span><select id="studio-observed-signal">${signals.map(([key,zh,en])=>`<option value="${key}" ${(state.studioObservedSignal||'pos')===key?'selected':''}>${busyText(zh,en)}</option>`).join('')}</select></label>
+            <label><span>${busyText('窗口','Window')}</span><select id="studio-observed-window">${[5,10,30].map(n=>`<option value="${n}">${n} s</option>`).join('')}</select></label>
+            <button type="button" class="button" id="studio-chart-pause" aria-pressed="false" disabled>${pause}</button>
+            <button type="button" class="button" id="studio-chart-export" disabled>${busyText('导出 CSV','Export CSV')}</button>
+        </div>
+        <canvas id="workbench-chart" height="240" tabindex="0" aria-label="${busyText('关节历史曲线，左右方向键移动时间游标，End 回到最新帧','Joint history, use arrows to step or End for the newest frame')}"></canvas>
+        <output id="studio-observation-value" class="studio-observation-value" aria-live="off"></output>
+        <p class="hint">${busyText('曲线仅显示当前会话的有效反馈，虚线为位置参考，过期或缺失区间留空，暂停仅影响曲线','Only valid session feedback is plotted, dashed lines indicate position references, gaps indicate missing feedback and pause affects the plot only')}</p>
+    </section>`;
 }
 let studioObservedCanvas = null;
 const studioObservationResize = new ResizeObserver(()=>studioDrawObservationChart());
+
+function studioBindObservation(canvas) {
+    const pause=$('studio-chart-pause'),joint=$('studio-observed-joint');
+    $('studio-observed-window').onchange=()=>{
+        state.studioObservedTime=null;
+        studioDrawObservationChart();
+    };
+    pause.onclick=()=>{
+        canvas.pausedSamples=canvas.pausedSamples?null:state.telemetryHistory.slice();
+        state.studioObservedTime=null;
+        studioDrawObservationChart();
+    };
+    $('studio-chart-export').onclick=()=>{
+        const plot=canvas.studioHistory;
+        if (!plot) return;
+        const {times,timed,series,reference,unit,signal}=plot;
+        const value=n=>Number.isFinite(n)?n:'';
+        const rows=series.map((v,i)=>[timed?times[i]-times[0]:i+1,value(v),...(reference.length?[value(reference[i])]:[])]);
+        const headers=[timed?'elapsed_s':'sample',signal+'_'+unit,...(reference.length?['ref_pos_'+unit]:[])];
+        const csv=[headers,...rows].map(row=>row.join(',')).join('\r\n');
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob(['\ufeff',csv],{type:'text/csv;charset=utf-8'}));
+        a.download='J'+(joint.selectedIndex+1)+'-'+signal+'.csv';
+        a.click();
+        setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    };
+    joint.addEventListener('change',()=>window.serialArmReference?.select?.(joint.value));
+    const body=$('monitor-joint-body');
+    if (body) body.onclick=event=>{
+        const row=event.target.closest('tr');
+        if(!row || !Array.from(joint.options).some(option=>option.value===row.cells[0]?.textContent))return;
+        joint.value=row.cells[0].textContent;
+        joint.dispatchEvent(new Event('change',{bubbles:true}));
+    };
+}
+function studioObservationFrame(canvas,sample) {
+    if(canvas.referenceSample===sample)return;
+    canvas.referenceSample=sample;
+    const names=state.modelData?.native?.config?.joint_names;
+    const q=names?.map(name=>sample?.joint?.pos?.[sample.joint_names?.indexOf(name)]);
+    window.serialArmReference?.observe?.(q?.length && q.every(Number.isFinite)?q:null);
+}
 function studioDrawObservationChart(){
     const canvas = document.querySelector('.studio-observation-chart #workbench-chart');
     if (canvas !== studioObservedCanvas) {
         studioObservationResize.disconnect();
         studioObservedCanvas = canvas;
-        if (canvas) studioObservationResize.observe(canvas);
+        if (canvas) {
+            studioBindObservation(canvas);
+            studioObservationResize.observe(canvas);
+        }
     }
     const w = canvas?.clientWidth || 0;
     if (!w || document.hidden) return;
-    const h=240,ratio=devicePixelRatio||1,ctx=canvas.getContext('2d');canvas.width=w*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio);
-    const style=getComputedStyle(canvas),token=name=>style.getPropertyValue(name).trim();ctx.fillStyle=token('--viz-canvas');ctx.fillRect(0,0,w,h);ctx.font=`12px ${token('--studio-mono-font')||'sans-serif'}`;ctx.fillStyle=token('--viz-axis');
-    const samples=state.telemetryHistory.slice(-300),names=state.telemetry?.joint_names||[],name=state.studioObservedJoint||names[0],signal=state.studioObservedSignal||'pos',unit=jointNativeUnits(name||'')[signal==='pos'?'position':signal==='vel'?'velocity':'effort'];
-    const series=samples.map(sample=>{const i=sample.joint_names?.indexOf(name);return sample.valid===false||sample.feedback_age_ms>500||i<0?null:sample.joint?.[signal]?.[i];});
-    const reference=signal==='pos'?samples.map(sample=>{const i=sample.joint_names?.indexOf(name);return sample.valid===false||sample.feedback_age_ms>500||i<0?null:sample.joint?.ref_pos?.[i];}):[];
-    const output=$('studio-observation-value');
+    const h=canvas.clientHeight||240,ratio=devicePixelRatio||1,ctx=canvas.getContext('2d');
+    canvas.width=w*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio);
+    const style=getComputedStyle(canvas),token=name=>style.getPropertyValue(name).trim();
+    ctx.font=`12px ${token('--studio-mono-font')||'sans-serif'}`;
+    ctx.fillStyle=token('--muted');
+
+    if(canvas.sourceHistory!==state.telemetryHistory || canvas.epoch!==state.workbenchEpoch){
+        if (state.studioObservedEpoch!==state.workbenchEpoch) state.studioObservedTime=null;
+        state.studioObservedEpoch=state.workbenchEpoch;
+        canvas.sourceHistory=state.telemetryHistory;
+        canvas.epoch=state.workbenchEpoch;
+        canvas.pausedSamples=null;
+    }
+    const source=canvas.pausedSamples||state.telemetryHistory;
+    const seconds=Number($('studio-observed-window').value);
+    const end=source.at(-1)?.monotonic_ns;
+    const samples=Number.isFinite(end)?source.filter(s=>end-s.monotonic_ns<=seconds*1e9):source;
+    const name=state.studioObservedJoint,signal=state.studioObservedSignal||'pos';
+    const unit=jointNativeUnits(name||'')[signal==='pos'?'position':signal==='vel'?'velocity':'effort'];
+    const read=(sample,key)=>{
+        const i=sample.joint_names?.indexOf(name);
+        if(sample.valid===false || sample.feedback_age_ms>500 || !(i>=0))return null;
+        if(key==='residual_raw' && sample.observer_valid!==true)return null;
+        return sample.joint?.[key]?.[i];
+    };
+    const series=samples.map(s=>read(s,signal));
+    const reference=signal==='pos'?samples.map(s=>read(s,'ref_pos')):[];
+    const output=$('studio-observation-value'),pause=$('studio-chart-pause');
     const values=[...series,...reference].filter(Number.isFinite);
+    const paused=!!canvas.pausedSamples;
+    if(pause.getAttribute('aria-pressed')!==String(paused)){
+        pause.setAttribute('aria-pressed',String(paused));
+        pause.textContent=paused?busyText('继续曲线','Resume chart'):busyText('暂停曲线','Pause chart');
+    }
+    pause.disabled=!paused&&!values.length;
+    $('studio-chart-export').disabled=!values.length;
+    for(const row of $('monitor-joint-body')?.rows||[])row.classList.toggle('observed',row.cells[0]?.textContent===name);
     if(!values.length){
         canvas.studioHistory=null;
-        if (output) output.textContent='';
-        ctx.fillText(busyText('等待有效反馈','Waiting for valid feedback'),12,24);
+        studioObservationFrame(canvas,null);
+        output.textContent='';
+        ctx.textAlign='center';
+        ctx.fillText(busyText('等待有效反馈','Waiting for valid feedback'),w/2,h/2);
         return;
     }
-    const min=Math.min(...values),max=Math.max(...values),padding=Math.max((max-min)*.12,.01),lo=min-padding,hi=max+padding,times=samples.map(sample=>Number(sample.monotonic_ns)/1e9),duration=times.at(-1)-times[0],timed=times.every(Number.isFinite)&&duration>0;
-    const left=70,right=w-16,top=32,bottom=h-30,px=i=>left+(timed?(times[i]-times[0])/duration:i/Math.max(1,samples.length-1))*(right-left),py=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
-    for(let i=0;i<5;i++){const value=lo+(hi-lo)*i/4,y=py(value);ctx.strokeStyle=token('--viz-grid');ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillStyle=token('--viz-axis');ctx.fillText(value.toFixed(3),4,y+4);}
-    const line=(data,color)=>{ctx.beginPath();let open=false;data.forEach((v,i)=>{if(!Number.isFinite(v)){open=false;return;}if(open)ctx.lineTo(px(i),py(v));else ctx.moveTo(px(i),py(v));open=true;});ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.stroke();};
-    line(reference,token('--viz-axis'));line(series,token('--brand-solid'));ctx.fillStyle=token('--viz-axis');ctx.fillText(`${name} · ${signal} / ${unit}`,12,18);ctx.fillText(timed?`0 — ${duration.toFixed(2)} s`:`1 — ${samples.length} ${busyText('样本','samples')}`,left,h-8);
-    const chosen=Number.isFinite(state.studioObservedTime)&&timed?times.reduce((best,time,i)=>Math.abs(time-state.studioObservedTime)<Math.abs(times[best]-state.studioObservedTime)?i:best,0):samples.length-1;
-    const x=px(chosen);ctx.strokeStyle=token('--viz-axis');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();ctx.setLineDash([]);
-    canvas.studioHistory={times,timed,left,right,duration};
-    if(output)output.textContent=`${name} · ${timed?(times[chosen]-times[0]).toFixed(3)+' s':'#'+(chosen+1)} · ${Number.isFinite(series[chosen])?series[chosen].toFixed(5):'—'} ${unit}${signal==='pos'?' · '+busyText('参考','Reference')+' '+(Number.isFinite(reference[chosen])?reference[chosen].toFixed(5):'—')+' '+unit:''}`;
+    const min=Math.min(...values),max=Math.max(...values),padding=Math.max((max-min)*.12,.01),lo=min-padding,hi=max+padding;
+    const times=samples.map(sample=>Number(sample.monotonic_ns)/1e9),duration=times.at(-1)-times[0],timed=duration>0&&times.every((t,i)=>Number.isFinite(t)&&(!i||t>=times[i-1]));
+    const left=60,right=Math.max(left+1,w-26),top=14,bottom=h-30;
+    const px=i=>left+(timed?(times[i]-times[0])/duration:i/Math.max(1,samples.length-1))*(right-left),py=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
+    ctx.strokeStyle=token('--line');
+    ctx.lineWidth=.75;
+    ctx.beginPath();
+    ctx.textAlign='right';
+    for(let i=0;i<5;i++){
+        const value=lo+(hi-lo)*i/4,y=py(value);
+        ctx.moveTo(left,y);ctx.lineTo(right,y);
+        ctx.fillText(value.toFixed(3),left-9,y+4,left-12);
+    }
+    ctx.textAlign='center';
+    const divisions=Math.min(timed?4:Math.max(1,samples.length-1),Math.max(1,Math.floor((right-left)/90)));
+    for(let i=0;i<=divisions;i++){
+        const x=left+(right-left)*i/divisions;
+        ctx.moveTo(x,top);ctx.lineTo(x,bottom);
+        ctx.fillText(timed?(duration*i/divisions).toFixed(1)+'s':'#'+(1+Math.round((samples.length-1)*i/divisions)),x,h-9);
+        if(samples.length===1)break;
+    }
+    ctx.stroke();
+    const line=(data,color,width,dash)=>{
+        ctx.beginPath();
+        let open=false;
+        data.forEach((v,i)=>{
+            if(!Number.isFinite(v)){open=false;return;}
+            if(open)ctx.lineTo(px(i),py(v));else ctx.moveTo(px(i),py(v));
+            open=true;
+        });
+        ctx.setLineDash(dash);ctx.strokeStyle=color;ctx.lineWidth=width;ctx.stroke();
+    };
+    line(reference,token('--muted'),1.3,[5,4]);
+    line(series,token('--brand-foreground'),2,[]);
+    // An expired cursor must never silently select a different historical pose
+    if(timed && state.studioObservedTime<times[0])state.studioObservedTime=null;
+    const selected=Number.isFinite(state.studioObservedTime)&&timed;
+    const chosen=selected?times.reduce((best,time,i)=>Math.abs(time-state.studioObservedTime)<Math.abs(times[best]-state.studioObservedTime)?i:best,0):samples.length-1;
+    const x=px(chosen);
+    ctx.lineWidth=1;ctx.strokeStyle=token('--muted');ctx.setLineDash([3,3]);ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+    if(Number.isFinite(series[chosen])){
+        ctx.fillStyle=token('--brand-foreground');
+        ctx.beginPath();ctx.arc(x,py(series[chosen]),4,0,2*Math.PI);ctx.fill();
+    }
+    canvas.studioHistory={times,timed,left,right,duration,series,reference,signal,unit};
+    studioObservationFrame(canvas,(selected||paused)&&Number.isFinite(series[chosen])?samples[chosen]:null);
+    output.textContent=`${name} · ${timed?(times[chosen]-times[0]).toFixed(3)+' s':'#'+(chosen+1)} · ${Number.isFinite(series[chosen])?series[chosen].toFixed(5):'—'} ${unit}${signal==='pos'?' · '+busyText('参考','Reference')+' '+(Number.isFinite(reference[chosen])?reference[chosen].toFixed(5):'—')+' '+unit:''}`;
 }

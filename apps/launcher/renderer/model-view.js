@@ -226,6 +226,7 @@ export class SerialArmModelView {
   attach(container, language = this.language) {
     if (this.disposed || !container) return false;
     this.pause();
+    this.referenceDisplay?.detach();
     this.resizeObserver?.disconnect(); this.intersectionObserver?.disconnect();
     this.container = container; this.offscreen = false;
     if (language !== this.language) {
@@ -300,7 +301,7 @@ export class SerialArmModelView {
     const signature=JSON.stringify(colors);
     if(signature===this.themeSignature)return;
     this.themeColors=colors;this.themeSignature=signature;
-    this.renderer.setClearColor(colors.canvas,1);
+    this.renderer.setClearColor(colors.canvas,this.referenceDisplay?0:1);
     // CSS grid tokens include alpha; keep it on the existing material rather
     // than letting Three discard the alpha while parsing a Color.
     const rgba=colors.grid.match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+))?\s*\)$/);
@@ -694,6 +695,57 @@ export class SerialArmModelView {
     this.updateCenterOfMass(native);this.requestRender();return true;
   }
 
+  // Picking and indicators share the same calibrated model and camera as the viewport
+  pickVisibleLink(clientX, clientY) {
+    const rect=this.canvas.getBoundingClientRect();
+    if(!rect.width||!rect.height)return '';
+    const ray=new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(2*(clientX-rect.left)/rect.width-1,1-2*(clientY-rect.top)/rect.height),this.camera);
+    const meshes=[], owners=new Map();
+    for(const [name,group] of this.linkGroups)group.traverseVisible(node=>{
+      if(node.isMesh&&['visual','collision'].includes(node.userData.layer)){meshes.push(node);owners.set(node,name);}
+    });
+    return owners.get(ray.intersectObjects(meshes,false)[0]?.object)||'';
+  }
+
+  projectReference(position) {
+    const point=new THREE.Vector3(...position).project(this.camera);
+    if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))>1)return null;
+    return [(1+point.x)*50,(1-point.y)*50];
+  }
+
+  // Independent from the trajectory and control target ghost, sharing only immutable buffers
+  pinReference(frames) {
+    if(this.referenceRoot){
+      this.scene.remove(this.referenceRoot);
+      this.referenceMaterial.dispose();
+      this.referenceRoot=null;
+    }
+    if(frames){
+      this.referenceRoot=new THREE.Group();
+      this.referenceMaterial=new THREE.MeshBasicMaterial({color:0x2c9c7e,transparent:true,opacity:.28,depthWrite:false});
+      for(const {name,position,quaternion} of frames){
+        const original=this.linkGroups.get(name);
+        if(!original)continue;
+        const group=new THREE.Group();
+        group.matrixAutoUpdate=false;
+        group.matrix.copy(frameMatrix({position,quaternion}));
+        this.referenceRoot.add(group);
+        original.updateWorldMatrix(true,true);
+        const inverse=original.matrixWorld.clone().invert();
+        original.traverse(node=>{
+          if(!node.isMesh || node.userData.layer!=='visual')return;
+          const mesh=new THREE.Mesh(node.geometry,this.referenceMaterial);
+          mesh.matrixAutoUpdate=false;
+          mesh.matrix.multiplyMatrices(inverse,node.matrixWorld);
+          group.add(mesh);
+        });
+      }
+      this.scene.add(this.referenceRoot);
+    }
+    this.requestRender();
+  }
+
   setInterferenceLinks(current, target) {
     const next = new Map(target.map(name => [name, 0xd78332]));
     for (const name of current) next.set(name, 0xdb374d);
@@ -845,8 +897,8 @@ export class SerialArmModelView {
           if(m.userData.baseOpacity===undefined)m.userData.baseOpacity=m.opacity;
           if(m.userData.baseTransparent===undefined)m.userData.baseTransparent=m.transparent;
           if('emissive' in m&&m.userData.baseEmissive===undefined)m.userData.baseEmissive=m.emissive.getHex();
-          if(dim){m.transparent=true;m.opacity=selected?m.userData.baseOpacity:Math.min(m.userData.baseOpacity,0.22);}else{m.transparent=m.userData.baseTransparent;m.opacity=m.userData.baseOpacity;}
-          if('emissive' in m)m.emissive.setHex(selected?0x5a3200:m.userData.baseEmissive||0);
+          if(dim&&this.referenceDisplay){m.transparent=m.userData.baseTransparent;m.opacity=m.userData.baseOpacity;}else if(dim){m.transparent=true;m.opacity=selected?m.userData.baseOpacity:Math.min(m.userData.baseOpacity,0.22);}else{m.transparent=m.userData.baseTransparent;m.opacity=m.userData.baseOpacity;}
+          if('emissive' in m)m.emissive.setHex(selected?(this.referenceDisplay?0x70213b:0x5a3200):m.userData.baseEmissive||0);
           m.needsUpdate=true;
         }
       });
@@ -971,6 +1023,7 @@ export class SerialArmModelView {
   drawScene() {
     if (this.gl.isContextLost()) throw new Error('WebGL context lost');
     this.renderer.render(this.scene, this.camera);
+    this.referenceDisplay?.draw();
     if (this.gl.isContextLost()) throw new Error('WebGL context lost during drawing');
     this.drawCount++; this.needsRender = false;
     if (this.status !== 'ready' || this.modelStatusPending) {
@@ -1024,6 +1077,7 @@ export class SerialArmModelView {
   }
 
   disposeRoot() {
+    this.referenceDisplay?.detach();
     this.modelGeneration++;
     this.poseFrames=null;this.totalComVisual=null;this.interferenceLinks=null;
     this.clearGhostPose();
@@ -1033,6 +1087,7 @@ export class SerialArmModelView {
   }
 
   releaseResources() {
+    this.referenceDisplay?.detach();
     this.stopScheduledDraw(); this.modelGeneration++;
     this.poseFrames=null;this.totalComVisual=null;
     this.resizeObserver?.disconnect(); this.intersectionObserver?.disconnect();

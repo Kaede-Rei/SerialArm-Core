@@ -353,6 +353,8 @@ function applyTheme() {
     document.documentElement.className = theme;
     document.documentElement.dataset.theme = theme;
     document.documentElement.dataset.fontLigatures = state.fontLigatures === false ? 'off' : 'on';
+    const themeButton = $('theme-quick');
+    if (themeButton) themeButton.innerHTML = wbIcon(theme === 'light' ? 'moon' : 'sun');
     if (term) term.options.theme = terminalTheme();
     modelView?.applyTheme();
     drawResponseChart();drawWorkbenchChart();
@@ -398,8 +400,7 @@ function shell() {
     setCalibrationTaskModalState(false);
     // A new Shell intentionally preserves the pending fault alert, if any.
     const onboarding = ['start', 'library', 'description'].includes(state.page) || (['settings', 'stations'].includes(state.page) && !state.config.profile);
-    const quickTheme = `<button id="theme-quick" class="title-button" aria-label="${t('appearance')}">${icon('sun')}</button>`;
-    const titlebar = `<header class="titlebar"><div class="brand-mini">${associationArtwork()}<strong>SerialArm Studio</strong></div><div class="title-center">${esc(stationTargetLabel() || state.config.profile || t('workspace'))}<span class="title-connection" id="title-connection"></span></div><div class="title-actions">${quickTheme}<button id="settings-quick" class="title-button" aria-label="${t('settings')}">${icon('settings')}</button><div class="window-controls"><button id="win-min" class="title-button" aria-label="${busyText('最小化', 'Minimize')}">${icon('minus')}</button><button id="win-max" class="title-button" aria-label="${busyText('最大化或还原', 'Maximize or restore')}">${icon('max')}</button><button id="win-close" class="title-button close" aria-label="${busyText('关闭窗口', 'Close window')}">${icon('close')}</button></div></div></header>`;
+    const titlebar = workbenchNavigation.titlebar(onboarding);
     const runtimePanel = `<section id="runtime-panel" class="card terminal-card is-hidden" aria-labelledby="runtime-panel-title">
         <div class="terminal-head">${icon('terminal')}<b id="runtime-panel-title">${t('logs')}</b><span class="terminal-state" id="terminal-state"></span>
             <div class="terminal-actions">${button('copy-log', 'copyAll', '')}${button('paste-log', 'paste', '')}${button('clear-log', 'clear', '')}${button('stop-runtime', 'stop', 'stop')}${button('force-runtime', 'force', '', 'danger')}</div>
@@ -409,7 +410,24 @@ function shell() {
     const navigation = studioNavigationHtml();
     const body = onboarding
         ? `<div class="onboarding-body"><main class="content onboarding-content studio-shell-onboarding"><div class="page" id="page" tabindex="-1"></div>${runtimePanel}</main></div>`
-        : `<div class="body"><aside class="sidebar studio-shell-sidebar" aria-label="${busyText('机械臂工作区导航', 'Manipulator workspace navigation')}"><button id="profile-picker-open" class="sidebar-project project-picker-trigger" aria-label="${t('manageProfiles')}" aria-haspopup="dialog">${robotArtwork()}<span class="studio-shell-profile"><small>${busyText('当前机械臂', 'Current robot')}</small><strong title="${esc(stationTargetLabel() || state.config.profile || busyText('选择机械臂', 'Choose a manipulator'))}">${esc(stationTargetLabel() || state.config.profile || busyText('选择机械臂', 'Choose a manipulator'))}</strong></span>${icon('chevron')}</button>${navigation}<div class="sidebar-spacer"></div><div class="studio-shell-sidebar-footer"><button id="back-home" class="nav-item" title="${pageLabel('library')}" aria-label="${pageLabel('library')}">${icon('folder')}<span>${pageLabel('library')}</span></button><button id="settings-nav" class="nav-item" data-page="settings" title="${pageLabel('settings')}" aria-label="${pageLabel('settings')}">${icon('settings')}<span>${pageLabel('settings')}</span></button><div class="runtime-card" id="sidebar-runtime"></div></div></aside><section class="content-wrap"><div class="studio-location top-status studio-shell-context" aria-label="${busyText('当前对象与会话', 'Current object and session')}"><span class="studio-route breadcrumb" id="breadcrumb"></span><div class="studio-location-end"><span class="pill" id="env-pill"></span><span class="pill" id="session-pill"></span><button id="studio-open-process" type="button" class="studio-crumb" hidden>${busyText('进程终端','Process terminal')}</button></div></div><main class="content"><div class="page" id="page" tabindex="-1"></div>${runtimePanel}</main></section></div>`;
+        : `<div class="body">
+            <aside class="sidebar studio-shell-sidebar" aria-label="${busyText('机械臂工作区导航', 'Manipulator workspace navigation')}">
+                ${navigation}
+                <div class="studio-shell-sidebar-footer" id="railfoot">
+                    <button id="settings-nav" class="nav-item" data-page="settings" title="${t('settings')}">${wbIcon('settings-2')}<span>${pageLabel('settings')}</span></button>
+                </div>
+            </aside>
+            <section class="content-wrap">
+                <div class="studio-location top-status studio-shell-context" id="tabs">
+                    <span class="studio-route breadcrumb" id="breadcrumb"></span>
+                    <div class="studio-location-end">
+                        <button id="studio-open-process" type="button" class="studio-crumb" hidden>${busyText('进程终端','Process terminal')}</button>
+                        <div data-ref-toggle-slot></div>
+                    </div>
+                </div>
+                <main class="content"><div class="page" id="page" tabindex="-1"></div>${runtimePanel}</main>
+            </section>
+        </div>`;
     $('app').innerHTML = `<div class="shell app atil-shell studio-shell-frame ${onboarding ? 'onboarding-shell' : ''}"><a class="skip-link" id="skip-to-content" href="#page">${busyText('跳转到页面内容', 'Skip to page content')}</a>${titlebar}${body}</div>${overlays}`;
     $('skip-to-content').onclick = event => { event.preventDefault(); $('page')?.focus({preventScroll:true}); };
     document.querySelectorAll('[data-page]').forEach(b => b.onclick = () => b.dataset.page === 'settings' ? openSettings() : navigate(b.dataset.page));
@@ -437,6 +455,7 @@ function shell() {
     if ($('operation-hold')) $('operation-hold').onclick = () => interruptParking('hold');
     if ($('operation-disable')) $('operation-disable').onclick = () => interruptParking('deactivate');
     if ($('operation-force-disconnect')) $('operation-force-disconnect').onclick = confirmUnresponsiveDisconnect;
+    workbenchNavigation.bindShell();
     mountTerminal(); applyTheme(); render();
     if ($('priority-error-ack')) $('priority-error-ack').onclick = acknowledgePriorityError;
     if ($('confirm-dialog')) $('confirm-dialog').addEventListener('close', refreshCalibrationAfterDialog);
@@ -512,6 +531,7 @@ function statusUI() {
     const sidebar = $('sidebar-runtime'); if (sidebar) sidebar.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>${busyText(ready?'原生运行时已安装':'原生运行时未安装',ready?'Native runtime installed':'Native runtime unavailable')}<small>${esc(state.info?.profile || state.config.profile || '—')}</small><small>${state.backendError ? esc(localizedError(state.backendError)) : busyText('原生运行时', 'Native runtime')}</small>`;
     const env = $('env-pill'); if (env) env.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>Core ${t(ready ? 'ready' : 'unavailable')}`;
     const session = $('session-pill'); if (session) session.innerHTML = `<span class="dot ${active() ? 'ready' : ''}"></span>${t(state.session.state || 'idle')}`;
+    workbenchNavigation.status(ready);
     const connection = $('title-connection'); if (connection) { connection.innerHTML = `<span class="dot ${active() ? 'ready' : ''}"></span>`; connection.title = t(active() ? 'running' : 'idle'); }
     const terminalState = $('terminal-state'); if (terminalState) terminalState.textContent = active() ? `${t(state.session.state)}　PID ${state.session.pid}` : state.session.state === 'exited' ? `${t('exited')}　${state.session.exit_code}` : t('noSession');
     const stop = $('stop-runtime'); if (stop) stop.disabled = !active() || state.session.state === 'stopping'; const force = $('force-runtime'); if (force) force.classList.toggle('is-hidden', state.session.state !== 'stopping');
@@ -575,10 +595,11 @@ function profileLibraryRow(item, index, prefix) {
     const trigger = multiple
         ? `data-library-chain-toggle="${esc(item.id)}" data-studio-disclosure-target="${chainListId}" data-motion="press" aria-controls="${chainListId}" aria-expanded="${expanded}"`
         : `data-library-open="${esc(item.id)}" ${disabled}`;
+    const artwork = new Map([['builtin:DM-Arm','dm'],['builtin:Seeed-B601-DM','b601'],['builtin:Seeed-B601-DM-Soft','soft']]).get(item.id);
     const searchText = [item.profile, source, ...chains.map(chain => chain.name)].filter(Boolean).join(' ').toLowerCase();
     return `<li class="robot-manager-row ${current ? 'is-current' : ''}${external ? ' has-file-reference' : ''}${multiple ? ' has-control-chains' : ''}" data-library-row data-search="${esc(searchText)}">
         <button type="button" class="robot-row-open" ${trigger}>
-            <span class="robot-row-avatar">${robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong>${external ? '' : `<small>${esc(source)}</small>`}</span>
+            <span class="robot-row-avatar">${artwork?`<img class="wb-arm" alt="" src="brand/${artwork}.webp">`:robotArtwork()}</span><span class="robot-row-description"><strong>${esc(item.profile)}</strong>${external ? '' : `<small>${esc(source)}</small>`}</span>
             <span class="readiness-chip ${libraryStateClass(item.readiness?.state)}">${readinessStateText(item.readiness?.state)}</span>
             <span class="robot-switch-label">${caption}${icon('arrow')}</span>
         </button>
@@ -605,7 +626,7 @@ function profileManager(picker = false) {
     const heading = picker || showBrand ? 'h2' : 'h1';
     const brand = showBrand ? `<header class="start-hero">
       <div class="home-brand-lockup">
-        <span aria-hidden="true">${associationArtwork('home-association-mark')}</span>
+        <span aria-hidden="true"><img class="association-mark home-association-mark" alt="" src="brand/workbench.png"></span>
         <div class="home-brand-title">
           <h1>SerialArm Studio</h1>
           <p class="home-brand-subtitle">${busyText('配置机械臂 · 标定模型 · 验证运动 · 监测运行 · 接入上层应用','Configure manipulators · Calibrate models · Validate motion · Monitor operation · Integrate applications')}</p>
@@ -1142,6 +1163,7 @@ function focusSetupTarget() {
     if (!target && action.page === 'model') target = document.querySelector('.model-inspector');
     if (!target && ['calibration','geometry'].includes(action.page)) target = document.querySelector('.workspace-panel');
     if (target) {
+        if(state.page==='profile_setup')workbenchParameters.reveal(target);
         for (let parent = target; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
         target = target.closest('.parameter-field') || target;
         if (action.field && target.classList.contains('parameter-field')) {target.classList.add('setup-highlight');setTimeout(()=>target.classList.remove('setup-highlight'),1800);}
@@ -2334,13 +2356,18 @@ function profileMotionControlHtml(editor, viewPath=editor.core.control.runtime.c
         </div>
     </div>`;
 }
+function profileRecoveryFields(editor) {
+    const base=['core','safety_policy'];
+    const recovery=Object.fromEntries(Object.entries(editor.core.safety_policy?.fault_recovery || {}).filter(([key])=>key!=='velocity_tolerance'));
+    return `${profileTree(recovery,[...base,'fault_recovery'])}
+                ${profileJointParametersHtml(editor,[{path:[...base,'fault_recovery','velocity_tolerance'],label:busyText('恢复静止速度容差','Recovery settling velocity tolerance')}])}`;
+}
 function profileSafetyHtml(editor) {
     const policy = editor.core.safety_policy;
     const base = ['core','safety_policy'];
     const scalars = ['cmd_vel_scale','state_vel_scale'];
     const limits = ['position_margin','max_acc',...('max_effort_override' in policy ? ['max_effort_override'] : [])];
     const rest = Object.fromEntries(Object.entries(policy).filter(([key])=>!['fault_recovery','max_tracking_error',...limits,...scalars].includes(key)));
-    const recovery = Object.fromEntries(Object.entries(policy.fault_recovery || {}).filter(([key])=>key!=='velocity_tolerance'));
     return `<div class="profile-safety">
         <section class="calibration-step profile-safety-limits">
             <h3>${busyText('运动限制','Motion limits')}</h3>
@@ -2355,8 +2382,7 @@ function profileSafetyHtml(editor) {
             </details>
             <details class="calibration-locks">
                 <summary>${busyText('故障恢复','Fault recovery')}</summary>
-                ${profileTree(recovery,[...base,'fault_recovery'])}
-                ${profileJointParametersHtml(editor,[{path:[...base,'fault_recovery','velocity_tolerance'],label:busyText('恢复静止速度容差','Recovery settling velocity tolerance')}])}
+                ${profileRecoveryFields(editor)}
             </details>
         </div>
     </div>`;
@@ -2569,7 +2595,7 @@ function refreshProfileDriverSelection() {
     else if (state.page === 'hardware') render();
     if (focused) document.querySelector(driver)?.closest('.hardware-choice')?.querySelector('.ros-select-trigger')?.focus({preventScroll:true});
 }
-function profileHardwareBody(editor, mapping) {
+function profileHardwareBody(editor, mapping, section = '') {
     const damiao = profileUsesDamiao(editor);
     if (mapping) {
         const complete = damiao && profileJointTemplateMissing(editor,'hardware')
@@ -2580,7 +2606,9 @@ function profileHardwareBody(editor, mapping) {
             : `<p class="hint">${busyText('执行器字段由当前驱动定义，在驱动与总线页编辑硬件配置','Edit driver-defined actuator fields in Driver and buses')}</p>`;
         const completeJoints = profileJointTemplateMissing(editor,'mapping')
             ? `<button type="button" class="button" data-profile-complete="mapping">${busyText('补齐映射字段','Add missing mapping fields')}</button>` : '';
-        return `<div class="profile-hardware-mapping"><section><header class="profile-hardware-section-head"><h3>${busyText('执行器对应','Actuator assignments')}</h3><div class="actions">${actuatorTable ? actuatorIdRadixControlHtml() : ''}${complete}</div></header>${assignments}</section><section><header class="profile-hardware-section-head"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${completeJoints}</header>${profileJointTableHtml(editor,'mapping')}</section></div>`;
+        const actuators=`<section><header class="profile-hardware-section-head"><h3>${busyText('执行器对应','Actuator assignments')}</h3><div class="actions">${actuatorTable ? actuatorIdRadixControlHtml() : ''}${complete}</div></header>${assignments}</section>`;
+        const offsets=`<section><header class="profile-hardware-section-head"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${completeJoints}</header>${profileJointTableHtml(editor,'mapping')}</section>`;
+        return `<div class="profile-hardware-mapping">${section==='actuators'?actuators:section==='offsets'?offsets:actuators+offsets}</div>`;
     }
     const hardware = structuredClone(editor.hardware || {});
     if (damiao && hardware.damiao) delete hardware.damiao.actuators;
@@ -2799,7 +2827,7 @@ function profileSearchResultsHtml(query) {
     const terms=query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean),results=[];
     const walk=(value,path)=>{
         if(value&&typeof value==='object'&&!Array.isArray(value)){for(const [key,child] of Object.entries(value))walk(child,[...path,key]);return;}
-        const id=path.join('.'),group=profileGroupForField(id),text=[id,...path.map(paramLabel),profileGroupTitle(group)].join(' ').toLocaleLowerCase();
+        const id=path.join('.'),group=profileGroupForField(id),text=[id,...path.map(paramLabel),profileGroupTitle(group),workbenchParameters.aliases(path)].join(' ').toLocaleLowerCase();
         if(/^profile_entry\.(?!hardware\.plugin$)/.test(id)||/^core\.safety_policy\.(max_kp_override|max_kd_override)\./.test(id)||/^core\.shutdown\.(compliant_phase_ratio|relaxed_tolerance_ratio)$/.test(id)||/^core\.capability\.admittance\.validation\.(observation_validated|response_validated)$/.test(id))return;
         if(terms.every(term=>text.includes(term)))results.push({id,path,group,value});
     };
@@ -2861,23 +2889,25 @@ function profileSetupPage() {
         <div class="page-heading"><h1 class="page-title">${t('profileSetup')} <span class="profile-heading-name">/ ${esc(state.config.profile || e.profile || 'Profile')}</span></h1></div>
         <div class="page-head-actions profile-header-actions">
             ${profileChainRenameButton()}
-            ${review?`<button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button>`:`<button type="button" data-profile-review class="button primary">${busyText('审阅与保存','Review and save')} <span data-profile-change-count>${changes.length}</span></button>`}
             <button type="button" data-profile-toggle-model data-layout-action="preview-toggle" class="button">${busyText('显示模型','Show model')}</button>
         </div>
     </header>`;
+    const exportLabel=busyText('导出已保存参数快照 JSON','Export saved settings as JSON');
     const toolbar=`<section class="setup-save-context">
-        <div class="profile-save-summary">
+        ${review?'':`<label class="profile-search">${wbIcon('search')}<input type="search" id="profile-search" value="${esc(query)}" aria-label="${busyText('搜索名称、关节或字段','Search names, joints or fields')}" placeholder="${busyText('搜索参数','Search parameters')}"></label>
+            <button type="button" id="profile-export-settings" title="${exportLabel}" aria-label="${exportLabel}">${wbIcon('download')}</button>`}
+        <div class="parameter-top-actions">
+            ${!hasCommissioningReturn&&state.setupReturn?`<button type="button" id="profile-return-ready" class="button">${busyText('返回任务','Return to task')}</button>`:''}
+            ${review?'':`<button type="button" id="profile-reload" class="button" title="${busyText('从磁盘重新加载','Reload from disk')}">${wbIcon('rotate-ccw')}${busyText('还原','Restore')}</button>`}
+            ${review?`<button type="button" class="button" data-profile-review-close>${busyText('返回编辑','Back to editing')}</button>`:`<button type="button" data-profile-review class="button primary">${busyText('审阅改动','Review changes')} <span data-profile-change-count>${changes.length}</span></button>`}
+        </div>
+    </section>
+    ${gravityValidationNoticeHtml(e)}`;
+    const summary=`<div class="profile-save-summary">
             <span>${busyText('草稿','Draft')} <strong id="profile-dirty-state" role="status">${changes.length?`${changes.length} ${busyText('项未保存改动','unsaved changes')}`:busyText('与磁盘一致','Matches disk')}</strong></span>
             <span>${busyText('磁盘','Disk')} <strong>${state.profileSaveNotice?busyText('已保存','Saved'):busyText('已读取','Loaded')}</strong></span>
             <span>${busyText('当前会话','Session')} <strong>${workbenchConnected()?state.profileSavedForSession?busyText('沿用已加载参数','Uses loaded parameters'):busyText('已连接','Connected'):busyText('未连接','Disconnected')}</strong></span>
         </div>
-        ${!hasCommissioningReturn || !review ? `<div class="parameter-top-actions">
-            ${hasCommissioningReturn?'':`<button type="button" id="profile-return-ready" class="button">${busyText('返回任务','Return to task')}</button>`}
-            ${review?'':`<button type="button" id="profile-reload" class="button">${busyText('重新加载','Reload')}</button>
-            <button type="button" data-profile-save-group class="button">${busyText('审阅本组改动','Review group changes')}</button>`}
-        </div>`:''}
-    </section>
-    ${gravityValidationNoticeHtml(e)}
     ${review?'':`<section class="setup-inspector">
         <div id="profile-guide-container">${profileGuidanceHtml(e)}</div>
         <div class="setup-reference-notes">
@@ -2885,38 +2915,23 @@ function profileSetupPage() {
             <details class="parameter-source" id="profile-configuration-source"><summary class="profile-native-summary">${busyText('配置来源','Configuration source')}</summary><div class="profile-source-files" data-profile-source-path="${key==='hardware'}">${profileConfigurationSourcesHtml(e,key==='hardware')}</div></details>
         </div>
     </section>`}`;
-    const isConstraintGroup=([id])=>id==='safety'||id==='shutdown';
-    const mainGroups=profileGroups.filter(group=>!isConstraintGroup(group));
-    const constraintGroups=profileGroups.filter(isConstraintGroup);
-    const groupButton=([id])=>`<li><button type="button" class="parameter-group ${id===key?'active':''}" data-profile-group="${id}" ${id===key?'aria-current="page"':''}><span>${esc(profileGroupTitle(id))}</span><small data-profile-group-count="${id}">${changes.filter(item=>item.group===id).length || ''}</small></button></li>`;
-    const groupOption=([id])=>`<option value="${id}" ${id===key?'selected':''}>${esc(profileGroupTitle(id))}</option>`;
-    const constraintsLabel=busyText('运行约束','Operating limits');
-    const content=review?profileReviewHtml(changes):`<section class="parameter-layout setup-editor">
-        <aside class="setup-sidebar">
-            <div class="setup-group-compact">
-                <label for="profile-group-select">${busyText('参数分组','Configuration group')}</label>
-                <select id="profile-group-select" data-profile-group-select>${mainGroups.map(groupOption).join('')}<optgroup label="${constraintsLabel}">${constraintGroups.map(groupOption).join('')}</optgroup></select>
-            </div>
-            <nav class="parameter-groups" aria-label="${busyText('参数分组','Configuration groups')}">
-                <ul class="profile-group-list">${mainGroups.map(groupButton).join('')}</ul>
-                <section class="profile-group-constraints" aria-labelledby="profile-constraints-label">
-                    <h3 id="profile-constraints-label">${constraintsLabel}</h3>
-                    <ul class="profile-group-list">${constraintGroups.map(groupButton).join('')}</ul>
-                </section>
-            </nav>
-        </aside>
+    const content=review?summary+profileReviewHtml(changes):`<section class="parameter-layout setup-editor">
+        ${workbenchParameters.groups(key)}
         <section class="parameter-card setup-main">
-            <div class="setup-editor-head"><h2 class="section-title">${esc(profileGroupTitle(key))}</h2></div>
-            <div class="profile-search">
-                <label class="profile-search-label" for="profile-search">${busyText('搜索全部参数','Search all parameters')}</label>
-                <input type="search" id="profile-search" value="${esc(query)}" placeholder="${busyText('搜索名称、关节或字段','Search names, joints or fields')}">
+            <div class="setup-editor-head"><h2 class="section-title">${esc(workbenchParameters.label(key))}</h2>
+                <div class="dv-view-mode" role="group" aria-label="${busyText('关节编辑方式','Joint editing mode')}" hidden>
+                    <button type="button" data-axis-mode="all">${busyText('全部','All')}</button>
+                    <button type="button" data-axis-mode="single">${busyText('单轴','Single')}</button>
+                </div>
             </div>
             <div id="profile-search-results" ${query?'':'hidden'}>${query?profileSearchResultsHtml(query):''}</div>
             <div class="card-body" data-profile-editor-fields ${query?'hidden':''}>
                 ${state.profileError?`<div class="parameter-error" role="alert">${esc(state.profileError)}</div>`:''}
-                ${profileCenterBody(e,key)}
+                ${workbenchParameters.sheet(e,key)}
+                <button type="button" data-profile-save-group class="button">${wbIcon('arrow-right')}${busyText('仅审阅本组','Review group')} <span data-current-group-count></span></button>
             </div>
         </section>
+        <div class="profile-configuration-status">${summary}</div>
     </section>`;
     const body=`<div class="profile-settings profile-center">${toolbar}${content}</div>`;
     return heading+(typeof studioContextWorkspaceHtml==='function'?studioContextWorkspaceHtml(body,'profile_setup'):body);
@@ -2926,8 +2941,8 @@ function refreshProfileCenterState() {
     const changes=profileChanges();state.profileDirty=changes.length>0;
     const dirty=$('profile-dirty-state');if(dirty)dirty.textContent=changes.length?`${changes.length} ${busyText('项未保存改动','unsaved changes')}`:busyText('与磁盘一致','Matches disk');
     document.querySelectorAll('[data-profile-change-count]').forEach(node=>node.textContent=String(changes.length));
-    document.querySelectorAll('[data-profile-group-count]').forEach(node=>node.textContent=String(changes.filter(item=>item.group===node.dataset.profileGroupCount).length || ''));
     document.querySelectorAll('[data-profile-field]').forEach(input=>input.closest('.parameter-field')?.classList.toggle('is-modified',changes.some(item=>item.id===JSON.parse(input.dataset.profileField).join('.'))));
+    workbenchParameters.refresh(changes);
 }
 async function saveProfileSelected(paths) {
     if(!paths.length)return toast(busyText('请选择要保存的字段','Select fields to save'));
@@ -2992,7 +3007,7 @@ function bindProfileCenter() {
         }
     }
     document.querySelectorAll('[data-profile-review]').forEach(button=>button.onclick=()=>openProfileReview());
-    document.querySelectorAll('[data-profile-save-group]').forEach(button=>button.onclick=()=>openProfileReview(canonicalProfileGroup(state.profileGroup)));
+    document.querySelectorAll('[data-profile-save-group]').forEach(button=>button.onclick=()=>openProfileReview(workbenchParameters.scope(canonicalProfileGroup(state.profileGroup))));
     document.querySelectorAll('[data-profile-review-close]').forEach(button=>button.onclick=()=>{
         const origin=state.profileReviewOrigin;
         state.profileReviewOrigin=null;state.profileCenterView='edit';
@@ -3048,6 +3063,7 @@ function bindProfileCenter() {
     };
     function bindSearchTargets(){document.querySelectorAll('[data-profile-search-target]').forEach(button=>button.onclick=()=>{const field=button.dataset.profileSearchTarget;state.profileSearchQuery='';state.profileCenterView='edit';operation(()=>openSetupTarget({page:'profile_setup',field}));});}
     bindSearchTargets();
+    workbenchParameters.bind();
     document.querySelectorAll('[data-profile-field]').forEach(field=>{
         if(field.dataset.profileCenterBound==='true')return;field.dataset.profileCenterBound='true';
         field.addEventListener('input',refreshProfileCenterState);field.addEventListener('change',refreshProfileCenterState);
@@ -3058,7 +3074,13 @@ function switchProfileGroup(group, refresh = false) {
     if(group==='mapping')state.profileHardwareSection='mapping';
     group = canonicalProfileGroup(group);
     state.profileCenterView='edit';state.profileSearchQuery='';
-    if (!refresh && group === state.profileGroup) return;
+    if ($('profile-search')) $('profile-search').value='';
+    if (!refresh && group === state.profileGroup) {
+        if ($('profile-search-results')) $('profile-search-results').hidden=true;
+        const fields=document.querySelector('[data-profile-editor-fields]');
+        if(fields) fields.hidden=false;
+        return;
+    }
     if(refresh&&group===state.profileGroup&&group==='motion')return refreshProfilePathResponse();
     if(refresh&&group===state.profileGroup&&group==='hardware')return refreshProfileHardwareSection();
     const editor = document.querySelector('.setup-editor');
@@ -3072,8 +3094,8 @@ function switchProfileGroup(group, refresh = false) {
     // Only the editor changes; configuration checks and disclosures stay mounted.
     window.serialArmStudio?.prepareContentChange(editor, pageViewKey(), previousKey);
     main.replaceWith(template.content.querySelector('.setup-main'));
-    for (const button of editor.querySelectorAll('[data-profile-group]')) {
-        const selected = button.dataset.profileGroup === group;
+    for (const button of editor.querySelectorAll('[data-profile-group],[data-profile-sheet]')) {
+        const selected = (button.dataset.profileGroup||button.dataset.profileSheet) === group;
         button.classList.toggle('active', selected);
         if (selected) button.setAttribute('aria-current', 'page');
         else button.removeAttribute('aria-current');
@@ -8435,7 +8457,7 @@ function workspaceLayoutHtml(content, {overlay='', note=workspaceModelNoteHtml()
 function studioLayoutOptions() {
     const route=studioRouteKey();
     const context = usesStationPreview() ? [stationSelection.stationId] : profileWorkspaceIdentity();
-    return {key:JSON.stringify([...context,route]),position:'right',previewDefault:route==='workbench:control',taskMinimum:studioPages[route]?.layout==='editor'?750:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
+    return {key:JSON.stringify([...context,route]),position:'right',previewDefault:!['profile_setup','lifecycle'].includes(route) && innerWidth >= 1000,taskMinimum:route==='profile_setup'?560:590,language:state.language,resize:()=>modelView?.resize(),onPreviewChange:()=>{syncWorkspacePreviewVisibility();refreshGraphicsDependentActions();}};
 }
 function workspacePreviewVisible() {
     const host = $('workbench-viewport');
@@ -8989,6 +9011,7 @@ async function mountWorkbenchView() {
             if (!view || !current() || modelView !== view) return;
             if (!workspacePreviewVisible()) { view.pause(); return; }
             attachModelPreview(view,host,record,view=>view.setLayers({visual:true, collision:false, linkFrames:false, jointAxes:false, com:false, inertia:false, labels:false}),reference?.native);
+            window.serialArmReference?.attach(view,host);
             mountedWorkspaceControl = control;
             if (control) reference.record.lastPaint = null;
             updateWorkbenchModel();
@@ -9003,6 +9026,7 @@ async function mountWorkbenchView() {
 }
 
 function updateWorkbenchModel() {
+    if (window.serialArmReference?.sync(modelView)) return;
     if (usesStationPreview()) { queueStationPose(); return; }
     if (stationSelection) { operation(() => refreshStationComparisonPose(modelView)); return; }
     if (!modelView || !telemetryFresh(state.telemetry,500)) return;

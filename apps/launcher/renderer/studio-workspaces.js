@@ -10,6 +10,8 @@ const studioPages = {
     motion: {label:['运动与控制','Motion & control'], icon:'workbench', layout:'directory', section:true},
     integration: {label:['上层集成','Integration'], icon:'adapter', layout:'directory', section:true},
     model: {label:['模型查看','Model viewer'], parent:'models', layout:'model'},
+    kinematics: {label:['运动学与动力学','Kinematics & dynamics'], parent:'model', layout:'directory'},
+    collision: {label:['场景干涉','Scene interference'], parent:'model', layout:'directory'},
     geometry: {label:['几何与定位','Geometry & positioning'], parent:'models', layout:'directory'},
     'geometry:fixed': {label:['固定点几何标定','Fixed-point calibration'], parent:'geometry', layout:'task'},
     'geometry:record': {label:['实验记录','Experiment record'], parent:'geometry:fixed', layout:'task', direct:true},
@@ -89,12 +91,7 @@ function studioNavigationLocked(route) {
     return state.page==='geometry'&&route.startsWith('geometry:')&&['recording','playing'].includes((state.telemetry?.teach_replay||state.teachRuntime)?.phase);
 }
 function studioNavigationHtml() {
-    const entries=studioSections();
-    const item=([key,zh,en,ico,route])=>{
-        const label=esc(busyText(zh,en));
-        return `<button type="button" class="nav-item" data-studio-section="${key}" data-studio-route="${route}" title="${label}" aria-label="${label}" aria-controls="page" ${!state.config.profile?'disabled':''}>${icon(ico)}<span>${label}</span></button>`;
-    };
-    return `<section class="sidebar-nav-group"><nav aria-label="${busyText('工作流程','Workflow')}">${entries.slice(0,2).map(item).join('')}</nav><nav class="studio-areas" aria-label="${busyText('工作区','Workspaces')}">${entries.slice(2).map(item).join('')}</nav></section>`;
+    return workbenchNavigation.tree();
 }
 let studioRouteGeneration = 0;
 async function studioNavigate(route, {record=null,prepareView=null}={}) {
@@ -153,20 +150,9 @@ async function studioNavigate(route, {record=null,prepareView=null}={}) {
     if(page==='workbench'&&subpage==='replay'){await refreshTeachTrajectories();if(state.page===page&&state.workbenchTab===subpage)render();}
     return true;
 }
-function studioBreadcrumbHtml() {
-    const route=studioRouteKey(),parents=studioAncestors(route);
-    return `<span>${esc(stationTargetLabel() || state.config.profile || t('workspace'))}</span>${parents.map(parent=>icon('arrow')+studioRouteButton(parent,'studio-crumb')).join('')}${icon('arrow')}<strong>${esc(studioPageLabel(route))}</strong>`;
-}
 function studioSyncNavigation() {
-    const route=studioRouteKey(),section=studioSection();
-    document.querySelectorAll('[data-studio-section]').forEach(node=>{
-        const selected=node.dataset.studioSection===section;
-        node.classList.toggle('active',selected);
-        node.disabled=!state.config.profile||studioNavigationLocked(node.dataset.studioRoute);
-        if(selected)node.setAttribute('aria-current',node.dataset.studioRoute===route?'page':'location');
-        else node.removeAttribute('aria-current');
-    });
-    const breadcrumb=$('breadcrumb');if(breadcrumb)breadcrumb.innerHTML=studioBreadcrumbHtml();
+    const route=studioRouteKey();
+    workbenchNavigation.sync();
     const head=$('page')?.querySelector('.page-head .page-title');
     const title=studioPages[route]?.heading?busyText(...studioPages[route].heading):studioPageLabel();
     if(head && !['start','library','profile_setup'].includes(state.page))head.textContent=title;
@@ -184,7 +170,9 @@ function studioSyncNavigation() {
 }
 function studioDirectoryPage() {
     const route=studioRouteKey();
-    if(route==='integration')return pageHead(studioPageLabel(),'')+studioIntegrationOverview();
+    if(route==='integration')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(studioIntegrationOverview(),'directory');
+    if(route==='collision')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(stationInspectionHtml(),route);
+    if(route==='kinematics')return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml('<div class="wb-matrix"></div>',route);
     const csp=studioControlPath()==='CSP';
     const children=Object.entries(studioPages).filter(([key,page])=>page.parent===route&&!page.direct
         && (csp?!['calibration:gain','calibration:gravity_verify'].includes(key):!['calibration:gravity_consistency','calibration:response'].includes(key)));
@@ -192,7 +180,7 @@ function studioDirectoryPage() {
     const action=parent?studioParentButton(parent):'';
     const workspace=studioModelHardwareDirectoryHtml(route,children)
         || studioRuntimeDirectoryHtml(route,children) || studioIntegrationContent(route);
-    if(workspace)return pageHead(studioPageLabel(),'',action)+workspace;
+    if(workspace)return pageHead(studioPageLabel(),'',action)+studioContextWorkspaceHtml(workspace,'directory');
     const entries=children.map(([key])=>`<li>${studioRouteButton(key,'studio-directory-link')}${icon('arrow')}</li>`).join('');
     const list=entries?`<ul class="studio-directory-list">${entries}</ul>`:'';
     const content=studioDirectoryContent(route);
@@ -220,7 +208,7 @@ async function studioReviewScope(scope) {
     await openSetupTarget({page:'profile_setup',field:scope[0]},{reviewScope:scope});
 }
 function bindStudioWorkspaces(){
-    document.querySelectorAll('[data-profile-field]').forEach(field=>{field.addEventListener('focus',()=>{let path;try{path=JSON.parse(field.dataset.profileField);}catch{return;}const names=state.profileEditor?.joint_names||[],joint=path.find(part=>names.includes(part));if(joint){state.studioContextJoint=joint;modelView?.select?.(joint);}});});
+    if(state.page!=='profile_setup')document.querySelectorAll('[data-profile-field]').forEach(field=>{field.addEventListener('focus',()=>{let path;try{path=JSON.parse(field.dataset.profileField);}catch{return;}const names=state.profileEditor?.joint_names||[],joint=path.find(part=>names.includes(part));if(joint){state.studioContextJoint=joint;modelView?.select?.(joint);}});});
     const chart=$('workbench-chart');
     if(chart&&state.page==='workbench'&&state.workbenchTab==='monitor'){
         chart.onpointermove=event=>{const data=chart.studioHistory;if(!data?.timed)return;const fraction=Math.max(0,Math.min(1,(event.clientX-chart.getBoundingClientRect().left-data.left)/(data.right-data.left)));state.studioObservedTime=data.times[0]+fraction*data.duration;studioDrawObservationChart();};
@@ -229,7 +217,8 @@ function bindStudioWorkspaces(){
     document.querySelectorAll('[data-studio-hardware-object]').forEach(button=>button.onclick=()=>{for(const field of document.querySelectorAll('[data-profile-field]'))try{readProfileInput(field);}catch{}state.studioHardwareObject=button.dataset.studioHardwareObject;if(state.studioHardwareSection==='mapping')state.studioMappingObject=state.studioHardwareObject;else state.studioDriverObject=state.studioHardwareObject;render();});
     document.querySelectorAll('[data-studio-review-scope]').forEach(button=>button.onclick=()=>operation(async()=>{const scope=JSON.parse(button.dataset.studioReviewScope);await studioReviewScope(scope);}));
     studioSyncNavigation();
-    document.querySelectorAll('button[data-studio-route]').forEach(node=>node.onclick=()=>operation(async()=>{
+    if($('wb-scene-sample'))bindStationInspection();
+    document.querySelectorAll('button[data-studio-route]:not(.tree-label,.crumb)').forEach(node=>node.onclick=()=>operation(async()=>{
         const from=studioRouteKey(),to=node.dataset.studioRoute;
         const crosslink=node.closest('.studio-page-body')&&!studioAncestors(from).includes(to)&&!studioAncestors(to).includes(from)&&from!==to;
         const context=crosslink?{from,to,profile:studioTaskViewKey('route'),view:capturePageView()}:null;
