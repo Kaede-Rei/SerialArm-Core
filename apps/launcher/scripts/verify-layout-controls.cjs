@@ -62,7 +62,7 @@ app.whenReady().then(async()=>{
   check(before.width>=8&&before.height>=8&&before.hit===name&&before.focus,name+' handle is reachable and receives native input',before);
   await mouse('mouseMove',point);await mouse('mouseDown',point,{button:'left',clickCount:1});await mouse('mouseMove',moved);const during=await value(name);
   check(during.value===before.value+change,name+' tracks pointer pixel for pixel',{before,during,change});
-  await key('Escape');const cancelled=await value(name);await mouse('mouseUp',moved,{button:'left',clickCount:1});check(cancelled.value===before.value,name+' Escape restores prior width',cancelled);
+  await key('Escape');const cancelled=await value(name);await mouse('mouseUp',moved,{button:'left',clickCount:1});check(cancelled.value===before.value&&Math.abs(cancelled[axis]-before[axis])<2,name+' Escape restores prior width and handle position immediately',cancelled);
   await mouse('mouseMove',point);await mouse('mouseDown',point,{button:'left',clickCount:1});await mouse('mouseMove',moved);await mouse('mouseUp',moved,{button:'left',clickCount:1});
   const committed=await value(name);check(committed.value===before.value+change,name+' release retains width',committed);
   const persisted=await js(`JSON.parse(localStorage.getItem('serialarm-studio-layout-v1')).widths['${name}']`);check(persisted===committed.value,name+' released width persists',persisted);

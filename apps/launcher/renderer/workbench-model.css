@@ -219,7 +219,8 @@
 
 /* Reflow the stage only for panel changes. Direct divider drags remain 1:1. */
 @media (prefers-reduced-motion:no-preference) {
-    html:not([data-reduce-motion=true],[data-layout-drag]) #page .model-review [data-layout-model] {
+    /* Escape and arrow keys restore widths under the focused handle. */
+    html:not([data-reduce-motion=true],[data-layout-drag]) #page .model-review [data-layout-model]:not(:has(> .studio-layout-divider:focus)) {
         transition:grid-template-columns 260ms var(--motion-ease);
     }
     #page .model-review [data-layout-model] > :is(.model-tree,.model-inspector) {
