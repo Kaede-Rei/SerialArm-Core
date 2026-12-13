@@ -77,6 +77,19 @@ app.whenReady().then(async()=>{
   await win.webContents.executeJavaScript(scene+`;setScene('parameters-hardware','light');bindProfileCenter();`);
   const value=await win.webContents.executeJavaScript(`(async()=>{
    const assert=(value,message)=>{if(!value)throw Error(message);};
+   const acc=state.profileEditor.core.safety_policy.max_acc,prior=structuredClone(acc);
+   const [first,second,third]=state.profileEditor.joint_names;
+   switchProfileGroup('safety');
+   assert(!$('profile-lower-acc'),'No Seeed reference on other profiles');
+   state.profileEditor.seeed_planning_max_acc=1;
+   Object.assign(acc,{[first]:.7,[second]:2,[third]:1.5});render();
+   const invalid=[...document.querySelectorAll('.profile-safety-limits input[data-profile-field]')].find(n=>JSON.parse(n.dataset.profileField).join('.')==='core.safety_policy.max_acc.'+third);
+   invalid.value='';invalid.dispatchEvent(new Event('input',{bubbles:true}));
+   $('profile-lower-acc').click();
+   assert(acc[first]===.7&&acc[second]===1&&invalid.value===''&&acc[third]===1.5,'Only valid draft values above the planning limit are reduced');
+   assert(JSON.stringify(profileSavedValues().core.safety_policy.max_acc)===JSON.stringify(prior),'Planning reference never auto-saves');
+   state.profileEditor.core.safety_policy.max_acc=prior;delete state.profileEditor.seeed_planning_max_acc;
+   state.profileRawInputs={};state.profileFieldErrors={};state.profileGroup='hardware';render();
    assert(document.querySelectorAll('[data-profile-group]').length===7,'The parameter directory includes integration and the control subgroups');
    for(const theme of ['light','dark']) {
     state.theme=theme;applyTheme();const header=document.querySelector('.profile-center .setup-save-context'),card=header.closest('.studio-workspace-task');

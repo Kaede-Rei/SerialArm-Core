@@ -28,7 +28,12 @@
 .profile-center .setup-save-context .parameter-top-actions { margin-inline-start:auto; }
 #page .profile-center .parameter-top-actions .button { padding-inline:13px; font-size:14px; }
 #page .profile-center #profile-reload:not(:hover) { background:none; border-color:transparent; box-shadow:none; }
-.profile-center .profile-configuration-status { grid-column:1/-1; min-width:0; border-top:1px solid var(--axis-rule); padding-top:14px; }
+.profile-center .profile-configuration-status { grid-column:1/-1; min-width:0; border-top:1px solid var(--axis-rule); padding:14px 12px 0; }
+.profile-acc-reference {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 18px;
+  padding:12px 14px; border-radius:8px; background:var(--subtle); font-size:13px;
+}
+.profile-acc-reference b { white-space:nowrap; }
 .profile-center .profile-save-summary { margin:0 0 14px; font-size:12px; }
 .profile-center .parameter-groups section > h3 { margin:0 0 5px; color:var(--muted); font-size:13px; font-weight:500; }
 .profile-center .parameter-groups section + section { margin-top:18px; }

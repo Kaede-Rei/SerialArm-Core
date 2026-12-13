@@ -2181,6 +2181,12 @@ class ProfileLibrary:
         except (OSError, ET.ParseError, KeyError, ValueError):
             urdf_effort_limits = {}
             urdf_joint_limits = {}
+        # Seeed's MoveIt planning reference, independent of the local Core draft
+        seeed_arm = (info['profile'] in ('Seeed-B601-DM', 'Seeed-B601-DM-Soft')
+                     and (profile.get('core') or {}).get('package') == 'seeed_b601_dm_description'
+                     and joints == [f'joint{i}' for i in range(1, 7)]
+                     and all(urdf_joint_limits.get(name, {}).get('type') == 'revolute' for name in joints)
+                     and self._is_official_profile(info))
         setup_issues = self._setup_issues(core, hardware, profile)
         if info.get('connection_override_problem'):
             setup_issues.insert(0, self._field_issue('hardware.buses ' + info['connection_override_problem']))
@@ -2192,6 +2198,7 @@ class ProfileLibrary:
             'hardware_sha': _sha(hardware_path) if hardware_path.is_file() else '',
             'profile_sha': _sha(profile_path),
             'joint_names': joints, 'urdf_effort_limits': urdf_effort_limits,
+            'seeed_planning_max_acc': 1.0 if seeed_arm else None,
             'urdf_joint_limits': urdf_joint_limits, 'core': core, 'hardware': hardware,
             'profile_entry': profile,
             'saved_values': copy.deepcopy({'core': core, 'hardware': hardware, 'profile_entry': profile}),

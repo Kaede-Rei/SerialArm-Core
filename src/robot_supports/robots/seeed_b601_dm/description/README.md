@@ -23,7 +23,11 @@
 
 使用项目的 ROS2 适配层时，两版共用 200 Hz 六轴控制器，按 Profile 加载各自 Xacro、URDF、SRDF 和工具坐标系，ROS 模型将两指固定在中立位，原始 URDF 不变
 
-MoveIt 的 `arm` 组采用 [Seeed 规划限制](https://github.com/Seeed-Projects/reBotArmController_ROS2/blob/4a2b31b569d7856ea310b90f24f7de82374dbc75/src/rebotarm_moveit_config/config/joint_limits.yaml)，每轴速度上限 1 rad/s、加速度上限 1 rad/s²，两项默认缩放均为 0.2，规划限制和命名姿态 `home` 不修改 Core 执行参数
+MoveIt 的 `arm` 组采用 [Seeed 规划限制](https://github.com/Seeed-Projects/reBotArmController_ROS2/blob/4a2b31b569d7856ea310b90f24f7de82374dbc75/src/rebotarm_moveit_config/config/joint_limits.yaml)，每轴速度上限 1 rad/s、加速度上限 1 rad/s²，两项默认缩放均为 0.2
+
+两款内置 Profile 的 `safety_policy.max_acc` 初值均取六轴规划上限 1 rad/s²，用于 Core 关节参考和轨迹限幅，硬件峰值需另行核实，MoveIt 的 0.2 缩放仅用于规划
+
+已修改过的本地配置保留原值，可在「参数配置 → 运动边界」将高于参考值的关节下调至 1 rad/s²，再审阅并保存，已连接的会话沿用原参数
 
 MoveIt 在原有 SRDF 上仅对固定装配补充腕端相邻接触和标准夹爪固定中立位的齿条接触，保留非相邻干涉检测，原生模型仍显示齿条接触
 

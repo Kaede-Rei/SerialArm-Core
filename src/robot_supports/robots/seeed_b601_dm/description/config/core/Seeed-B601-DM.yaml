@@ -47,7 +47,8 @@ safety_policy:
   position_margin: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
   cmd_vel_scale: 0.25
   state_vel_scale: 1.0
-  max_acc: {joint1: 2.0, joint2: 2.0, joint3: 2.0, joint4: 2.0, joint5: 2.0, joint6: 2.0}
+  # 参考 Seeed MoveIt 六轴规划上限，单位 rad/s²，Core 独立限幅
+  max_acc: {joint1: 1.0, joint2: 1.0, joint3: 1.0, joint4: 1.0, joint5: 1.0, joint6: 1.0}
   max_dt_s: 0.02
   state_timeout_s: 0.05
   cmd_timeout_s: 0.1

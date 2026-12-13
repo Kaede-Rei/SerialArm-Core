@@ -114,6 +114,10 @@ class SeeedMoveIt(unittest.TestCase):
                 key = "moveit_simple_controller_manager.joint_trajectory_controller."
                 self.assertEqual(group[key + "action_ns"], "follow_joint_trajectory")
                 self.assertEqual(list(group[key + "joints"]), JOINTS)
+                core = yaml.safe_load((ROBOT / "description" / profiles[name]["core"]["config"]).read_text())
+                self.assertEqual(core["safety_policy"]["max_acc"], {
+                    joint: group[f"robot_description_planning.joint_limits.{joint}.max_acceleration"] for joint in JOINTS
+                })
                 for kind in ("velocity", "acceleration"):
                     self.assertEqual(group[f"robot_description_planning.default_{kind}_scaling_factor"], 0.2)
                     for joint in JOINTS:

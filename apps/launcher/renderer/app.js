@@ -2546,6 +2546,16 @@ function profileRecoveryFields(editor) {
     return `${profileTree(recovery,[...base,'fault_recovery'])}
                 ${profileJointParametersHtml(editor,[{path:[...base,'fault_recovery','velocity_tolerance'],label:busyText('恢复静止速度容差','Recovery settling velocity tolerance')}])}`;
 }
+function seeedAccelerationTargets() {
+    const editor=state.profileEditor, limit=editor?.seeed_planning_max_acc;
+    if(!Number.isFinite(limit)||limit<=0)return [];
+    return [...document.querySelectorAll('.profile-safety-limits input[data-profile-field]:enabled')].filter(input=>{
+        const path=JSON.parse(input.dataset.profileField);
+        return path.length===4 && path.slice(0,3).join('.')==='core.safety_policy.max_acc' &&
+            editor.joint_names.includes(path[3]) && input.getAttribute('aria-invalid')!=='true' &&
+            Number.isFinite(Number(input.value)) && Number(input.value)>limit;
+    });
+}
 function profileSafetyHtml(editor) {
     const policy = editor.core.safety_policy;
     const base = ['core','safety_policy'];
@@ -2557,6 +2567,10 @@ function profileSafetyHtml(editor) {
             <h3>${busyText('运动限制','Motion limits')}</h3>
             <div class="parameter-fields">${scalars.map(key=>profileField([...base,key],policy[key])).join('')}</div>
             ${profileJointParametersHtml(editor,limits.map(key=>({path:[...base,key],label:paramLabel(key),hintBefore:key==='position_margin'})))}
+            ${editor.seeed_planning_max_acc?`<div class="profile-acc-reference">
+                <span>${busyText('Seeed MoveIt 六轴规划加速度上限','Seeed MoveIt planning limit for all six joints')} <b>${editor.seeed_planning_max_acc} rad/s²</b></span>
+                <button type="button" class="button" id="profile-lower-acc">${busyText('下调草稿中超出上限的值','Lower higher values in draft')}</button>
+            </div>`:''}
         </section>
         ${profileTrackingLimitsHtml(editor)}
         <div class="profile-safety-checks">
@@ -3150,6 +3164,7 @@ function refreshProfileCenterState() {
     document.querySelectorAll('[data-profile-change-count]').forEach(node=>node.textContent=String(changes.length));
     document.querySelectorAll('[data-profile-field]').forEach(input=>input.closest('.parameter-field')?.classList.toggle('is-modified',changes.some(item=>item.id===JSON.parse(input.dataset.profileField).join('.'))));
     workbenchParameters.refresh(changes);
+    if($('profile-lower-acc'))$('profile-lower-acc').disabled=!seeedAccelerationTargets().length;
 }
 async function persistProfileFields(editor,paths) {
     const scope=state,context=profileRequestContext();
@@ -10867,6 +10882,14 @@ function bindPage() {
     if ($('profile-add-filter')) $('profile-add-filter').onclick = () => { state.profileEditor.core.control.runtime.joint_acc_filter_alpha = 0.2; state.profileDirty = true; render(); };
     if ($('profile-add-continuity')) $('profile-add-continuity').onclick = () => { state.profileEditor.core.safety_policy.require_continuous_cmd = false; state.profileDirty = true; render(); };
     if ($('profile-add-correction')) $('profile-add-correction').onclick = () => { state.profileEditor.core.model.gravity_correction_path = ''; state.profileDirty = true; render(); };
+    if ($('profile-lower-acc')) $('profile-lower-acc').onclick = () => {
+        for(const input of seeedAccelerationTargets()){
+            input.value=String(state.profileEditor.seeed_planning_max_acc);
+            input.dispatchEvent(new Event('input',{bubbles:true}));
+        }
+        refreshProfileCenterState();
+        toast(busyText('已更新草稿，请审阅改动后保存','Draft updated, review the changes before saving'));
+    };
     if ($('profile-add-tracking-error')) $('profile-add-tracking-error').onclick = () => {
         state.profileEditor.core.safety_policy.max_tracking_error = Object.fromEntries(state.profileEditor.joint_names.map(j => [j, 0]));
         state.profileDirty = true; render();
