@@ -99,14 +99,6 @@
         }
         if (!preview.dataset.layoutBound) {
             preview.dataset.layoutBound = 'true';
-            // The dock spans the full page, while the heading follows the task column
-            const scroller = layout.closest('.studio-page-body');
-            const heading = scroller?.closest('.studio-page')?.querySelector(':scope > .page-head');
-            if (heading) {
-                const scrollHeading = () => heading.style.setProperty('--heading-scroll',scroller.scrollTop+'px');
-                scroller.addEventListener('scroll', scrollHeading, {passive:true});
-                scrollHeading();
-            }
             preview.dataset.layoutPreviewManaged = '';
             layout.dataset.layoutPreviewManaged = '';
             summary.addEventListener('click', event => {

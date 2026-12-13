@@ -70,12 +70,37 @@ async function verifySession(sceneName){
  return {sceneName,closed,expanded,opening:opening.length,closing:closing.length};
 }
 
+async function verifyFrozenHeaders(){
+ const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ const routes=['hardware','calibration-teaching','calibration-observation','workbench','geometry-repeat','parameters-model','run','settings'];
+ for(const name of routes){
+  setScene(name,'light');
+  await frames();
+  const page=document.querySelector('#page'),body=page.querySelector('.studio-page-body');
+  const task=body.querySelector('.studio-workspace-task')||body;
+  const extent=document.createElement('div');
+  extent.style.height='1400px';task.append(extent);
+  await frames();
+  const headers=[...page.querySelectorAll(':scope > .page-head,:scope > .studio-page-context, #workbench-session-details, #start-workbench')].filter(el=>el.getClientRects().length);
+  const top=node=>node.getBoundingClientRect().top, before=headers.map(top);
+  const dock=body.querySelector('[data-layout-dock=side][data-layout-open=true] > [data-workspace-preview]');
+  if(name==='hardware'&&(!dock||Math.abs(top(dock)-top(headers[0]))>2))throw Error('硬件页右侧模型未占满可用高度');
+  if(name==='calibration-observation'&&(page.querySelector('.page-title')?.textContent!=='外力估计 · 校准与验证'||!document.querySelector('#railbody').textContent.includes('外力估计')))throw Error('外力估计标题与导航不匹配');
+  body.scrollTop=250;
+  await frames();
+  if(!headers.length||body.scrollTop<100||headers.some((node,i)=>Math.abs(top(node)-before[i])>1))
+   throw Error(name+' 顶部操作随正文移动 '+JSON.stringify({before,after:headers.map(top),scroll:body.scrollTop}));
+ }
+ return routes;
+}
+
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1440,height:900,show:false,frame:false,webPreferences:{
   preload:fixture.preload,sandbox:false,offscreen:true,backgroundThrottling:false
  }});
  try{
   await win.loadFile(fixture.index);
+  console.log(await win.webContents.executeJavaScript(scene+';('+verifyFrozenHeaders+')()'));
   for(const [name,width,height] of [['workbench-tuning',1440,900],['geometry-repeat',1000,720]]){
    win.setContentSize(width,height);
    console.log(await win.webContents.executeJavaScript(scene+';('+verifySession+')('+JSON.stringify(name)+')'));

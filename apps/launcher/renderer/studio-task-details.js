@@ -369,8 +369,6 @@ function bindSessionStrip() {
     button.setAttribute('aria-expanded', String(!!sessionStripView?.open));
     button.setAttribute('aria-controls','robot-operation');
     button.innerHTML = wbIcon('activity') + busyText('设备状态','Robot status') + wbIcon('chevron-down');
-    const scroll = context.parentElement.querySelector(':scope > .studio-page-body');
-    scroll?.addEventListener('scroll',()=>context.style.setProperty('--task-scroll',scroll.scrollTop+'px'),{passive:true});
     button.onclick = () => {
         if (button.hidden) return;
         const current = context.getBoundingClientRect().height;

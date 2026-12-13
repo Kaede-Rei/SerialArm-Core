@@ -331,28 +331,34 @@
     #page .geometry-panel .repeat-path svg { height:90px }
 }
 
-/* The disconnected task heading scrolls with the task column. Once connected,
-   keep session feedback and every available robot action above both columns */
-#page.studio-page:has(> .studio-page-context > #workbench-session-details:not([hidden])):has(.studio-workspace-layout[data-layout-dock=side][data-layout-open=true]):is([data-studio-route^="geometry:"],[data-studio-route^="calibration:"],[data-studio-route^="workbench:"]) {
-    --task-intro:calc(var(--task-head-height,74px) + var(--session-height,var(--task-strip-height,43px)) + var(--task-strip-gap,16px));
+/* A single scrollport keeps the right dock full height and reserves the
+   measured heading and device controls above every task, including hardware */
+#page.studio-page:has(.studio-workspace-layout[data-layout-position=right]) {
+    --task-reserve:0px;
+    & > .studio-page-body { scrollbar-gutter:stable }
+    --task-intro:0px;
     & > :is(.page-head,.studio-page-context) {
-        position:relative; inset:auto; z-index:2; width:calc(100% - var(--studio-dock-width) - 43px);
-        align-self:flex-start; pointer-events:none;
+        z-index:2; width:calc(100% - var(--task-live-reserve,var(--task-reserve)));
+        align-self:flex-start;
     }
-    & > :is(.page-head,.studio-page-context) :is(button,label,input,select,a) { pointer-events:auto }
-    & > .page-head {
-        translate:0 calc(-1 * var(--heading-scroll,0px));
-        clip-path:inset(var(--heading-scroll,0px) -6px 0 -6px);
-    }
-    & > .studio-page-context {
-        translate:0 calc(-1 * var(--task-scroll,0px));
-        clip-path:inset(max(-6px, var(--task-scroll,0px) - var(--task-head-height,74px)) -6px -1px -6px);
-    }
-    & > .studio-page-body { margin-top:calc(-1 * var(--task-intro)) }
-    & .studio-workspace-task { margin-top:var(--task-intro) }
-    &:has([data-layout-expanded=true]) > :is(.page-head,.studio-page-context) { visibility:hidden }
     & .workspace-connection .connection-port-field .studio-select { width:clamp(170px,14vw,214px) }
+    &:has(.studio-workspace-layout[data-layout-dock=side][data-layout-open=true][data-layout-expanded=false]) {
+        --task-reserve:calc(var(--studio-dock-width) + 20px + var(--studio-scrollbar-width,0px));
+        --task-intro:var(--task-head-height,74px);
+        &:has(> .studio-page-context :is(.workspace-operation-panel,#workspace-recovery-notice:not(:empty))) {
+            --task-intro:calc(var(--task-head-height,74px) + var(--session-height,var(--task-strip-height,43px)) + var(--task-strip-gap,16px));
+        }
+        & > .studio-page-body {
+            margin-top:calc(-1 * var(--task-intro));
+            scroll-padding-top:calc(var(--task-intro) + 12px);
+            --task-cut:calc(100% - var(--task-live-reserve,var(--task-reserve)) + 4px);
+            clip-path:polygon(0 var(--task-intro),var(--task-cut) var(--task-intro),var(--task-cut) 0,100% 0,100% 100%,0 100%);
+        }
+        & .studio-workspace-task { margin-top:var(--task-intro) }
+    }
+    &:has([data-layout-expanded=true]) > :is(.page-head,.studio-page-context) { display:none }
 }
+#page .profile-center .dv-sticky .profile-control-table thead { top:var(--task-intro,0px) }
 
 /* Keep records beside the current task, with the same back action in its list */
 #page #calibration-task-panel :is(.workspace-section-head,.gain-page-heading):has(> .task-record-toolbar) {

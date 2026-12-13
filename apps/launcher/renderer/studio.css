@@ -259,8 +259,6 @@ html:not([data-reduce-motion=true]) :is(.studio-popover,.wb-menu)[data-motion-an
 .studio-page > .page-head :is(h2,.page-title) { font-size:24px; font-weight: 600; margin: 0 0 4px; }
 .studio-page > .page-head p { font-size:12px; }
 .studio-page-body { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding: 20px 24px; scrollbar-gutter: stable; }
-.studio-content:has(#runtime-panel:not(.is-hidden)) .studio-page { flex: 1 0 auto; overflow: visible; }
-.studio-content:has(#runtime-panel:not(.is-hidden)) .studio-page-body { overflow: visible; }
 .studio-content > .terminal-card { flex: none; margin: 0 22px 18px; }
 .studio-page-body > .terminal-card { flex:none; margin:24px 0 0; }
 .terminal-head { flex-wrap:wrap; gap:8px 12px; }

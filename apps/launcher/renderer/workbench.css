@@ -213,15 +213,7 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #page.studio-page > .page-head :is(.page-heading,.page-head-actions) { padding-inline:0; margin-inline:0 }
 #page.studio-page > .page-head .page-head-actions { margin-left:auto }
 #page .studio-context-workspace .studio-workspace-task { background:none; border:0; border-radius:0; box-shadow:none }
-#page.studio-page:has(.studio-context-workspace .studio-workspace-layout[data-layout-dock=side][data-layout-open=true]):not(:has(.workspace-operation-panel,#workspace-recovery-notice:not(:empty))) {
-    --heading-space:var(--task-head-height,78px);
-    & > .page-head { width:calc(100% - var(--studio-dock-width) - 28px); align-self:flex-start; z-index:2; position:relative; pointer-events:none;
-        translate:0 calc(-1 * var(--heading-scroll,0px)); clip-path:inset(var(--heading-scroll,0px) -6px 0 -6px) }
-    & > .page-head :is(button,input,select,a) { pointer-events:auto }
-    & > .studio-page-body { margin-top:calc(-1 * var(--heading-space)) }
-    & .studio-workspace-task { margin-top:var(--heading-space) }
-    &:has([data-layout-expanded=true]) > .page-head { visibility:hidden }
-}
+
 #railbody > .studio-segment-indicator { background:var(--paper); box-shadow:var(--card-shadow); border:0; border-radius:8px; pointer-events:none; z-index:-1 }
 #railbody[data-studio-segmented] .tree-line.active { background:none; box-shadow:none }
 #studio-navigation .tree-line .tree-expander { position:relative; z-index:1 }

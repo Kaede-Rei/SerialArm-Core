@@ -3334,7 +3334,8 @@ function switchProfileGroup(group, refresh = false) {
 function profileScrollport() {return document.querySelector('#page > .studio-page-body') || document.querySelector('.content');}
 function profileStickyInset() {
     const save=document.querySelector('.setup-save-context');
-    return save&&getComputedStyle(save).position==='sticky'?save.getBoundingClientRect().height+Math.max(0,parseFloat(getComputedStyle(save).top)||0):0;
+    const inset=parseFloat(getComputedStyle(profileScrollport()).scrollPaddingTop)||0;
+    return save&&getComputedStyle(save).position==='sticky'?save.getBoundingClientRect().height+Math.max(inset,parseFloat(getComputedStyle(save).top)||0):Math.max(0,inset-12);
 }
 function updateProfileEditorViewport() {
     if(state.page!=='profile_setup')return;
@@ -7346,7 +7347,7 @@ function calibrationAvailableTools() {
     const csp=referenceBehavior()==='CSP';
     return [
         ['gravity_verify',csp?'重力模型一致性检查':'重力补偿验证',csp?'Gravity model consistency':'Gravity compensation verification'],
-        ['observation','外力估计校准与验证','Effort calibration & validation'],
+        ['observation','外力估计 · 校准与验证','External force · Calibration & validation'],
         ...(csp?[['response','导纳响应整定','Admittance response tuning']]:[['gain','MIT 增益标定','MIT gain calibration']]),
         ['teaching','标定轨迹采集','Calibration trajectory'],
         ['gravity','重力模型校正','Gravity model correction'],

@@ -243,20 +243,7 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 }
 #page.studio-page > .studio-page-body:has(.studio-workspace[data-layout-density="compact"]) { padding-block:8px; }
 /* Move the scrollbar into the page gutter without narrowing the task or its model dock */
-.studio-shell-frame #page.studio-page:not([data-studio-route="model"],[data-studio-route="library"],[data-studio-route="stations"]) > .studio-page-body:not(:has(#runtime-panel:not(.is-hidden))) {
+.studio-shell-frame #page.studio-page:not([data-studio-route="model"],[data-studio-route="library"],[data-studio-route="stations"]) > .studio-page-body {
   width:calc(100% + var(--studio-scrollbar-width));
   padding-inline-end:var(--studio-scrollbar-width);
-}
-.studio-content:has(#runtime-panel:not(.is-hidden)) {
-  overflow:auto; scrollbar-gutter:stable both-edges;
-}
-.studio-content:has(#runtime-panel:not(.is-hidden)) > #page.studio-page {
-  flex:1 0 auto; overflow:visible;
-  padding-inline:var(--studio-outer-scroll-padding);
-}
-.studio-content:has(#runtime-panel:not(.is-hidden)) > #page.studio-page > .studio-page-body {
-  flex:none; overflow:visible; scrollbar-gutter:auto;
-}
-.studio-content:has(#runtime-panel:not(.is-hidden)) > #page.studio-page > :is(.page-head,.studio-page-context,#studio-family-navigation) {
-  padding-inline:0;
 }

@@ -32,7 +32,7 @@ const studioPages = {
     'calibration:gravity_verify': {label:['MIT 重力补偿验证','MIT gravity compensation validation'], parent:'motion', layout:'task'},
     parking: {label:['停放与退出','Parking & exit'], parent:'motion', layout:'directory'},
     'workbench:monitor': {label:['实时状态','Live state'], parent:'observation', layout:'monitor'},
-    'calibration:observation': {label:['外力估计校准与验证','External-force estimation calibration & validation'], parent:'observation', layout:'task'},
+    'calibration:observation': {label:['外力估计','External force'], heading:['外力估计 · 校准与验证','External force · Calibration & validation'], parent:'observation', layout:'task'},
     curves: {label:['轨迹曲线','Trajectory curves'], parent:'observation', layout:'directory'},
     events: {label:['事件与故障','Events & faults'], parent:'observation', layout:'monitor'},
     native: {label:['原生调用','Native interfaces'], parent:'integration', layout:'directory'},

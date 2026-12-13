@@ -133,7 +133,7 @@
 .studio-device-workspace :is(.parameter-field,.hardware-tools,.parameter-subgroup) { min-width:0; overflow-wrap:anywhere; }
 @container hardware-task (min-width:920px) {
   .studio-device-layout.studio-device-workspace { grid-template-columns:minmax(132px,17%) minmax(0,1fr); gap:clamp(16px,2.3cqi,30px); }
-  .studio-device-workspace > .studio-device-directory { flex-direction:column; position:sticky; }
+  .studio-device-workspace > .studio-device-directory { flex-direction:column; position:sticky; top:var(--task-intro,0px); }
   .studio-device-workspace .studio-device-editor { padding-inline-start:clamp(12px,2cqi,20px); border-inline-start:1px solid var(--line); }
 }
 @container hardware-fields (max-width:560px) {
