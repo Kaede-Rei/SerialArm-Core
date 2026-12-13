@@ -142,7 +142,7 @@ TASKS = {
         'instructions': [('失能并可靠支撑机械臂，按接线与模型填写电机 ID、方向、零位与比例', 'Support and disable the arm; configure motor IDs, directions, zeros and ratios from wiring and the model'),
                          ('核对运动边界与当前路径的保持参数，确认急停和失能方式', 'Review motion limits and holding settings for the current path, then confirm how to stop and disable')],
         'actions': [('核对关节映射', 'Check joint mapping', {'page': 'profile_setup', 'group': 'mapping'}), ('设置安全边界', 'Set safety limits', {'page': 'profile_setup', 'group': 'safety'})],
-        'checks': [_check('mapping_calibration', 'joint_ids', '关节与电机 ID 配置已按接线核对', label_en='Joint and motor ID settings match the wiring'), _check('mapping_calibration', 'directions', '方向、比例与零位配置已按模型和接线核对', label_en='Direction, ratio and zero settings match the model and wiring'), _check('safety_setup', 'limits'), _check('safety_setup', 'initial_drive'), _check('safety_setup', 'emergency_stop')],
+        'checks': [_check('mapping_calibration', 'joint_ids', '关节与电机 ID 配置已按接线核对', label_en='Joint and motor ID settings match the wiring'), _check('mapping_calibration', 'directions', '方向、比例与偏置配置已按模型和接线核对', label_en='Direction, ratio and offset settings match the model and wiring'), _check('safety_setup', 'limits'), _check('safety_setup', 'initial_drive'), _check('safety_setup', 'emergency_stop')],
     },
     'startup_hold': {
         'label': '刚性保持与逐轴运动', 'label_en': 'Rigid holding and joint motion',

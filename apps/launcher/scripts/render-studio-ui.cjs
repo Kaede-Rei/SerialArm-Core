@@ -24,7 +24,7 @@ if(args.includes('--collision-geometry')){
 }
 const auditFile=arg('--clip-audit','');
 const audit=auditFile?fs.readFileSync(auditFile,'utf8'):null;
-const scenes=arg('--scenes','start,description,lifecycle,lifecycle-task,parameters-model,parameters-mapping,parameters-motion,model,models,geometry-index,geometry,geometry-repeat,calibration-teaching,calibration-gain,calibration-gravity,calibration-dynamics,calibration-result,calibration-observation,calibration-response,hardware-index,hardware,hardware-mapping,motion,workbench,workbench-replay,workbench-tuning,workbench-monitor,parking,observation,events,diagnostics,integration,native,run-ros,run-moveit,run,delivery,settings').split(',');
+const scenes=arg('--scenes','start,description,lifecycle,lifecycle-task,parameters-model,parameters-hardware,parameters-mapping,parameters-offsets,parameters-safety,parameters-impedance,parameters-motion,model,models,geometry-index,geometry,geometry-repeat,calibration-teaching,calibration-gain,calibration-gravity-verify,calibration-gravity,calibration-dynamics,calibration-result,calibration-observation,calibration-response,hardware-index,hardware,hardware-mapping,motion,workbench,workbench-replay,workbench-tuning,workbench-monitor,parking,observation,events,diagnostics,integration,native,rl,run-ros,run-moveit,run,delivery,settings').split(',');
 const widths=arg('--widths','1300,1000').split(',').map(Number),themes=arg('--themes','light,dark').split(',');
 const sizes=arg('--sizes','').split(',').filter(Boolean).map(value=>value.split('x').map(Number));
 if(!sizes.length)for(const width of widths)sizes.push([width,Number(arg('--height','900'))]);
@@ -49,7 +49,7 @@ function setScene(scene,theme,language='zh-CN'){
   state.idimReport={physical_pass:true};
  }
  if(scene==='start'||scene==='library')state.config.profile='';
- const directories={'geometry-index':'geometry','hardware-index':'hardware',models:'models',motion:'motion',observation:'observation',integration:'integration',parking:'parking',native:'native',delivery:'delivery'};
+ const directories={'geometry-index':'geometry','hardware-index':'hardware',models:'models',motion:'motion',observation:'observation',integration:'integration',parking:'parking',native:'native',rl:'rl',delivery:'delivery'};
  if(directories[scene]){state.page='studio_directory';state.studioDirectory=directories[scene];}
  state.geometryTab=scene==='geometry-repeat'?'repeat':'fixed';
  if(scene==='geometry'||scene==='geometry-fixed'){state.page='geometry';state.geometryFrame=data.editor.core.model.tool_frame;state.geometryState={active:false,suggested_frame:state.geometryFrame,frame_options:[state.geometryFrame]};}
@@ -89,10 +89,15 @@ function snapshot(){
  const frameInsets={body:lane(body||page)};
  if(body){
   const head=page.querySelector(':scope > .page-head');
-  frameInsets.header=lane(head);
+  // The full-height model stage puts its title in the breadcrumb
+  const stage=page.querySelector('.model-review');
+  frameInsets.header=lane(head.getClientRects().length ? head : stage);
   // A docked comparison has its own lane beside the task heading
-  const dock=page.querySelector('.studio-context-workspace [data-layout-dock=side][data-layout-open=true] #studio-model-reference');
-  if(dock && getComputedStyle(page).getPropertyValue('--heading-space').trim()){
+  const dock=page.querySelector('[data-layout-dock=side][data-layout-open=true] #studio-model-reference');
+  const taskIntro=getComputedStyle(page).getPropertyValue('--task-intro').trim();
+  if(dock && taskIntro){
+   frameInsets.header[1]-=parseFloat(getComputedStyle(page).getPropertyValue('--studio-dock-width'))+43;
+  } else if(dock && getComputedStyle(page).getPropertyValue('--heading-space').trim()){
    frameInsets.header[1]-=parseFloat(getComputedStyle(page).getPropertyValue('--studio-dock-width'))+28;
   }
  }
@@ -191,7 +196,7 @@ async function testExecutionParameters(){
  const fields=[...document.querySelectorAll('[data-profile-field]')].map(node=>node.dataset.profileField);
  assert(fields.length===new Set(fields).size&&!document.querySelector('[data-setup-target*="motion"]'),'each field has one editor and the cross-page response button is removed');
  assert(state.capabilityProfile.core.control.runtime.control_path==='MIT','view editing leaves saved path and runtime baseline unchanged');
- for(const [group,sheet] of Object.entries({execution:'motion',runtime:'motion',gains:'impedance',admittance:'response',mapping:'hardware'})){
+ for(const [group,sheet] of Object.entries({execution:'motion',runtime:'motion',gains:'impedance',admittance:'response',mapping:'actuators'})){
   const wrapper=document.createElement('div');wrapper.innerHTML=setupActionHtml({page:'profile_setup',group},'Open');
   assert(JSON.parse(wrapper.firstElementChild.dataset.setupTarget).group===sheet,group+' setup action targets its parameter sheet');
  }
@@ -216,7 +221,7 @@ async function testExecutionParameters(){
   const key=group+':'+tab;
   if(!sheets.has(key)){
    if(group==='shutdown'){profileParkingPath();state.profileParkingPath=tab;}
-   state.profileGroup=group;state.profileResponsePath='MIT';state.profileHardwareSection='connection';
+   state.profileGroup=group;state.profileResponsePath='MIT';
    const template=document.createElement('template');
    template.innerHTML=workbenchParameters.sheet(editor,group);
    const ids=new Set([...template.content.querySelectorAll('[data-profile-field]')].map(node=>JSON.parse(node.dataset.profileField).join('.')));
@@ -266,11 +271,11 @@ async function testParameterContinuity(){
  await wait(35);state.profileEditor.hardware.buses[bus].device=device;const beforeReverse=guide.getBoundingClientRect().height;refreshProfileGuidance();
  assert(Math.abs(guide.getBoundingClientRect().height-beforeReverse)<2,'reversed check updates continue from the current rendered height');await settled();
  assert(!guide.dataset.studioLayoutResizing&&!guide.style.blockSize&&!document.querySelector('[data-studio-content-enter]'),'ordinary check refresh returns to natural height without replaying page entrance');
- switchProfileGroup('mapping');const direction=field(['core','calibration','joints','joint1','direction']);
+ switchProfileGroup('offsets');const direction=field(['core','calibration','joints','joint1','direction']);
  assert(direction.tagName==='SELECT'&&[...direction.options].map(option=>option.value).join(',')==='-1,1','joint direction is a constrained signed choice');
  direction.value='-1';direction.dispatchEvent(new Event('change',{bubbles:true}));assert(state.profileEditor.core.calibration.joints.joint1.direction===-1,'direction selection writes an integer to the draft');
  const ratio=['core','calibration','joints','joint1','pos_ratio'],oldRatio=state.profileEditor.core.calibration.joints.joint1.pos_ratio,gainPath=['core','control','controller','rigid','kp','joint1'],oldGainMax=profileConstraint(gainPath).max;set(ratio,String(oldRatio*2));assert(profileConstraint(gainPath).max===oldGainMax*2,'mapped MIT gain ceilings track the edited mapping ratios');
- switchProfileGroup('hardware');
+ switchProfileGroup('mapping');
  const actuatorId=(key,joint='joint1')=>['hardware','damiao','actuators',joint,key];
  const motorId=actuatorId('motor_id'),masterId=actuatorId('master_id');
  const radix=base=>document.querySelector(`[data-actuator-id-radix="${base}"]`);
@@ -794,7 +799,7 @@ app.whenReady().then(async()=>{
   if(!aligned)finding('Page frame alignment',{scene,width,height,theme,language,insets:dom.frameInsets,expectedInset});
   if(dom.navigationLabelOverflow.length)finding('Subpage label overflow',{scene,width,height,theme,language,labels:dom.navigationLabelOverflow});
   if(dom.buttons.some(b=>!b.disabled&&(b.color!==dom.primaryPalette.color||b.background!==dom.primaryPalette.background)))finding('Primary button palette',{scene,width,height,theme,language,buttons:dom.buttons,expected:dom.primaryPalette});
-  const tree=await win.webContents.debugger.sendCommand('DOM.getDocument');const fontNode=await win.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:tree.root.nodeId,selector:'#page .page-title,#page h1,#page h2,#page h3'});const platformFonts=fontNode.nodeId?(await win.webContents.debugger.sendCommand('CSS.getPlatformFontsForNode',{nodeId:fontNode.nodeId})).fonts:[];
+  const tree=await win.webContents.debugger.sendCommand('DOM.getDocument');const fontNode=await win.webContents.debugger.sendCommand('DOM.querySelector',{nodeId:tree.root.nodeId,selector:scene==='model'?'#page .model-inspector header strong':'#page .page-title,#page h1,#page h2,#page h3'});const platformFonts=fontNode.nodeId?(await win.webContents.debugger.sendCommand('CSS.getPlatformFontsForNode',{nodeId:fontNode.nodeId})).fonts:[];
   const fontState=await win.webContents.executeJavaScript(`({status:document.fonts.status,check:document.fonts.check('14px "SerialArm Maple Italic"'),faces:[...document.fonts].filter(face=>face.family.includes('SerialArm Maple Italic')).map(face=>({family:face.family,weight:face.weight,style:face.style,status:face.status}))})`);
   if(!fontState.check||!fontState.faces.some(face=>face.status==='loaded')||!platformFonts.some(font=>/MapleMono.*CN.*Italic/i.test(font.postScriptName||'')))finding('Requested Maple Italic font was not used',{scene,width,height,theme,language,platformFonts,fontState});
   const item={scene,width,height,theme,language,dom,platformFonts,fontState,captures:[]};

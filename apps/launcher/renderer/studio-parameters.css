@@ -57,12 +57,20 @@
   gap:clamp(20px,2.5cqi,34px);
 }
 .profile-center .setup-sidebar {
+  position:static;
+  align-self:stretch;
   max-height:none;
   overflow:visible;
   scrollbar-gutter:auto;
   padding:0;
 }
 .profile-center .setup-sidebar .parameter-groups { display:flex; gap:0; }
+/* Keep the sticky navigation inside the editor row, above the shared footer */
+.profile-center .setup-sidebar .parameter-groups.fits-viewport { position:sticky; top:var(--setup-sticky-offset,16px); }
+.profile-center .parameter-groups[data-studio-segmented] > .studio-segment-indicator {
+  background:var(--axis-picked);
+  box-shadow:inset 4px 0 var(--brand-solid),inset 0 0 0 1px var(--brand-border);
+}
 .profile-center .setup-group-compact { display:none; }
 .profile-group-list { display:grid; gap:3px; margin:0; padding:0; list-style:none; }
 .profile-center .parameter-group {
@@ -298,7 +306,7 @@
 }
 @container setup-workspace (max-width:940px) {
   .profile-center .setup-editor { grid-template-columns:minmax(0,1fr); gap:14px; }
-  .profile-center .setup-sidebar { position:static; padding:0; background:transparent; }
+  .profile-center .setup-sidebar { display:none; }
   .profile-center .setup-sidebar .parameter-groups { display:none; }
   .profile-center .setup-group-compact { display:flex; }
   .profile-center .setup-group-compact > .studio-select { max-width:300px; }

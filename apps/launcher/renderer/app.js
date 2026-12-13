@@ -84,7 +84,7 @@ let state = { workbenchEpoch: 0, workbenchIdentity: null, page: 'start', previou
 Object.assign(state, {fontLigatures:true,speedInputRaw:null, speedInputError:'', pendingMotionId:null, modelIdentity:null, calibrationHistoryPages:{}, calibrationCandidateRounds:{}, calibrationCandidateSelection:{}, geometryTcpPreview:null, responseTolerances:{}});
 Object.assign(state, {driverInspection:null,controlSettingsOpen:true,teachPreviewFraction:0,teachPosePreview:null,readinessSections:{},workbenchFineJoint:0,
     replaySource:null,replayStarting:null,geometryPreviewKind:'cycle'});
-Object.assign(state,{profileCenterView:'edit',profileSearchQuery:'',profileReviewSelection:null,profileHardwareSection:'connection',profileResponsePath:null,studioHardwareObject:'driver',studioContextJoint:'',responseWorkspaceView:'experiment',responseRecordSelection:null,responseGainPurpose:null,studioEvents:[],studioEventId:'',studioEventFilter:'all',studioObservedJoint:'',studioObservedSignal:'pos'});
+Object.assign(state,{profileCenterView:'edit',profileSearchQuery:'',profileReviewSelection:null,profileResponsePath:null,studioHardwareObject:'driver',studioContextJoint:'',responseWorkspaceView:'experiment',responseRecordSelection:null,responseGainPurpose:null,studioEvents:[],studioEventId:'',studioEventFilter:'all',studioObservedJoint:'',studioObservedSignal:'pos'});
 const profileWorkspaceDefaults = structuredClone(state);
 let term, fit, outputBuffer = '', modelView = null, modelModule = null;
 const t = key => (words[key] || [key, key])[state.language === 'en' ? 1 : 0];
@@ -1039,7 +1039,7 @@ function lifecycleStageLabel(stage, value) {
 // The broader ownership groups used for draft review remain independent.
 function profileSetupTarget(action) {
     const field=action.field || (action.group==='execution' ? 'core.control.runtime.control_path' : '');
-    const group=field ? workbenchParameters.fieldSheet(field) : canonicalProfileGroup(action.group);
+    const group=field ? workbenchParameters.fieldSheet(field) : canonicalProfileGroup(action.group==='hardware' && action.section==='mapping'?'mapping':action.group);
     const section=action.group==='mapping' ? 'mapping' : action.section;
     return {...action,group,section,field};
 }
@@ -1160,13 +1160,6 @@ async function openSetupTarget(action, {reviewScope=null}={}) {
             if (before.page !== 'profile_setup') state.setupReturn = before;
             state.profileGroup = action.group;
             state.profileMissingTarget = null;
-            if (state.profileGroup === 'hardware') {
-                const field = action.field || '';
-                state.profileHardwareSection = action.group === 'mapping' || action.section === 'mapping'
-                    || field.startsWith('core.calibration.')
-                    || (profileUsesDamiao(state.profileEditor) && field.startsWith('hardware.damiao.actuators.'))
-                    ? 'mapping' : 'connection';
-            }
             if(action.field==='core.control.runtime.control_path')state.profileResponsePath=state.profileEditor?.core.control.runtime.control_path;
             else if(action.field?.startsWith('core.control.controller.')||action.field?.startsWith('core.control.hold_compensation.')||action.field==='core.control.runtime.model_feedforward_mode')state.profileResponsePath='MIT';
             else if(/^core\.capability\.admittance\.(controller|joint_enabled|validation\.velocity_tolerance)\./.test(action.field || ''))state.profileResponsePath='CSP';
@@ -1879,7 +1872,7 @@ const profileGroups = [
     ['integration', '集成', 'integration'],
 ];
 function canonicalProfileGroup(group) {
-    return ({mapping:'hardware',execution:'motion',runtime:'motion',gains:'impedance',admittance:'response'})[group] || group || 'model';
+    return ({mapping:'actuators',execution:'motion',runtime:'motion',gains:'impedance',admittance:'response'})[group] || group || 'model';
 }
 const profileEnums = {
     'core.control.runtime.model_feedforward_mode': ['NONE', 'GRAVITY', 'FULL_INVERSE_DYNAMICS'],
@@ -2789,24 +2782,29 @@ function refreshProfileDriverSelection() {
     if (!tools || tools.dataset.damiaoDriver === String(profileUsesDamiao(state.profileEditor))) return;
     const driver = '[data-choice-selector=\'["profile_entry","hardware","plugin"]\']';
     const focused = document.querySelector(driver)?.closest('.hardware-choice')?.contains(document.activeElement);
-    if (state.page === 'profile_setup') refreshProfileHardwareSection();
+    if (state.page === 'profile_setup') switchProfileGroup('hardware',true);
     else if (state.page === 'hardware') render();
     if (focused) document.querySelector(driver)?.closest('.hardware-choice')?.querySelector('.ros-select-trigger')?.focus({preventScroll:true});
 }
-function profileHardwareBody(editor, mapping, section = '') {
+function profileHardwareBody(editor, section) {
     const damiao = profileUsesDamiao(editor);
-    if (mapping) {
+    if (section==='offsets') {
+        const complete=profileJointTemplateMissing(editor,'mapping')
+            ? `<button type="button" class="button" data-profile-complete="mapping">${busyText('补齐映射字段','Add missing mapping fields')}</button>` : '';
+        return `<div class="profile-hardware-mapping"><section>${complete}${profileJointTableHtml(editor,'mapping')}</section></div>`;
+    }
+    if (section==='actuators') {
         const complete = damiao && profileJointTemplateMissing(editor,'hardware')
             ? `<button type="button" class="button" data-profile-complete="hardware">${busyText('补齐执行器字段','Add missing actuator fields')}</button>` : '';
         const actuatorTable = damiao ? profileJointTableHtml(editor,'hardware') : '';
         const assignments = damiao
             ? actuatorTable || `<p class="hint">${busyText('先在驱动与总线页导入或初始化硬件配置','Import or initialize hardware in the driver and buses section first')}</p>`
             : `<p class="hint">${busyText('执行器字段由当前驱动定义，在驱动与总线页编辑硬件配置','Edit driver-defined actuator fields in Driver and buses')}</p>`;
-        const completeJoints = profileJointTemplateMissing(editor,'mapping')
-            ? `<button type="button" class="button" data-profile-complete="mapping">${busyText('补齐映射字段','Add missing mapping fields')}</button>` : '';
-        const actuators=`<section><header class="profile-hardware-section-head"><h3>${busyText('执行器对应','Actuator assignments')}</h3><div class="actions">${actuatorTable ? actuatorIdRadixControlHtml() : ''}${complete}</div></header>${assignments}</section>`;
-        const offsets=`<section><header class="profile-hardware-section-head"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${completeJoints}</header>${profileJointTableHtml(editor,'mapping')}</section>`;
-        return `<div class="profile-hardware-mapping">${section==='actuators'?actuators:section==='offsets'?offsets:actuators+offsets}</div>`;
+        return `<div class="profile-hardware-mapping"><section>
+            <header class="profile-hardware-section-head">
+                <h3>${busyText('执行器 ID 与型号','Actuator IDs and models')}</h3>
+                <div class="actions">${actuatorTable ? actuatorIdRadixControlHtml() : ''}${complete}</div>
+            </header>${assignments}</section></div>`;
     }
     const hardware = structuredClone(editor.hardware || {});
     if (damiao && hardware.damiao) delete hardware.damiao.actuators;
@@ -3011,14 +3009,7 @@ async function recordGravityOperatorPermission(input, enabled) {
 }
 function profileCenterBody(editor,key) {
     if(key==='integration')return `<div class="studio-integration profile-integration-editor">${studioIntegrationFiles('integration')}</div>`;
-    if(key==='hardware') {
-        const mapping = state.profileHardwareSection === 'mapping';
-        const section = mapping ? 'mapping' : 'connection';
-        const tabs = profileSubtabsHtml('parameter-hardware',busyText('硬件与映射分类','Hardware and mapping sections'),'data-profile-hardware-section',[
-            ['connection',busyText('驱动与总线','Driver and buses')],['mapping',busyText('关节与执行器映射','Joint and actuator mapping')],
-        ],section);
-        return `${tabs}<div class="profile-hardware-panel" data-profile-hardware-panel="${section}">${profileHardwareBody(editor,mapping)}</div>`;
-    }
+    if(key==='hardware')return profileHardwareBody(editor,'hardware');
     if(key==='motion')return profileMotionControlHtml(editor,state.profileResponsePath || editor.core.control.runtime.control_path);
 
     if(key==='observation') {
@@ -3100,8 +3091,8 @@ function profileSetupPage() {
     if(!e)return pageHead('profileSetup','profileSetupSubtitle')+`<div class="empty-state">${busyText('正在加载机械臂参数','Loading configuration')}</div>`;
     if(!state.capabilityProfile&&!state.profileDirty)state.capabilityProfile=structuredClone(e);
     profileSavedValues();
-    if(state.profileGroup==='mapping')state.profileHardwareSection='mapping';
-    const key=canonicalProfileGroup(state.profileGroup),changes=profileChanges(),review=state.profileCenterView==='review';
+    state.profileGroup=canonicalProfileGroup(state.profileGroup);
+    const key=state.profileGroup,changes=profileChanges(),review=state.profileCenterView==='review';
     const query=state.profileSearchQuery || '';
     const context=state.commissioningContext;
     const hasCommissioningReturn=(!state.setupReturn || state.setupReturn.page==='lifecycle')&&
@@ -3139,7 +3130,9 @@ function profileSetupPage() {
     const content=review?summary+profileReviewHtml(changes):`<section class="parameter-layout setup-editor">
         ${workbenchParameters.groups(key)}
         <section class="parameter-card setup-main">
-            <div class="setup-editor-head"><h2 class="section-title">${esc(workbenchParameters.label(key))}</h2>
+            <div class="setup-editor-head">
+                ${workbenchParameters.groups(key,true)}
+                <h2 class="section-title">${esc(workbenchParameters.label(key))}</h2>
                 <div class="dv-view-mode" role="group" aria-label="${busyText('关节编辑方式','Joint editing mode')}" hidden>
                     <button type="button" data-axis-mode="all">${busyText('全部','All')}</button>
                     <button type="button" data-axis-mode="single">${busyText('单轴','Single')}</button>
@@ -3271,11 +3264,6 @@ function bindProfileCenter() {
         delete state.profileFieldErrors?.[item.id];delete state.profileRawInputs?.[item.id];state.profileError='';
         state.profileReviewSelection=(state.profileReviewSelection || []).filter(id=>id!==item.id);state.profileDirty=profileChanges().length>0;render();
     });
-    for(const button of document.querySelectorAll('[data-profile-hardware-section]'))button.onclick=()=>{
-        if(button.classList.contains('active'))return;
-        state.profileHardwareSection=button.dataset.profileHardwareSection;
-        state.profileSearchQuery='';switchProfileGroup('hardware',true);
-    };
     for(const button of document.querySelectorAll('[data-profile-response-path]'))button.onclick=()=>{
         if(button.classList.contains('active'))return;
         state.profileResponsePath=button.dataset.profileResponsePath;
@@ -3296,7 +3284,6 @@ function bindProfileCenter() {
     refreshProfileCenterState();
 }
 function switchProfileGroup(group, refresh = false) {
-    if(group==='mapping')state.profileHardwareSection='mapping';
     group = canonicalProfileGroup(group);
     state.profileCenterView='edit';state.profileSearchQuery='';
     if ($('profile-search')) $('profile-search').value='';
@@ -3307,7 +3294,6 @@ function switchProfileGroup(group, refresh = false) {
         return;
     }
     if(refresh&&group===state.profileGroup&&group==='motion')return refreshProfilePathResponse();
-    if(refresh&&group===state.profileGroup&&group==='hardware')return refreshProfileHardwareSection();
     const editor = document.querySelector('.setup-editor');
     const main = editor?.querySelector('.setup-main');
     if (!main) { state.profileGroup = group; render(); return; }
@@ -3318,7 +3304,11 @@ function switchProfileGroup(group, refresh = false) {
     template.innerHTML = profileSetupPage();
     // Only the editor changes; configuration checks and disclosures stay mounted.
     window.serialArmStudio?.prepareContentChange(editor, pageViewKey(), previousKey);
-    main.replaceWith(template.content.querySelector('.setup-main'));
+    // Keep the compact select mounted while it owns keyboard focus
+    const next=template.content.querySelector('.setup-main');
+    for(const selector of ['.setup-editor-head > .section-title','.dv-view-mode','#profile-search-results','[data-profile-editor-fields]']){
+        main.querySelector(selector).replaceWith(next.querySelector(selector));
+    }
     for (const button of editor.querySelectorAll('[data-profile-group],[data-profile-sheet]')) {
         const selected = (button.dataset.profileGroup||button.dataset.profileSheet) === group;
         button.classList.toggle('active', selected);
@@ -3351,12 +3341,15 @@ function updateProfileEditorViewport() {
     const editor=document.querySelector('.setup-editor'),scroll=profileScrollport();if(!editor||!scroll)return;
     const inset=profileStickyInset();
     editor.style.setProperty('--setup-editor-min-height',document.querySelector('.studio-context-workspace')?'0px':`${Math.max(0,scroll.clientHeight-inset-32)}px`);
+    const groups=editor.querySelector('.setup-sidebar .parameter-groups');
+    if(groups)groups.classList.toggle('fits-viewport',groups.scrollHeight+inset+32<=scroll.clientHeight);
     editor.style.setProperty('--setup-sticky-offset',`${inset+16}px`);
 }
 function scrollProfileTarget(target, center = false) {
     const scroll=profileScrollport();if(!target||!scroll)return;
     const port=scroll.getBoundingClientRect(),inset=profileStickyInset();
-    const top=port.top+inset+16,available=Math.max(0,scroll.clientHeight-inset-32),rect=target.getBoundingClientRect();
+    const heading=target.closest('.dv-sticky')?.querySelector('thead')?.offsetHeight || 0;
+    const top=port.top+inset+heading+16,available=Math.max(0,scroll.clientHeight-inset-heading-32),rect=target.getBoundingClientRect();
     scroll.scrollTop+=rect.top-top-(center?Math.max(0,(available-rect.height)/2):0);
     // Read the actual pinned position after scrolling, including responsive wrapping.
     const save=document.querySelector('.setup-save-context');
@@ -3387,12 +3380,6 @@ function refreshProfilePathResponse() {
     const path=state.profileResponsePath || state.profileEditor.core.control.runtime.control_path;
     const template=document.createElement('template');template.innerHTML=profileMotionControlHtml(state.profileEditor,path);
     replaceProfileSubpage(panel,template.content.querySelector(selector),'profilePathResponse','data-profile-response-path');
-}
-function refreshProfileHardwareSection() {
-    const selector='[data-profile-hardware-panel]',panel=document.querySelector(selector);
-    if(!panel){render();return;}
-    const template=document.createElement('template');template.innerHTML=profileCenterBody(state.profileEditor,'hardware');
-    replaceProfileSubpage(panel,template.content.querySelector(selector),'profileHardwarePanel','data-profile-hardware-section');
 }
 window.addEventListener('resize',()=>{if(state.page==='profile_setup')updateProfileEditorViewport();});
 function isRosWorkspaceCheck(check) {
@@ -4401,7 +4388,7 @@ function damiaoJointCheckBodyHtml(data) {
       <p class="hint" id="damiao-check-feedback-state"></p><dl class="kv">
         <dt>${busyText('关节位置','Joint position')}</dt><dd id="damiao-check-position">—</dd><dt>${busyText('关节速度','Joint velocity')}</dt><dd id="damiao-check-velocity">—</dd><dt>${busyText('关节力 / 力矩','Joint force / torque')}</dt><dd id="damiao-check-effort">—</dd>
         ${damiao?`<dt>${busyText('执行器原始位置','Raw actuator position')}</dt><dd id="damiao-check-actuator-position">—</dd><dt>${busyText('电机在线 / 使能 / 错误码','Motor online / enabled / error')}</dt><dd id="damiao-check-actuator-state">—</dd>`:''}</dl>
-      <div class="workspace-actions">${setupActionHtml(hardwareAction,busyText('硬件配置','Hardware configuration'))}${setupActionHtml({page:'profile_setup',group:'mapping',field:name?`core.calibration.joints.${name}.direction`:'core.calibration.joints'},busyText('配置方向与零位','Configure direction and zero'))}<button type="button" class="button" data-review-stage="mapping_calibration">${busyText('填写映射自查记录','Record mapping inspection')}</button></div>`;
+      <div class="workspace-actions">${setupActionHtml(hardwareAction,busyText('硬件配置','Hardware configuration'))}${setupActionHtml({page:'profile_setup',group:'mapping',field:name?`core.calibration.joints.${name}.direction`:'core.calibration.joints'},busyText('配置方向与偏置','Configure direction and offsets'))}<button type="button" class="button" data-review-stage="mapping_calibration">${busyText('填写映射自查记录','Record mapping inspection')}</button></div>`;
 }
 function damiaoJointCheckHtml() {
     const data=damiaoJointCheckData();
@@ -10253,7 +10240,7 @@ function pageViewKey() {
         case 'geometry': subview = state.geometryRecordId; break;
         case 'profile_setup': {
             const group = canonicalProfileGroup(state.profileGroup);
-            const section = group === 'shutdown' ? profileParkingPath() : group === 'hardware' ? state.profileHardwareSection : null;
+            const section = group === 'shutdown' ? profileParkingPath() : null;
             subview = [state.profileCenterView,group,section];
             break;
         }

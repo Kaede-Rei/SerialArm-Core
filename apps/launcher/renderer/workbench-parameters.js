@@ -6,7 +6,7 @@ const workbenchParameters = (() => {
         impedance: ['阻抗增益','Impedance gains',['core.control.controller.rigid','core.control.controller.compliant','core.control.controller.drag']],
         response: ['导纳响应','Admittance response',['core.capability.admittance.controller','core.capability.admittance.joint_enabled','core.capability.admittance.validation.velocity_tolerance']],
         actuators: ['执行器映射','Actuator assignments',['hardware.damiao.actuators']],
-        offsets: ['方向与零位','Direction and offsets',['core.calibration.joints']],
+        offsets: ['方向与偏置','Direction and offsets',['core.calibration.joints']],
         recovery: ['故障恢复','Fault recovery',['core.safety_policy.fault_recovery']],
     };
     const headings = {
@@ -23,7 +23,7 @@ const workbenchParameters = (() => {
     function fieldSheet(field) {
         return Object.keys(sheets).find(key=>belongs(key,{id:field})) || profileGroupForField(field);
     }
-    function groups(key) {
+    function groups(key,compact=false) {
         const categories = [
             [busyText('控制','Control'), ['motion','impedance','response','observation']],
             [busyText('机械臂','Robot'), ['model','hardware','actuators','offsets']],
@@ -31,11 +31,11 @@ const workbenchParameters = (() => {
         ];
         const option = id => `<option value="${id}" ${key===id?'selected':''}>${esc(label(id))}</option>`;
         const entry = id => `<li><button type="button" class="parameter-group ${key===id?'active':''}" ${sheets[id]?'data-profile-sheet':'data-profile-group'}="${id}" ${key===id?'aria-current="page"':''}><span>${esc(label(id))}</span><small data-profile-group-count="${id}"></small></button></li>`;
-        return `<aside class="setup-sidebar">
-            <div class="setup-group-compact">
+        if(compact)return `<div class="setup-group-compact">
                 <label for="profile-group-select">${busyText('参数分组','Configuration group')}</label>
                 <select id="profile-group-select" data-profile-group-select>${categories.map(([name,ids])=>`<optgroup label="${name}">${ids.map(option).join('')}</optgroup>`).join('')}</select>
-            </div>
+            </div>`;
+        return `<aside class="setup-sidebar">
             <nav class="parameter-groups" aria-label="${busyText('参数分组','Configuration groups')}">${categories.map(([name,ids])=>`<section><h3>${name}</h3><ul class="profile-group-list">${ids.map(entry).join('')}</ul></section>`).join('')}</nav>
         </aside>`;
     }
@@ -59,7 +59,7 @@ const workbenchParameters = (() => {
             }
             case 'response': return profileAdmittanceHtml(editor);
             case 'actuators':
-            case 'offsets': return profileHardwareBody(editor,true,key);
+            case 'offsets': return profileHardwareBody(editor,key);
             case 'recovery': return profileRecoveryFields(editor);
             default: return profileCenterBody(editor,key);
         }
@@ -74,8 +74,25 @@ const workbenchParameters = (() => {
     // Keep a single live input per field when switching between all joints and one
     let single = false;
     const widthObserver = new ResizeObserver(entries=>{
-        for(const {target} of entries) if(target.isConnected)mode(target);
+        for (const {target} of entries) {
+            if (!target.isConnected) continue;
+            if (target.matches('.setup-main')) mode(target);
+            if (target===profileScrollport() || target.matches('.profile-control-table')) {
+                const tables=target.matches('table')?[target]:target.querySelectorAll('.dv-sheet .profile-control-table');
+                for (const table of tables) updateTableHeader(table);
+            }
+        }
+        updateProfileEditorViewport();
     });
+    function updateTableHeader(target) {
+        const frame=target.closest('.dv-sheet');
+        // A horizontal scroll container would capture a sticky header
+        // Keep horizontal scrolling available whenever it is needed
+        const height=target.tHead?.offsetHeight || 0;
+        frame.classList.toggle('dv-sticky',height>0 && target.offsetWidth<=frame.clientWidth &&
+            profileScrollport().clientHeight>height+165);
+        frame.style.setProperty('--axis-header-height',height+'px');
+    }
     const rowSelector = '[data-parameter-joint]';
     function selectJoint(name,notify) {
         if (!state.profileEditor?.joint_names.includes(name)) return;
@@ -83,7 +100,15 @@ const workbenchParameters = (() => {
         const root=document.querySelector('.profile-center .setup-main');
         if (!root) return;
         for (const row of root.querySelectorAll(rowSelector)) row.classList.toggle('dv-current',row.dataset.parameterJoint===name);
-        for (const b of root.querySelectorAll('[data-axis-name]')) b.setAttribute('aria-pressed',String(b.dataset.axisName===name));
+        for (const b of root.querySelectorAll('[data-axis-name]')) {
+            const active=b.dataset.axisName===name;
+            b.setAttribute('aria-pressed',String(active));
+            const strip=b.closest('.dv-axis-strip');
+            if(active && strip && strip.scrollWidth>strip.clientWidth) {
+                const bounds=strip.getBoundingClientRect(), rect=b.getBoundingClientRect();
+                strip.scrollLeft+=Math.min(0,rect.left-bounds.left)+Math.max(0,rect.right-bounds.right);
+            }
+        }
         if (notify) window.serialArmReference?.select(name);
     }
     document.addEventListener('studio-reference-joint',event=>{
@@ -111,6 +136,7 @@ const workbenchParameters = (() => {
         const root=document.querySelector('.profile-center .setup-main');
         if (!root) return;
         widthObserver.observe(root);
+        widthObserver.observe(profileScrollport());
         $('profile-export-settings').onclick=()=>downloadSettings(state.config,profileSavedValues());
         for(const button of document.querySelectorAll('[data-profile-sheet]')) button.onclick=()=>switchProfileGroup(button.dataset.profileSheet);
         const names=state.profileEditor.joint_names || [];
@@ -120,6 +146,7 @@ const workbenchParameters = (() => {
         controls.hidden=!hasModes;
         controls.querySelectorAll('button').forEach(b=>b.onclick=()=>{single=b.dataset.axisMode==='single';mode(root);});
         for (const table of tables) {
+            widthObserver.observe(table);
             if (table.dataset.axisReady) continue;
             table.dataset.axisReady='true';
             const columns=[...table.tHead.rows[0].cells];

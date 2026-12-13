@@ -3,7 +3,7 @@
 #page .profile-settings.profile-center {
   --profile-content-inset:0px;
   --axis-accent:var(--brand-foreground,var(--accent));
-  --axis-picked:var(--brand-surface,var(--nav-active-bg));
+  --axis-picked:color-mix(in srgb,var(--brand-solid) 22%,var(--surface));
   --axis-rule:var(--divide,var(--line));
   --axis-type:var(--mono,monospace);
   background:transparent;
@@ -38,7 +38,7 @@
 .profile-center .parameter-groups section > h3 { margin:0 0 5px; color:var(--muted); font-size:13px; font-weight:500; }
 .profile-center .parameter-groups section + section { margin-top:18px; }
 .profile-center .setup-main.parameter-card { display:block; }
-.profile-center .setup-main .setup-editor-head { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:34px; }
+.profile-center .setup-main .setup-editor-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; min-height:34px; }
 .profile-center .setup-main [data-profile-editor-fields] > .hint:first-child { font-size:13px; margin:9px 0 16px; color:var(--muted); }
 .profile-center .setup-main [data-profile-save-group] { margin-top:16px; }
 .profile-center .profile-search-list { display:block; }
@@ -56,13 +56,25 @@
 }
 .profile-center .dv-view-mode button { min-width:51px; padding:4px 10px; }
 .profile-center :is(.dv-view-mode,.dv-axis-strip,.dv-sheet) button:hover { background:var(--hover,var(--bg-hover)); }
-.profile-center .dv-view-mode button[aria-pressed=true] { color:var(--axis-accent); font-weight:600; background:var(--surface,var(--card)); box-shadow:0 1px 2px #0001; }
+.profile-center .dv-view-mode button[aria-pressed=true] { color:var(--axis-accent); font-weight:600; background:var(--surface,var(--card)); box-shadow:inset 0 0 0 1px var(--brand-solid); }
 .profile-center .dv-axis-strip { display:none; }
 .profile-center .dv-axis-name { width:100%; justify-content:flex-start; gap:8px; overflow:hidden; padding:0; }
-.profile-center .dv-axis-name b { font:600 13px var(--axis-type); }
+.profile-center .dv-axis-name b { display:inline-grid; place-items:center; flex:none; min-width:32px; min-height:24px; border-radius:6px; font:600 13px var(--axis-type); }
 .profile-center .dv-axis-name span { font:12px var(--axis-type); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.profile-center .dv-current .dv-axis-name b { color:var(--axis-accent); }
+.profile-center .dv-current .dv-axis-name b,
+#page .profile-center .dv-axis-strip button[aria-pressed=true] {
+  color:var(--solid-foreground); background:var(--brand-solid); font-weight:600;
+}
+.profile-center .dv-current .dv-axis-name span { font-weight:600; color:var(--text); }
+#page .profile-center .dv-sheet + .profile-table-notes { margin-top:12px; }
+#page .profile-center :is(.dv-axis-name,.dv-axis-strip button):focus-visible { outline-offset:-3px; }
+#page .profile-center .dv-axis-strip button[aria-pressed=true]:focus-visible { outline-color:var(--solid-foreground); }
 .profile-center .dv-sheet { max-width:100%; min-width:0; }
+#page .profile-center .dv-sheet.dv-sticky { overflow:visible; }
+#page .profile-center .dv-sticky .profile-control-table thead {
+  position:sticky; top:0; z-index:2; background:var(--page-bg); box-shadow:0 1px var(--axis-rule);
+}
+#page .profile-center .dv-sticky tbody :is(input,button,select) { scroll-margin-top:calc(var(--axis-header-height) + 12px); }
 #page .profile-center .dv-sheet .profile-control-table { margin:0; min-width:0; width:100%; background:transparent; }
 #page .profile-center .dv-sheet .workbench-gains { table-layout:fixed; }
 #page .profile-center .dv-sheet .profile-control-table :is(th,td) {
@@ -77,7 +89,7 @@
   border-width:1px; border-radius:6px;
 }
 #page .profile-center .dv-sheet input[type=number]::-webkit-inner-spin-button { appearance:none; }
-#page .profile-center .dv-sheet .profile-control-table tr.dv-current { background:color-mix(in srgb,var(--axis-picked) 65%,transparent); box-shadow:inset 2px 0 var(--axis-accent); }
+#page .profile-center .dv-sheet .profile-control-table tr.dv-current { background:var(--axis-picked); box-shadow:inset 4px 0 var(--brand-solid), inset 0 1px var(--brand-border), inset 0 -1px var(--brand-border); }
 #page .profile-center .dv-sheet tr:not(:hover,.dv-current) .parameter-field:not(.is-modified,.invalid) input:not(:focus,:disabled,[type=checkbox]) {
   border-color:transparent; background:transparent; box-shadow:none;
 }
@@ -88,8 +100,7 @@
   display:flex; gap:4px; overflow:auto; padding-bottom:10px; border-bottom:1px solid var(--axis-rule);
 }
 .profile-center .dv-axis-strip button { flex:1; min-width:42px; min-height:34px; font:13px var(--axis-type); position:relative; }
-.profile-center .dv-axis-strip button[aria-pressed=true] { color:var(--axis-accent); background:var(--axis-picked); font-weight:600; }
-.profile-center .dv-axis-strip :is(.dv-altered,.dv-error)::after { content:""; position:absolute; right:4px; top:4px; width:4px; height:4px; background:var(--axis-accent); border-radius:50%; }
+.profile-center .dv-axis-strip :is(.dv-altered,.dv-error)::after { content:""; position:absolute; right:4px; top:4px; width:5px; height:5px; box-shadow:0 0 0 1px var(--surface); background:currentColor; border-radius:50%; }
 .profile-center .dv-axis-strip .dv-error::after { background:var(--danger); }
 #page .profile-center .dv-single .dv-multi .profile-control-table { border:none; }
 #page .profile-center .dv-single .dv-multi :is(table,tbody) { display:block; }
@@ -105,17 +116,16 @@
 #page .profile-center .dv-single .dv-multi td::before { content:attr(data-axis-label); display:block; color:var(--second,var(--text-secondary)); margin-bottom:8px; font-size:13px; line-height:1.5; white-space:normal; }
 @container setup-workspace (max-width:940px) {
   #page .profile-center .setup-editor { gap:0; }
-  #page .profile-center .setup-group-compact { width:min(55%,260px); }
+  #page .profile-center .setup-group-compact { flex:1 1 180px; max-width:300px; }
   #page .profile-center .setup-group-compact label,
   #page .profile-center .setup-main > .setup-editor-head .section-title { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
-  #page .profile-center .setup-main > .setup-editor-head { margin-top:-34px; margin-bottom:8px; pointer-events:none; }
-  #page .profile-center .dv-view-mode { pointer-events:auto; }
+  #page .profile-center .setup-main > .setup-editor-head { margin-bottom:12px; }
   #page .profile-center .profile-configuration-status { margin-top:24px; }
 }
 @container setup-workspace (max-width:440px) {
   #page .profile-center .profile-search { flex-basis:100%; max-width:none; }
-  #page .profile-center .setup-group-compact { width:100%; }
-  #page .profile-center .setup-main > .setup-editor-head { margin-top:10px; min-height:0; }
+  #page .profile-center .setup-group-compact { flex-basis:100%; max-width:none; }
+  #page .profile-center .setup-main > .setup-editor-head { min-height:0; }
 }
 .profile-center .dv-view-mode :disabled { opacity:.48; cursor:default; }
 #page .profile-center .setup-main [data-profile-save-group] { width:auto; justify-self:start; align-self:flex-start; }

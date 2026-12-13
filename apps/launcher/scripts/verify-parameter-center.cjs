@@ -28,8 +28,25 @@ async function verifyReviewLayout(width,height){
  await frame();
  check(innerWidth===width&&innerHeight===height,'Unexpected viewport '+innerWidth+'×'+innerHeight);
  Object.assign(state,{profileCenterView:'edit',profileSearchQuery:'',profileReviewSelection:null,profileRawInputs:{},profileFieldErrors:{}});
- setScene('parameters-hardware','light');
+ setScene('parameters-offsets','light');
  document.documentElement.dataset.reduceMotion='true';
+ state.session={state:'running',mode:'workbench'};
+ state.telemetry={robot_state:'INACTIVE'};
+ render();await frame();
+ const sidebar=document.querySelector('.setup-sidebar'),group=document.querySelector('[data-profile-group-select]');
+ const nav=sidebar.querySelector('.parameter-groups'),switcher=document.querySelector('.dv-view-mode');
+ check(group.value==='offsets'&&nav.querySelector('[aria-current]').dataset.profileSheet==='offsets','Wrong offset group');
+ document.querySelector('[data-axis-mode=single]').click();
+ profileScrollport().scrollTop=1e6;await frame();
+ const summary=rect(document.querySelector('.profile-configuration-status'));
+ check(rect(nav).bottom<=summary.top,'Navigation overlaps the status footer');
+ if(!sidebar.getClientRects().length){
+  profileScrollport().scrollTop=0;await frame();
+  const picker=rect(group.closest('.setup-group-compact')),mode=rect(switcher);
+  check(picker.right<=mode.left||picker.bottom<=mode.top,'Group picker overlaps axis mode');
+ }
+ document.querySelector('[data-axis-mode=all]').click();
+ setScene('parameters-hardware','light');
  const {core,joint_names}=state.profileEditor;
  for(const joint of joint_names){
   core.control.controller.rigid.kp[joint]+=1;
@@ -159,6 +176,8 @@ app.whenReady().then(async()=>{
    assert(state.profileEditor.core.model.gravity_scale[joint]===1.15,'Fresh saved values are not overwritten by stale untouched draft fields');
    assert(profileChanges().length===1,'Rebase retains only actual unsaved edits');
    switchProfileGroup('mapping');
+   assert(state.profileGroup==='actuators'&&document.querySelector('[data-profile-sheet=actuators][aria-current]')&&
+    document.querySelector('[data-profile-group-select]').value==='actuators','Mapping selects actuator assignments in both navigation modes');
    document.querySelector('[data-actuator-id-radix="16"]').click();
    const ids=['motor_id','master_id'].map(key=>['hardware','damiao','actuators',joint,key]);
    for(const [index,input] of [...document.querySelectorAll('[data-actuator-id]')].slice(0,2).entries()){

@@ -10,7 +10,7 @@ const studioModelHardwareTools = {
     'calibration:dynamics': ['parameters', '以采样轨迹比较动力学候选模型', 'Identify dynamics from recorded samples and compare candidates'],
     'calibration:gravity_consistency': ['model', '核对 CSP 路径上的重力模型一致性', 'Check gravity model consistency on the CSP path'],
     'hardware:driver': ['hardware', '选择驱动，查看总线和执行路径参数', 'Select a driver and inspect buses and execution settings'],
-    'hardware:mapping': ['geometry', '逐关节核对执行器地址、方向、比例与零位', 'Check actuator address, direction, ratios, and zero by joint'],
+    'hardware:mapping': ['geometry', '逐关节核对执行器地址、方向、比例与偏置', 'Check actuator address, direction, ratios, and offsets by joint'],
     diagnostics: ['diagnostics', '检查资源和连接状态，查看当前会话反馈', 'Check resources and connection status, and inspect session feedback'],
 };
 
@@ -58,7 +58,7 @@ function studioHardwarePage() {
         const actuators=profileUsesDamiao(editor) ? editor.hardware?.damiao?.actuators?.[selected.name] : undefined;
         const joint=editor.core?.calibration?.joints?.[selected.name];
         const assignments=actuators ? `<section class="studio-device-fields"><header class="profile-hardware-section-head"><h3>${busyText('执行器地址与类型','Actuator address and type')}</h3>${actuatorIdRadixControlHtml()}</header>${profileTree(actuators,['hardware','damiao','actuators',selected.name])}</section>` : '';
-        fields=assignments+`<section class="studio-device-fields"><h3>${busyText('方向、比例与零位','Direction, ratios and zero offsets')}</h3>${joint?profileTree(joint,['core','calibration','joints',selected.name]):`<p class="hint">${busyText('当前关节尚未配置映射','No mapping is configured for this joint')}</p>`}</section>`;
+        fields=assignments+`<section class="studio-device-fields"><h3>${busyText('方向、比例与偏置','Direction, ratios and offsets')}</h3>${joint?profileTree(joint,['core','calibration','joints',selected.name]):`<p class="hint">${busyText('当前关节尚未配置映射','No mapping is configured for this joint')}</p>`}</section>`;
     } else {
         const driver=structuredClone(editor.hardware || {});
         delete driver.buses;
