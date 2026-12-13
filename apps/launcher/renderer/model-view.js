@@ -1058,7 +1058,9 @@ export class SerialArmModelView {
     if (width <= 0 || height <= 0) { this.suspended = true; this.stopScheduledDraw(); return; }
     try {
       if (width !== this.viewportWidth || height !== this.viewportHeight) {
-        this.renderer.setSize(width,height,false);
+        // setSize clears the WebGL buffer. Commit the latest size with its
+        // draw so a disclosure spring cannot present an empty canvas.
+        this.resizePending = true;
         this.viewportWidth = width; this.viewportHeight = height;
         // Chromium can drop the last WebGL frame while replacing the window surface
         // Redraw once after a resize burst, including when orbit controls are idle
@@ -1098,6 +1100,10 @@ export class SerialArmModelView {
 
   drawScene() {
     if (this.gl.isContextLost()) throw new Error('WebGL context lost');
+    if (this.resizePending) {
+      this.renderer.setSize(this.viewportWidth,this.viewportHeight,false);
+      this.resizePending = false;
+    }
     this.renderer.render(this.scene, this.camera);
     this.referenceDisplay?.draw();
     if (this.gl.isContextLost()) throw new Error('WebGL context lost during drawing');
