@@ -43,7 +43,7 @@ function fixtureApi(){
    if(name==='trajectory_list')return {items:[]};
    if(name==='geometry_repeat_status')return {supported:false,reason:'Read-only fixture'};
    if(name==='model'){if(flags.modelError)throw Error('Fixture native model load failure');return {...structuredClone(data.model),profile:arg.config.profile};}
-   if(name==='model_preview')return structuredClone(data.model.native);
+   if(name==='model_preview')return ipcRenderer.invoke('fixture-model-preview',arg.positions);
    if(name==='scene_configure'){
     while(flags.holdScene)await new Promise(resolve=>setTimeout(resolve,10));
     if(flags.sceneError)throw Error('Fixture scene configuration failure');
@@ -59,6 +59,7 @@ function fixtureApi(){
   modelResource:async(file)=>{const p=path.resolve(file);if(!data.model.mesh_files.includes(p))return fail('modelResource outside fixture');reads[p]=(reads[p]||0)+1;await new Promise(r=>setTimeout(r,12));if(flags.resourceError)throw Error('Fixture mesh read failure');return {path:p,extension:path.extname(p).toLowerCase(),data:Uint8Array.from(fs.readFileSync(p)).buffer};},
   graphics:{status:async()=>({effectiveMode:mode,requestedMode:mode,requiresRestart:false,status:'ready'}),report:async()=>({}),setMode:async(value)=>{mode=value;return {};}},
   fixtureStats:async()=>({calls,reads}),fixtureFlags:async(value)=>{flags={...flags,...value};},
+  fixtureDrag:(x,y)=>ipcRenderer.invoke('fixture-model-drag',x,y),
   fixtureViewport:async(size)=>ipcRenderer.invoke('lifecycle-fixture-viewport',size),
   onEvent:()=>{},onCloseRequest:()=>{},window:()=>{},selectProfile:async()=>null,selectProfilePackage:async()=>null,
   revealFile:async()=>{},clipboard:{write:async()=>{},read:async()=>''}
@@ -268,7 +269,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
   'Scene failure discards the pending preview without reporting a renderer fault');
  clearInterval(fixtureFreshness);
  return {checks:lifecycleChecks,initialReads,stats,graphics:'Actual Three.js, Electron WebGL renderer'};
- // This read-only fixture only returns native frames at zero, including after an editor change
+ // Native samples come from the read-only probe for the fixture Profile
  async function verifyWorkbenchModelZeroPose(){
   const find=selector=>document.querySelector(selector);
   const click=selector=>find(selector).click();
@@ -353,7 +354,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
   click('#model-show-all');
   check(modelView.linkGroups.get(eye.dataset.modelName).visible,'Show all restores the hidden mesh');
 
-  workbenchModel.editPose();await settle();
+  click('[data-stage=joints]');await settle();
   const shelf=find('.stage-shelf'),field=find('[data-model-number="0"]');
   const previewReady=()=>!previewInFlight&&!previewDirty&&!previewFrame&&shelf.getAttribute('aria-busy')==='false';
   check(find('#model-pose-preview').open&&field.clientWidth>0&&state.modelPositions.every(q=>q===0),'Offline zero pose is editable');
@@ -375,7 +376,23 @@ async function verifyLifecycle(workbenchModelOnly=false){
    sliders.length===fields.length&&sliders.every(node=>Math.abs(node.valueAsNumber)<=Number(node.step)/2+1e-8),
    'Recalling the offline zero pose resets every joint and returns sliders to their nearest step',
    {positions:state.modelPositions,fields:fields.map(n=>n.valueAsNumber),sliders:sliders.map(n=>n.valueAsNumber)});
+  modelView.setCameraView('isometric',null,{immediate:true});await settle();
+  const tcp=find('.stage-point'),before=tcp.getBoundingClientRect();
+  check(tcp.classList.contains('is-draggable')&&before.width>0,'Offline model exposes a TCP drag handle');
+  await serialArm.fixtureDrag(Math.round(before.left+before.width/2),Math.round(before.top+before.height/2));
+  await wait(()=>state.modelPositions.some(q=>Math.abs(q)>.0001)&&previewReady(),'TCP drag');
+  await settle();
+  const moved=tcp.getBoundingClientRect();
+  check(Math.hypot(moved.x-before.x,moved.y-before.y)>2&&fields.every((input,i)=>
+   Math.abs(input.valueAsNumber-state.modelData.native.state.positions[i]*jointDisplaySpec(config.joint_names[i]).factor)<.001),
+   'Dragging the TCP moves the rendered tool and synchronizes every angle with the native preview');
+  click('#model-zero');await wait(previewReady,'zero after TCP drag');
+  const drawsBeforeResize=modelView.drawCount;
   await serialArm.fixtureViewport({width:1000,height:720});await settle();
+  await wait(()=>modelView.resizeTimer==null&&modelView.drawCount>=drawsBeforeResize+2&&!modelView.needsRender,'settled resize redraw');
+  check(modelView.canvas.width===Math.floor(modelView.container.clientWidth*modelView.renderer.getPixelRatio())&&
+   modelView.canvas.height===Math.floor(modelView.container.clientHeight*modelView.renderer.getPixelRatio()),
+   'An idle model redraws at the final drawing buffer size after resizing');
   const frame=stage.getBoundingClientRect();
   const inside=['.model-tools','.stage-coordinates','.stage-zoom','.stage-edit'].every(selector=>{
    const box=find(selector).getBoundingClientRect();
@@ -385,6 +402,13 @@ async function verifyLifecycle(workbenchModelOnly=false){
   await goto('settings');await goto('model');
   check(modelView===firstView&&modelView.canvas===firstCanvas&&find('.stage-poses button')?.title===zeroName,
    'The saved offline zero pose and original model canvas survive navigation');
+  state.readiness.commissioning={selected_path:'MIT',groups:[{id:'path',steps:[{id:'gravity_verification',label:'Gravity compensation'}]}]};
+  state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:'gravity_verification',path:'MIT'};
+  render();await mountCurrentPreview();await settle();
+  const button=find('#model-pose-preview summary').getBoundingClientRect();
+  check(button.height>0&&button.bottom<innerHeight&&find('.stage-shelf').getBoundingClientRect().bottom<innerHeight&&
+   find('.commission-context').getBoundingClientRect().bottom<=find('.stage-surface').getBoundingClientRect().top,
+   'The commissioning banner leaves the pose library and joint editor visible');
   const stats=await serialArm.fixtureStats();
   check(JSON.stringify(stats.reads)===JSON.stringify(initial.reads)&&stats.calls.filter(c=>c.name==='model_preview').length>=2,
    'Pose edits reuse preloaded meshes and exercise the read-only preview path');
@@ -394,6 +418,19 @@ async function verifyLifecycle(workbenchModelOnly=false){
 }
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1200,height:900,frame:false,show:true,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
+ ipcMain.handle('fixture-model-drag',async(_event,x,y)=>{
+  win.webContents.sendInputEvent({type:'mouseDown',x,y,button:'left',clickCount:1});
+  await new Promise(resolve=>setTimeout(resolve,60));
+  win.webContents.sendInputEvent({type:'mouseMove',x:x+8,y:y-12,button:'left',modifiers:['leftButtonDown']});
+  win.webContents.sendInputEvent({type:'mouseUp',x:x+8,y:y-12,button:'left',clickCount:1});
+ });
+ ipcMain.handle('fixture-model-preview',(_event,q)=>{
+  if(!workbenchModelOnly)return data.model.native;
+  const result=spawnSync(path.join(manifest.install_prefix,'bin/serial_arm_model_probe'),
+   ['--config',data.editor.core_path,'--positions',q.join(',')],{env:backend.env,encoding:'utf8',timeout:10000});
+  if(result.status!==0)throw Error(result.stderr);
+  return JSON.parse(result.stdout);
+ });
  ipcMain.handle('lifecycle-fixture-viewport',(_event,size)=>{win.setContentSize(size.width,size.height);});
  const deadline=setTimeout(()=>app.exit(1),120000);
  win.webContents.on('render-process-gone',(_event,details)=>{fs.writeFileSync(path.join(output,'renderer-crash.json'),JSON.stringify(details,null,2));console.error('MODEL_LIFECYCLE_RENDERER_GONE',details);app.exit(1);});

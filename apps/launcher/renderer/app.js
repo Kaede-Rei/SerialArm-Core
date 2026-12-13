@@ -4057,7 +4057,12 @@ async function previewModel() {
     const payload = state.modelData, epoch = state.workbenchEpoch;
     const positions = state.modelPositions.slice(), host = $('model-viewport');
     const native = await api.request('model_preview', { config: state.config, positions });
-    if (state.page !== 'model' || state.modelData !== payload || state.workbenchEpoch !== epoch) return;
+    if (state.page !== 'model' || state.modelData !== payload || state.workbenchEpoch !== epoch ||
+        $('model-viewport') !== host || previewDirty) return;
+    if(native.config?.urdf_fingerprint!==payload.native.config.urdf_fingerprint ||
+       native.config?.tool_frame!==payload.native.config.tool_frame ||
+       JSON.stringify(native.config?.joint_names)!==JSON.stringify(payload.native.config.joint_names))
+        throw Error(busyText('模型已更改，请重新加载','Model changed, reload it'));
     payload.native = native;
     if (stationSelection) {
         const reference = stationPreview.record?.viewer;
@@ -4069,7 +4074,10 @@ async function previewModel() {
         reference.frames = result.current.frames;
         reference.native = stationReferenceNative(native, reference.frames, reference.modelId);
         if (modelView?.container === host && modelView.payload === reference.payload) modelView.updatePose(reference.native);
-    } else if (modelView?.container === host && modelView.payload === payload) modelView.updatePose(native);
+    } else if (modelView?.container === host && modelView.payload === payload) {
+        modelView.updatePose(native);
+        modelView.referenceDisplay?.tcpDrag?.step();
+    }
 }
 function workbenchConnected() { return state.session?.state === 'running' && state.session?.mode === 'workbench'; }
 function telemetryAgeMs(snapshot = state.telemetry, now = Date.now()) {
@@ -10298,7 +10306,8 @@ function refreshCalibrationOrDefer() {
     }
     render();
 }
-function queuePreview() {
+function queuePreview(continuingDrag=false) {
+    if(!continuingDrag) modelView?.referenceDisplay?.tcpDrag?.cancel();
     $('model-rl-result')?.replaceChildren();
     workbenchModel.previewPending(true);
     previewDirty = true;
@@ -10311,11 +10320,18 @@ function queuePreview() {
         }
         previewInFlight = true;
         previewDirty = false;
+        const payload = state.modelData, host = $('model-viewport');
         try { await previewModel(); }
-        catch (error) { toast(error, true); }
+        catch (error) {
+            if (state.page === 'model' && state.modelData === payload && host && $('model-viewport') === host && !previewDirty) {
+                modelView?.referenceDisplay?.tcpDrag?.cancel();
+                if (!stationSelection && $('model-pose-preview')) workbenchModel.applyPreviewPositions(payload.native.state.positions);
+                toast(error, true);
+            }
+        }
         finally {
             previewInFlight = false;
-            if (previewDirty) queuePreview();
+            if (previewDirty) queuePreview(true);
             else workbenchModel.previewPending(false);
         }
     });
@@ -10927,7 +10943,10 @@ function bindPage() {
         bindStationTree();
         workbenchModel.bind();
         if ($('model-reload')) $('model-reload').onclick = () => blockingOperation(busyText('正在重新加载模型', 'Reloading model'), async () => { if (stationSelection) invalidateStationScene(); await loadModelData(); render(); });
-        if ($('model-zero')) $('model-zero').onclick = () => { state.modelPositions = state.modelPositions.map(() => 0); document.querySelectorAll('[data-model-joint]').forEach((input, i) => { input.value = '0'; const number = document.querySelector(`[data-model-number="${i}"]`); if (number) number.value = '0.000'; const value = $('joint-value-' + i); if (value) value.textContent = jointDisplayValue(0,state.modelData?.native?.config?.joint_names?.[i]); }); queuePreview(); };
+        if ($('model-zero')) $('model-zero').onclick = () => {
+            workbenchModel.applyPreviewPositions(state.modelPositions.map(()=>0));
+            queuePreview();
+        };
         document.querySelectorAll('[data-model-layer]').forEach(input => input.onchange = () => { state.modelLayers[input.dataset.modelLayer] = input.checked; modelView?.setLayers(state.modelLayers); });
         document.querySelectorAll('[data-model-inertia-source]').forEach(input => input.onchange = () => { if (!input.checked) return; state.modelInertiaSource = input.value; modelView?.setInertiaSource(input.value); const legend = $('model-com-legend'); if (legend) legend.innerHTML = `<i class="${input.value === 'core' ? 'legend-effective' : 'legend-com'}"></i>${input.value === 'core' ? 'Core COM' : 'Link COM'}`; });
         document.querySelectorAll('[data-model-select]').forEach(button => button.onclick = () => { const next = button.dataset.modelSelect; state.modelSelection = state.modelSelection === next ? '' : next; document.querySelector('.stage-object').innerHTML = workbenchModel.objectInfo(); document.querySelectorAll('.tree-row').forEach(x => x.classList.toggle('active', x.querySelector('[data-model-select]')?.dataset.modelSelect === state.modelSelection)); modelView?.select(state.modelSelection); });

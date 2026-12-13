@@ -7,6 +7,97 @@
     const sym = key => typeof wbIcon === 'function' ? wbIcon(key) : '';
     const point = (native,tool) => native?.state?.frames?.find(frame => frame.name === tool)?.position;
     const valid = (q,count) => Array.isArray(q) && q.length === count && q.every(Number.isFinite);
+    function bindTcpDrag({view,host,marker,notice,names,joints,tool,read,enabled,busy,submit,signal}){
+        // Project Core's translational Jacobian into the current camera plane
+        // The damped least-squares step changes a local pose draft, leaving rotation free
+        let drag=null;
+        const canDrag=()=>{
+            const sample=read()?.state;
+            return !signal.aborted && enabled() && valid(sample?.positions,names.length) &&
+                Array.isArray(sample.tool_jacobian) && sample.tool_jacobian.length===6 &&
+                sample.tool_jacobian.slice(0,3).every(row=>valid(row,names.length));
+        };
+        function dragStep(){
+            if(!drag||!Number.isFinite(drag.x))return;
+            if(!canDrag()){drag=null;return;}
+            const pose=read();
+            const p=point(pose,tool), origin=p&&view.projectReference(p);
+            if(!origin){notice.hidden=false;drag=null;return;}
+            const error=[drag.x-origin[0]*drag.width,drag.y-origin[1]*drag.height];
+            if(Math.hypot(...error)<.8 || --drag.remaining<0){
+                notice.hidden=drag.remaining>=0;
+                if(drag.released)drag=null;
+                return;
+            }
+            const J=pose.state.tool_jacobian;
+            const axes=names.map((name,i)=>{
+                const joint=joints[i], limit=joint?.limit;
+                const continuous=joint?.type==='continuous';
+                let lo=continuous?-Infinity:limit?.lower,hi=continuous?Infinity:limit?.upper;
+                if(!continuous && !(Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo))return null;
+                const bounds=effectiveJointBounds(name,i,joint);
+                if(bounds.limited&&Number.isFinite(bounds.lower)&&Number.isFinite(bounds.upper)){
+                    lo=Math.max(lo,bounds.lower);hi=Math.min(hi,bounds.upper);
+                }
+                const q=pose.state.positions[i];
+                if(q<lo || q>hi)return null;
+                const scale=joint.type==='prismatic' ? .05 : 1;
+                const screen=view.projectReference(p.map((v,k)=>v+.0001*J[k][i]));
+                if(!screen)return null;
+                return {x:(screen[0]-origin[0])*drag.width*scale*1e4,y:(screen[1]-origin[1])*drag.height*scale*1e4,lo,hi,scale};
+            });
+            let a=64,b=0,c=64;
+            for(const axis of axes)if(axis){
+                a+=axis.x*axis.x;b+=axis.x*axis.y;c+=axis.y*axis.y;
+            }
+            const det=a*c-b*b;
+            if(!(det>0))return;
+            const x=(c*error[0]-b*error[1])/det,y=(a*error[1]-b*error[0])/det;
+            const step=axes.map(axis=>axis?axis.x*x+axis.y*y:0);
+            const ratio=.08/Math.max(.08,...step.map(Math.abs));
+            const q=pose.state.positions.map((v,i)=>{
+                const axis=axes[i];
+                return axis?Math.min(axis.hi,Math.max(axis.lo,v+step[i]*axis.scale*ratio)):v;
+            });
+            if(!q.every(Number.isFinite)||q.every((v,i)=>Math.abs(v-pose.state.positions[i])<1e-7)){
+                notice.hidden=false;
+                if(drag.released)drag=null;
+                return;
+            }
+            submit(q);
+        }
+        marker.onpointerdown=e=>{
+            if(e.button!==0||busy()||!canDrag()||drag&&!drag.released)return;
+            e.preventDefault();
+            marker.setPointerCapture(e.pointerId);
+            const rect=host.getBoundingClientRect(),start=marker.getBoundingClientRect();
+            drag={id:e.pointerId,width:rect.width/100,height:rect.height/100,remaining:0,
+                dx:start.x+start.width/2-rect.x-e.clientX,dy:start.y+start.height/2-rect.y-e.clientY};
+            notice.hidden=true;
+        };
+        marker.onpointermove=e=>{
+            if(!drag||drag.id!==e.pointerId||drag.released)return;
+            drag.x=Math.max(20,Math.min(drag.width*100-20,e.clientX+drag.dx));
+            drag.y=Math.max(20,Math.min(drag.height*100-20,e.clientY+drag.dy));
+            drag.remaining=9;notice.hidden=true;
+            if(!busy())dragStep();
+        };
+        marker.onpointerup=e=>{
+            if(drag?.id!==e.pointerId)return;
+            if(busy()&&Number.isFinite(drag.x))drag.released=true;
+            else drag=null;
+        };
+        marker.onlostpointercapture=marker.onpointercancel=e=>{
+            if(drag?.id===e.pointerId&&!drag.released)drag=null;
+        };
+        const cancel=()=>{drag=null;notice.hidden=true;};
+        signal.addEventListener('abort',()=>{
+            cancel();
+            marker.onpointerdown=marker.onpointermove=marker.onpointerup=null;
+            marker.onpointercancel=marker.onlostpointercapture=null;
+        },{once:true});
+        return {step:dragStep,cancel,enabled:canDrag};
+    }
     function toolbar(preview, trigger, dock, expanded) {
         const decorate = (node, glyph, title, label='') => {
             if (!node) return;
@@ -186,7 +277,7 @@
             window.dispatchEvent(new CustomEvent('studio-reference-pose',{detail:native}));
         }
         function cancel(){
-            version++;draft=pending=drag=null;history=false;notice.hidden=true;
+            version++;draft=pending=null;history=false;tcpDrag.cancel();
         }
         function sync(){
             if(!matches())return false;
@@ -221,7 +312,7 @@
                         native.config?.tool_frame!==tool||JSON.stringify(native.config?.joint_names)!==JSON.stringify(names))
                         throw Error(text('模型已更改，请重新加载','Model changed, reload it'));
                     paint(native);
-                    if(drag && !pending)dragStep();
+                    if(!pending)tcpDrag.step();
                 }catch(error){
                     if(!matches()||id!==version)continue;
                     cancel();paint(data.native);toast(error,true);
@@ -232,7 +323,7 @@
         }
         function change(q){
             if(!editable()||!matches()||!valid(q,names.length))return;
-            drag=null;notice.hidden=true;draft=q.slice();render();refresh(q);
+            tcpDrag.cancel();draft=q.slice();render();refresh(q);
         }
         function edit(value) {
             if(!editable()||!Number.isFinite(value)){render();return;}
@@ -248,86 +339,14 @@
                 if(history){cancel();paint(data.native);updateWorkbenchModel();}
                 return;
             }
-            drag=null;history=true;draft=null;refresh(q);
+            tcpDrag.cancel();history=true;draft=null;refresh(q);
         }
-        // Project Core's translational Jacobian into the current camera plane
-        // The damped least-squares step changes a local pose draft, leaving rotation free
-        let drag=null;
-        const notice=overlay.querySelector('.ref-warning');
-        const canDrag=()=>editable() && Array.isArray(pose.state.tool_jacobian) &&
-            pose.state.tool_jacobian.length===6 && pose.state.tool_jacobian.slice(0,3).every(row=>valid(row,names.length));
-        function dragStep(){
-            if(!drag||!matches()||!canDrag())return;
-            const p=point(pose,tool), origin=p&&view.projectReference(p);
-            if(!origin){notice.hidden=false;drag=null;return;}
-            const error=[drag.x-origin[0]*drag.width,drag.y-origin[1]*drag.height];
-            if(Math.hypot(...error)<.8 || --drag.remaining<0){
-                notice.hidden=drag.remaining>=0;
-                if(drag.released)drag=null;
-                return;
-            }
-            const J=pose.state.tool_jacobian;
-            const axes=names.map((name,i)=>{
-                const joint=joints[i], limit=joint?.limit;
-                const continuous=joint?.type==='continuous';
-                let lo=continuous?-Infinity:limit?.lower,hi=continuous?Infinity:limit?.upper;
-                if(!continuous && !(Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo))return null;
-                const bounds=effectiveJointBounds(name,i,joint);
-                if(bounds.limited&&Number.isFinite(bounds.lower)&&Number.isFinite(bounds.upper)){
-                    lo=Math.max(lo,bounds.lower);hi=Math.min(hi,bounds.upper);
-                }
-                const q=pose.state.positions[i];
-                if(q<lo || q>hi)return null;
-                const scale=joint.type==='prismatic' ? .05 : 1;
-                const screen=view.projectReference(p.map((v,k)=>v+.0001*J[k][i]));
-                if(!screen)return null;
-                return {x:(screen[0]-origin[0])*drag.width*scale*1e4,y:(screen[1]-origin[1])*drag.height*scale*1e4,lo,hi,scale};
-            });
-            let a=64,b=0,c=64;
-            for(const axis of axes)if(axis){
-                a+=axis.x*axis.x;b+=axis.x*axis.y;c+=axis.y*axis.y;
-            }
-            const det=a*c-b*b;
-            if(!(det>0))return;
-            const x=(c*error[0]-b*error[1])/det,y=(a*error[1]-b*error[0])/det;
-            const step=axes.map(axis=>axis?axis.x*x+axis.y*y:0);
-            const ratio=.08/Math.max(.08,...step.map(Math.abs));
-            const q=pose.state.positions.map((v,i)=>{
-                const axis=axes[i];
-                return axis?Math.min(axis.hi,Math.max(axis.lo,v+step[i]*axis.scale*ratio)):v;
-            });
-            if(!q.every(Number.isFinite)||q.every((v,i)=>Math.abs(v-pose.state.positions[i])<1e-7)){
-                notice.hidden=false;
-                if(drag.released)drag=null;
-                return;
-            }
-            draft=q;
-            refresh(q);
-        }
-        marker.onpointerdown=e=>{
-            if(e.button!==0||loading||!canDrag()||!matches())return;
-            e.preventDefault();
-            marker.setPointerCapture(e.pointerId);
-            const rect=host.getBoundingClientRect(),start=marker.getBoundingClientRect();
-            drag={id:e.pointerId,width:rect.width/100,height:rect.height/100,remaining:0,
-                dx:start.x+start.width/2-rect.x-e.clientX,dy:start.y+start.height/2-rect.y-e.clientY};
-            notice.hidden=true;
-        };
-        marker.onpointermove=e=>{
-            if(!drag||drag.id!==e.pointerId||drag.released)return;
-            drag.x=Math.max(20,Math.min(drag.width*100-20,e.clientX+drag.dx));
-            drag.y=Math.max(20,Math.min(drag.height*100-20,e.clientY+drag.dy));
-            drag.remaining=9;notice.hidden=true;
-            if(!loading)dragStep();
-        };
-        marker.onpointerup=e=>{
-            if(drag?.id!==e.pointerId)return;
-            if(loading)drag.released=true;
-            else drag=null;
-        };
-        marker.onlostpointercapture=marker.onpointercancel=e=>{
-            if(drag?.id===e.pointerId&&!drag.released)drag=null;
-        };
+        const tcpDrag=bindTcpDrag({
+            view,host,marker,notice:overlay.querySelector('.ref-warning'),names,joints,tool,signal,
+            read:()=>pose,enabled:()=>editable()&&matches(),busy:()=>loading,
+            submit:q=>{draft=q;refresh(q);}
+        });
+        const canDrag=tcpDrag.enabled;
         const poses=get('[data-ref="poses"]');
         poses.setAttribute('aria-controls','ref-library');
         poses.setAttribute('aria-expanded','false');
@@ -440,5 +459,5 @@
         render();
         window.workbenchTracks?.restoreSample?.();
     }
-    window.serialArmReference={attach,toolbar,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync?.()};
+    window.serialArmReference={attach,toolbar,bindTcpDrag,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync?.()};
 })();

@@ -70,6 +70,10 @@
 .stage-axis g:nth-child(2) { --axis:#1c9b79 }
 .stage-axis text { font-size:11px; fill:white; stroke:none; text-anchor:middle; font-weight:600 }
 .stage-point { position:absolute; translate:-50% -50%; border-radius:50%; width:15px; height:15px; background:var(--brand-solid); box-shadow:0 0 0 1px var(--surface),0 0 0 5px var(--brand-surface),0 0 0 6px var(--brand-solid); pointer-events:none }
+.stage-point.is-draggable { pointer-events:auto; touch-action:none; cursor:grab }
+.stage-point.is-draggable:active { cursor:grabbing }
+.stage-point.is-draggable::after { content:''; position:absolute; inset:-8px; border-radius:50% }
+.stage-surface .ref-warning { pointer-events:none; bottom:76px; z-index:2 }
 .stage-point span { position:absolute; inset:auto auto 25px 28px; font-size:12px; font-weight:600; border-radius:6px; color:var(--brand-foreground); background:var(--surface); padding:2px 8px; border:1px solid var(--brand-border) }
 .stage-point.flip span { inset-inline:auto 28px }
 .stage-point::before { content:''; position:absolute; inset:auto auto 13px 14px; width:29px; height:1px; rotate:-45deg; transform-origin:left; background:var(--brand-solid) }
@@ -126,6 +130,7 @@
     .model-review .stage-identity { max-width:calc(100% - 320px) }
     .stage-identity small, .stage-identity div { display:none }
     .model-review .stage-coordinates { bottom:69px }
+    .stage-surface .ref-warning { bottom:125px }
     .model-review .stage-zoom { right:12px; bottom:12px }
 }
 @container stage (width < 548px) {

@@ -66,6 +66,16 @@ window.workbenchModel = (() => {
             slider.style.setProperty('--end',percent(Math.max(0,slider.valueAsNumber)));
         }
     }
+    function applyPreviewPositions(positions){
+        const names=state.modelData.native.config.joint_names;
+        state.modelPositions=positions.slice();
+        positions.forEach((q,i)=>{
+            const value=q*jointDisplaySpec(names[i]).factor;
+            $('model-joint-range-'+i).value=value;
+            $('model-joint-number-'+i).value=value.toFixed(3);
+            $('joint-value-'+i).textContent=jointDisplayValue(q,names[i]);
+        });
+    }
     function bindShelf(grid) {
         const shelf=grid.querySelector('.stage-shelf');
         if(!shelf)return;
@@ -92,12 +102,7 @@ window.workbenchModel = (() => {
                     if(fields.length!==values.length||values.some((v,i)=>v<+fields[i].min-1e-6||v>+fields[i].max+1e-6)){
                         toast(text('已存姿态超出模型预览范围','Saved pose is outside the model limits'),true);return;
                     }
-                    state.modelPositions=item.q.slice();
-                    fields.forEach((field,i)=>{
-                        field.value=values[i];
-                        $('model-joint-number-'+i).value=values[i].toFixed(3);
-                        $('joint-value-'+i).textContent=jointDisplayValue(item.q[i],config.joint_names[i]);
-                    });
+                    applyPreviewPositions(item.q);
                     for(const b of list.children)b.setAttribute('aria-pressed',String(b===entry));
                     queuePreview();
                 };
@@ -156,11 +161,13 @@ window.workbenchModel = (() => {
                 <div class="stage-edit stage-float">
                     ${tool('rotate','rotate-3d',text('旋转视角','Orbit'))}
                     ${tool('pan','hand',text('平移视图','Pan'))}
+                    ${spec?tool('joints','sliders-horizontal',text('调整关节角度','Adjust joints')):''}
                     ${tool('fit','scan',text('适应视图','Fit model'))}
                     ${tool('camera','camera',text('导出模型图片','Save model image'))}
                 </div>
                 <svg class="stage-axis" viewBox="0 0 62 62" aria-hidden="true">${axes}</svg>
                 <div class="stage-point" hidden><span>TCP</span></div>
+                <div class="ref-warning" role="status" hidden>${text('已到达预览范围边界，往回拖动可继续','Preview limit reached, drag back to continue')}</div>
                 <div class="stage-coordinates stage-float" title="${text('基座坐标系','Base frame')}">
                     ${wbIcon('crosshair')}<b>TCP</b>
                     ${['X','Y','Z'].map(axis=>`<span>${axis}<output>—</output></span>`).join('')}<small>mm</small>
@@ -185,7 +192,7 @@ window.workbenchModel = (() => {
                     <div class="stage-reload">${action}</div>
                 </div>
                 <details class="joint-preview model-pose-controls" id="model-pose-preview">
-                    <summary class="joint-preview-head">${wbIcon('sliders-horizontal')}<b>${text('编辑姿态','Edit pose')}</b></summary>
+                    <summary class="joint-preview-head">${wbIcon('sliders-horizontal')}<b>${text('调整关节','Adjust joints')}</b></summary>
                     <div class="model-pose-body"><p class="hint">${text('仅用于模型预览','Model preview only')}</p>${modelPoseActions()}<div class="model-pose-joints">${modelJointHtml()}</div></div>
                 </details>
             </aside>
@@ -257,8 +264,13 @@ window.workbenchModel = (() => {
             else if(grid.hasAttribute('data-focus'))grid.querySelector('[data-stage=focus]').click();
             else if(grid.dataset.layoutCompact==='true'&&grid.dataset.layoutInspector==='true')dismiss.click();
         });
+        const adjust=grid.querySelector('[data-stage=joints]');
+        if(adjust){
+            adjust.setAttribute('aria-controls',panel.id);
+            adjust.onclick=()=>editPose();
+        }
         panel.addEventListener('toggle',()=>{
-            panel.querySelector('b').textContent=panel.open?text('返回模型结构','Model structure'):text('编辑姿态','Edit pose');
+            panel.querySelector('b').textContent=panel.open?text('返回模型结构','Model structure'):text('调整关节','Adjust joints');
         });
     }
     function attach(view) {
@@ -269,6 +281,20 @@ window.workbenchModel = (() => {
         const axes=[...root.querySelectorAll('.stage-axis g')];
         const controls=view.controls, camera=view.camera;
         const controller=new AbortController(), {signal}=controller;
+        const names=cfg.joint_names;
+        const tcpDrag=window.serialArmReference.bindTcpDrag({
+            view,host,marker,names,tool:cfg.tool_frame,signal,notice:query('.ref-warning'),
+            joints:names.map(name=>data.model.joints.find(j=>j.name===name)),
+            read:()=>data.native,
+            enabled:()=>!profileSelectionLocked()&&!stationSelection&&state.page==='model'&&
+                state.modelData===data&&modelView===view&&view.container===host&&host.isConnected,
+            busy:()=>previewInFlight||previewDirty||!!previewFrame,
+            submit:positions=>{
+                applyPreviewPositions(positions);
+                grid.querySelector('.stage-poses [aria-pressed=true]')?.setAttribute('aria-pressed','false');
+                queuePreview(true);
+            }
+        });
         const initialDistance=camera.position.distanceTo(controls.target);
         const initialButton=controls.mouseButtons.LEFT;
         const setPan=pan=>{
@@ -290,6 +316,9 @@ window.workbenchModel = (() => {
             const point=view.poseFrames?.get(cfg.tool_frame)?.position;
             const pos=point&&view.projectReference(point);
             marker.hidden=!pos;
+            const draggable=!!pos&&tcpDrag.enabled();
+            marker.classList.toggle('is-draggable',draggable);
+            marker.title=draggable?text('拖动 TCP 试调关节，仅用于离线预览','Drag the TCP to adjust the offline preview'):'';
             if(pos){marker.style.left=pos[0]+'%';marker.style.top=pos[1]+'%';marker.classList.toggle('flip',pos[0]>78);marker.classList.toggle('below',pos[1]<17);}
             coords.forEach((node,i)=>assign(node,Number.isFinite(point?.[i])?(point[i]*1000).toFixed(1):'—'));
             assign(query('[data-stage=reset]'),Math.round(initialDistance*100/camera.position.distanceTo(controls.target))+'%');
@@ -368,7 +397,7 @@ window.workbenchModel = (() => {
             host.classList.remove('stage-ready','stage-pan');
             view.referenceDisplay=null;
         }
-        view.referenceDisplay={draw,detach};
+        view.referenceDisplay={draw,detach,tcpDrag};
         gl.setClearAlpha(0);
         host.classList.add('stage-ready');
     }
@@ -381,5 +410,5 @@ window.workbenchModel = (() => {
         $('model-pose-preview').scrollTop=0;
         $('model-joint-number-0')?.focus({preventScroll:true});
     }
-    return {html,layout,objectInfo,bind,attach,poses,editPose,previewPending};
+    return {html,layout,objectInfo,bind,attach,poses,editPose,previewPending,applyPreviewPositions};
 })();

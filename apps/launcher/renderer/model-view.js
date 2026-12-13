@@ -997,7 +997,20 @@ export class SerialArmModelView {
     const width=this.container.clientWidth, height=this.container.clientHeight;
     if (width <= 0 || height <= 0) { this.suspended = true; this.stopScheduledDraw(); return; }
     try {
-      this.renderer.setSize(width,height,false); this.camera.aspect=width/height; this.camera.updateProjectionMatrix();
+      if (width !== this.viewportWidth || height !== this.viewportHeight) {
+        this.renderer.setSize(width,height,false);
+        this.viewportWidth = width; this.viewportHeight = height;
+        // Chromium can drop the last WebGL frame while replacing the window surface
+        // Redraw once after a resize burst, including when orbit controls are idle
+        if (this.drawCount > 0) {
+          clearTimeout(this.resizeTimer);
+          this.resizeTimer = setTimeout(() => {
+            this.resizeTimer = null;
+            this.requestRender();
+          }, 90);
+        }
+      }
+      this.camera.aspect=width/height; this.camera.updateProjectionMatrix();
       this.requestRender();
     } catch (error) { this.failGraphics(error, 'resize'); }
   }
@@ -1005,7 +1018,8 @@ export class SerialArmModelView {
   stopScheduledDraw() {
     if (this.animationFrame != null) cancelAnimationFrame(this.animationFrame);
     if (this.frameTimer != null) clearTimeout(this.frameTimer);
-    this.animationFrame = null; this.frameTimer = null;
+    clearTimeout(this.resizeTimer);
+    this.animationFrame = null; this.frameTimer = null; this.resizeTimer = null;
     this.lastFrameTime = undefined;
   }
 
