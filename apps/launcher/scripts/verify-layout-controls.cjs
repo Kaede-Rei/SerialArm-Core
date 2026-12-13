@@ -131,7 +131,8 @@ app.whenReady().then(async()=>{
    const data={},axis=${JSON.stringify(dock)}==='side'?'left':'top';
    const read=()=>{
     const r=p.getBoundingClientRect(), canvas=p.querySelector('canvas');
-    return {position:r[axis],left:r.left,top:r.top,opacity:Number(getComputedStyle(p).opacity),open:p.open,inert:p.inert,
+    const width=s=>document.querySelector(s).getBoundingClientRect().width;
+    return {task:width('.studio-workspace-task'),head:width('.page-head'),strip:width('.studio-page-context'),position:r[axis],left:r.left,top:r.top,opacity:Number(getComputedStyle(p).opacity),open:p.open,inert:p.inert,
      size:[r.width,r.height],canvas:canvas&&[canvas.width,canvas.height],
      moving:p.hasAttribute('data-layout-preview-moving'),expanded:toggle.getAttribute('aria-expanded')};
    };
@@ -170,6 +171,11 @@ app.whenReady().then(async()=>{
      (shown?first.position-last.position:last.position-first.position)>8&&
      frames.every(v=>v.open===shown&&v.inert!==shown&&v.expanded===String(shown))&&
      !resting.moving&&resting.open===shown,dock+' '+action+' has visible intermediate frames and immediate control state',samples);
+   if(dock==='side'){
+    const middle=frames.filter(v=>Math.min(samples[0].task,resting.task)+2<v.task&&v.task<Math.max(samples[0].task,resting.task)-2);
+    check(new Set(middle.map(v=>Math.round(v.task))).size>=3&&frames.every(v=>Math.abs(v.task-v.head)<2&&Math.abs(v.task-v.strip)<2),
+     'side '+action+' resizes the actual task, heading and device controls together',samples);
+   }
    const stores=new Set(frames.filter(v=>v.canvas).map(v=>v.canvas.join()));
    check(frames.every(v=>Math.abs(v.size[0]-first.size[0])<1&&Math.abs(v.size[1]-first.size[1])<1)&&stores.size===1,
       dock+' '+action+' keeps the model and WebGL viewport at their natural sizes',samples);
@@ -196,8 +202,22 @@ app.whenReady().then(async()=>{
  const fitsExecutionPath=({left,width,markerLeft,markerWidth})=>Math.abs(left-markerLeft)<1&&Math.abs(width-markerWidth)<1;
  const sidePathMarker=await executionPathMarker();
  check(fitsExecutionPath(sidePathMarker),'execution path marker fits the selected MIT button in the side dock',sidePathMarker);
- await js(`document.querySelector('[data-layout-action="dock"]').click();void 0`);
- await waitFor(()=>js('!document.querySelector("[data-layout-task-moving],[data-layout-preview-moving]")'),'model dock spring settles');
+ const switchDock=async()=>{
+  const samples=await js(`(async()=>{
+   const width=s=>document.querySelector(s).getBoundingClientRect().width;
+   const read=()=>[width('.studio-workspace-task'),width('.page-head'),width('.studio-page-context')];
+   const values=[read()];
+   document.querySelector('[data-layout-action="dock"]').click();
+   while(document.querySelector('[data-layout-preview-moving]')&&values.length<160){
+    values.push(read());await new Promise(requestAnimationFrame);
+   }
+   return values.concat([read()]);
+  })()`);
+  check(Math.abs(samples[0][0]-samples.at(-1)[0])>250&&Math.abs(samples[0][0]-samples[1][0])<2&&
+   new Set(samples.map(([task])=>Math.round(task))).size>4&&samples.every(([task,head,strip])=>Math.abs(task-head)<2&&Math.abs(task-strip)<2),
+   'dock change moves the task and both control rows together through intermediate widths',samples);
+ };
+ await switchDock();
  const bottomPathMarker=await executionPathMarker();
  check(bottomPathMarker.width>sidePathMarker.width+40&&fitsExecutionPath(bottomPathMarker),'execution path marker follows the wider MIT button after docking below',bottomPathMarker);
  report.states.push({sidePathMarker,bottomPathMarker});
@@ -213,10 +233,11 @@ app.whenReady().then(async()=>{
  report.states.push({minimumDock});
  check(minimumDock.viewport.bottom<=minimumDock.body.bottom+1&&minimumDock.canvas.bottom<=minimumDock.body.bottom+1&&minimumDock.viewport.top>=minimumDock.body.top-1,'minimum bottom dock contains the complete model canvas',minimumDock);
  await key('Home');
- for(const action of ['model-focus','model-focus','dock']){
+ for(const action of ['model-focus','model-focus']){
   await js(`document.querySelector('[data-layout-action="${action}"]').click();void 0`);await settle();
   await waitFor(()=>js('!document.querySelector("[data-layout-task-moving],[data-layout-preview-moving]")'),'panel animation settles');
  }
+ await switchDock();
  check(await js('modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas'),'docking and expanding preserve renderer and canvas');
  check(await js('document.querySelector("#workbench-speed").value==="31"&&state.speedScale===.31'),'panel operations retain the edited global speed');
  await js('document.querySelector("#workbench-speed").scrollIntoView({block:"center",behavior:"instant"});void 0');await settle();

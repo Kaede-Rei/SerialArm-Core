@@ -187,12 +187,12 @@
         const channels = geometryChannels.get(node) || new Map();
         geometryChannels.set(node, channels);
         let remaining = properties.length;
-        for (const [property, from, target] of properties) {
+        for (const [property, from, target, paint] of properties) {
             if (!channels.has(property)) channels.set(property, {});
             const channel = channels.get(property), current = motions.get(channel);
             if (current) current.value = from;
             move(node,target,{channel,from,response:panelResponse,min:-Infinity,max:Infinity,
-                positionEpsilon:.4,velocityEpsilon:3,apply:value=>node.style.setProperty(property,`${value}px`),
+                positionEpsilon:.4,velocityEpsilon:3,apply:paint || (value=>node.style.setProperty(property,`${value}px`)),
                 settled:()=>{if (--remaining === 0) settled?.();}});
         }
     }

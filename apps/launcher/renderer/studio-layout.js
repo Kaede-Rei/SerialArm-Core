@@ -297,8 +297,8 @@
         const task = preview.parentElement.querySelector(':scope > .studio-workspace-task');
         delete preview.dataset.layoutPreviewMoving;
         delete task.dataset.layoutTaskMoving;
+        preview.closest('.studio-page')?.style.removeProperty('--task-spring');
         window.serialArmStudio.clearGeometry(preview);
-        window.serialArmStudio.clearGeometry(task);
     }
     function finishPreview(preview) {
         if (!preview.isConnected) return;
@@ -314,13 +314,17 @@
         const layout = preview.parentElement;
         const task = layout.querySelector(':scope > .studio-workspace-task');
         const scroller = layout.closest('.studio-page-body');
+        const page = layout.closest('.studio-page');
         const before = preview.getBoundingClientRect(), oldTask = task.getBoundingClientRect();
+        const oldScroll = scroller.scrollTop;
+        const wasExpanded = workspaceFocus;
         const oldOpen = preview.open, reversing = preview.hasAttribute('data-layout-preview-moving');
         const opacity = reversing ? Number(getComputedStyle(preview).opacity) : 1;
         // Measure the real destination with no transient transform. The studio
         // spring channels survive this step so a fast reversal keeps velocity.
         delete preview.dataset.layoutPreviewMoving;
         delete task.dataset.layoutTaskMoving;
+        page.style.removeProperty('--task-spring');
         change();
         workspacePrefs().open = preview.open;
         const animating = !motion.motionReduced();
@@ -334,40 +338,57 @@
         }
         sync();
         const lower = layout.dataset.layoutDock === 'bottom';
-        // Widening the task can remove the page scrollbar. Apply that reflow
-        // before measuring the dock so the first frame stays under the pointer.
-        const revealTask = animating && closing && !lower && !workspaceFocus && layout.dataset.layoutPosition === 'right';
-        if (revealTask) task.dataset.layoutTaskMoving = '';
         const bounds = scroller.getBoundingClientRect();
         const docked = preview.getBoundingClientRect();
-        if (reveal && (docked.top < bounds.top || docked.bottom > bounds.bottom)) {
-            preview.scrollIntoView({block:'nearest',behavior:'instant'});
-        }
+        const follow = reveal && lower && !workspaceFocus && (docked.top < bounds.top || docked.bottom > bounds.bottom);
+        if (follow) preview.scrollIntoView({block:'nearest',behavior:'instant'});
+        const scrollTarget = closing && lower ?
+            Math.max(0,Math.min(oldScroll,task.getBoundingClientRect().bottom-bounds.bottom+scroller.scrollTop+12)) :
+            scroller.scrollTop;
         const to = preview.getBoundingClientRect();
         if (!oldOpen && preview.open) options.onPreviewChange?.();
-        if (!animating || !to.width || to.bottom <= bounds.top || to.top >= bounds.bottom) {
+        if (!animating || !to.width || (closing && lower && (to.bottom <= bounds.top || to.top >= bounds.bottom))) {
             finishPreview(preview);
             return;
         }
 
-        // Match the Workbench's short travel towards the dock. No scaling,
-        // layout interpolation or WebGL buffer allocation on animation frames.
+        // The canvas keeps its final buffer size while the task and heading
+        // resize together. Reversals start at the live column edge.
         const dx = lower ? 0 : (layout.dataset.layoutPosition === 'right' ? 44 : -44);
         const dy = lower ? 34 : 0;
         const entering = !oldOpen && !reversing;
         const fromX = entering ? dx : clamp(before.left - to.left,-48,48);
-        const fromY = entering ? dy : clamp(before.top - to.top,-38,38);
+        // The scroll channel replays from oldScroll on its first frame.
+        // Measure the offset there too, otherwise a reversal adds the scroll twice.
+        const fromY = entering ? dy : clamp(before.top - (follow && !wasExpanded ? docked.top : to.top),-38,38);
         const fade = reversing ? 100 * (1 - opacity) : entering ? 100 : preview.open ? 72 : 0;
         preview.dataset.layoutPreviewMoving = closing ? 'close' : 'open';
-        if (revealTask) {
-            const inset = Math.max(0, task.getBoundingClientRect().width - oldTask.width);
-            motion.springGeometry(task, [['--layout-task-inset',inset,0]]);
-        } else motion.clearGeometry(task);
-        motion.springGeometry(preview,[
+        const tracks = [
             ['--layout-preview-x',fromX,closing ? dx : 0],
             ['--layout-preview-y',fromY,closing ? dy : 0],
             ['--layout-preview-fade',fade,closing ? 100 : 0],
-        ],()=>finishPreview(preview));
+        ];
+        const gutter = parseFloat(getComputedStyle(page).getPropertyValue('--studio-scrollbar-width')) || 0;
+        const from = Math.max(0,layout.clientWidth-oldTask.width);
+        const toReserve = closing || lower ? 0 : Math.max(0,layout.clientWidth-task.getBoundingClientRect().width);
+        const resizeTask = !workspaceFocus && !wasExpanded && layout.dataset.layoutPosition==='right' &&
+            (Math.abs(from-toReserve)>.5 || reversing);
+        if (resizeTask) task.dataset.layoutTaskMoving = '';
+        tracks.push(['task-width',from,toReserve,value=>{
+            if(resizeTask)page.style.setProperty('--task-spring',Math.max(0,value+gutter)+'px');
+        }]);
+        // A bottom dock can live below a long task. Follow it without snapping
+        // the document or keeping control after the user starts scrolling.
+        let last, followScroll = lower && !workspaceFocus && !wasExpanded && (closing || follow);
+        tracks.push(['task-scroll',oldScroll,scrollTarget,value=>{
+            if(!followScroll)return;
+            if(last!==undefined && Math.abs(scroller.scrollTop-last)>2 && scroller.scrollTop<scroller.scrollHeight-scroller.clientHeight-1){
+                followScroll=false;return;
+            }
+            scroller.scrollTop=value;
+            last=scroller.scrollTop;
+        }]);
+        motion.springGeometry(preview,tracks,()=>finishPreview(preview));
     }
     function toggleWorkspacePreview(preview,opening = !preview.open,reveal = false) {
         changeWorkspacePreview(preview,()=>{

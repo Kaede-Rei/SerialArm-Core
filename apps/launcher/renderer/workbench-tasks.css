@@ -334,8 +334,9 @@
 /* A single scrollport keeps the right dock full height and reserves the
    measured heading and device controls above every task, including hardware */
 #page.studio-page:has(.studio-workspace-layout[data-layout-position=right]) {
-    --task-reserve:0px;
+    --task-reserve:var(--studio-scrollbar-width,0px);
     & > .studio-page-body { scrollbar-gutter:stable }
+    &:has(.studio-workspace-task[data-layout-task-moving]) { --task-live-reserve:var(--task-spring) }
     --task-intro:0px;
     & > :is(.page-head,.studio-page-context) {
         z-index:2; width:calc(100% - var(--task-live-reserve,var(--task-reserve)));
@@ -351,12 +352,12 @@
         & > .studio-page-body {
             margin-top:calc(-1 * var(--task-intro));
             scroll-padding-top:calc(var(--task-intro) + 12px);
-            --task-cut:calc(100% - var(--task-live-reserve,var(--task-reserve)) + 4px);
+            --task-cut:calc(100% - var(--task-live-reserve,var(--task-reserve)) - var(--studio-scrollbar-width,0px) + 4px);
             clip-path:polygon(0 var(--task-intro),var(--task-cut) var(--task-intro),var(--task-cut) 0,100% 0,100% 100%,0 100%);
         }
         & .studio-workspace-task { margin-top:var(--task-intro) }
     }
-    &:has([data-layout-expanded=true]) > :is(.page-head,.studio-page-context) { display:none }
+    &:has([data-layout-expanded=true]):not(:has(#workbench-session-details[hidden])) > :is(.page-head,.studio-page-context) { display:none }
 }
 #page .profile-center .dv-sticky .profile-control-table thead { top:var(--task-intro,0px) }
 

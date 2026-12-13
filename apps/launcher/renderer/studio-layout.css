@@ -166,7 +166,6 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 @property --layout-preview-x { syntax:"<length>"; inherits:false; initial-value:0px; }
 @property --layout-preview-y { syntax:"<length>"; inherits:false; initial-value:0px; }
 @property --layout-preview-fade { syntax:"<length>"; inherits:false; initial-value:0px; }
-@property --layout-task-inset { syntax:"<length>"; inherits:false; initial-value:0px; }
 #page [data-layout-preview-managed]:has(> [data-layout-preview-moving]) {
   overflow:clip;
 }
@@ -180,7 +179,11 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 #page [data-layout-preview-managed]:has(> [data-layout-preview-moving="close"]) > .studio-layout-divider { visibility:hidden; }
 #page [data-layout-preview-managed] > .studio-workspace-task[data-layout-task-moving] {
   grid-column:1/-1;
-  clip-path:inset(-4px var(--layout-task-inset) -4px -4px);
+  justify-self:start;
+  width:clamp(0px,calc(100% - var(--task-live-reserve,0px) + var(--studio-scrollbar-width,0px)),100%);
+}
+#page .studio-workspace-layout:has(> [data-layout-task-moving]) > .studio-layout-divider {
+  pointer-events:none; opacity:0;
 }
 /* On short, narrow workspaces the chrome becomes two compact control rows so
    both the task and the actual model remain visible without hiding safety actions. */
