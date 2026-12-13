@@ -177,7 +177,7 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #page .studio-catalog .studio-catalog-entry:hover{background:color-mix(in srgb,var(--surface) 35%,transparent)}
 #page .studio-catalog .studio-catalog-label{display:grid;gap:4px;flex:1;padding:0}
 #page .studio-catalog .studio-catalog-label small{color:var(--muted);font-size:13px;font-weight:400;line-height:1.5}
-#page .studio-catalog .studio-catalog-label strong{font-size:15px;font-weight:600;color:var(--ink);line-height:1.5}
+#page .studio-catalog .studio-catalog-label strong{font-size:16px;font-weight:600;color:var(--ink);line-height:1.5}
 #page .studio-catalog .studio-catalog-icon{width:19px;height:19px;color:var(--brand-foreground);background:none;border:none;align-self:flex-start;margin-top:2px;padding:0}
 #page .studio-catalog-icon svg{height:19px;width:19px}
 #page .studio-catalog-entry>svg:last-child{width:16px;color:var(--muted);transition:transform .25s var(--out)}
@@ -214,8 +214,7 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #page.studio-page > .page-head .page-head-actions { margin-left:auto }
 #page .studio-context-workspace .studio-workspace-task { background:none; border:0; border-radius:0; box-shadow:none }
 #page.studio-page:has(.studio-context-workspace .studio-workspace-layout[data-layout-dock=side][data-layout-open=true]):not(:has(.workspace-operation-panel,#workspace-recovery-notice:not(:empty))) {
-    --heading-space:78px;
-    @media(max-height:790px){ --heading-space:56px }
+    --heading-space:var(--task-head-height,78px);
     & > .page-head { width:calc(100% - var(--studio-dock-width) - 28px); align-self:flex-start; z-index:2; position:relative; pointer-events:none;
         translate:0 calc(-1 * var(--heading-scroll,0px)); clip-path:inset(var(--heading-scroll,0px) -6px 0 -6px) }
     & > .page-head :is(button,input,select,a) { pointer-events:auto }

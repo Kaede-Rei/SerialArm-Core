@@ -291,8 +291,7 @@ window.workbenchModel = (() => {
             const pos=point&&view.projectReference(point);
             marker.hidden=!pos;
             if(pos){marker.style.left=pos[0]+'%';marker.style.top=pos[1]+'%';marker.classList.toggle('flip',pos[0]>78);marker.classList.toggle('below',pos[1]<17);}
-            const base=data.native.state.frames.find(frame=>frame.name===cfg.tool_frame)?.position;
-            coords.forEach((node,i)=>assign(node,Number.isFinite(base?.[i])?(base[i]*1000).toFixed(1):'—'));
+            coords.forEach((node,i)=>assign(node,Number.isFinite(point?.[i])?(point[i]*1000).toFixed(1):'—'));
             assign(query('[data-stage=reset]'),Math.round(initialDistance*100/camera.position.distanceTo(controls.target))+'%');
         };
         const fit=()=>{

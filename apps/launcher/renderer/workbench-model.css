@@ -1,8 +1,11 @@
 /* One persistent 3D stage, with a shared parts list that can be detached */
 #page[data-studio-route=model] > .page-head:not(:has([data-studio-route-return])) { display:none }
 #page[data-studio-route=model] > .page-head:has([data-studio-route-return]) { padding:0 0 10px }
-#page[data-studio-route=model] > .studio-page-body { overflow:hidden; padding:2px 2px 13px }
+#page[data-studio-route=model] > .studio-page-body { overflow:hidden; padding:2px 1px 13px }
 .model-review { height:100%; min-height:0 }
+#page[data-studio-route=model] > .studio-page-body:has(> .commission-context) {
+    display:grid; grid-template-rows:auto minmax(0,1fr);
+}
 #page .model-review .model-workspace {
     height:100%; min-height:0; padding:0; border:0; border-radius:0; background:none; gap:0;
     grid-template-rows:minmax(0,1fr);
@@ -89,12 +92,12 @@
 #page .model-review .tree-eye svg { width:15px; height:15px }
 #page .model-review .tree-eye { color:var(--muted); min-width:26px; background:none }
 #page .model-review .tree-eye.on { color:var(--ink) }
-#page .model-review .tree-row .tree-frame { font-size:11px; margin-right:2px }
+#page .model-review .tree-row .tree-frame { font-size:12px; margin-right:2px }
 .model-review :is(.stage-joints,.stage-details) summary { cursor:pointer; color:var(--muted); font-size:13px; padding:12px 2px; line-height:1.4 }
 .stage-summary { border-top:1px solid var(--divide); padding-top:9px }
 .stage-summary > div { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px; padding:7px 0; font-size:13px; color:var(--muted); overflow-wrap:anywhere }
 .stage-summary :is(b,strong) { font-weight:500; color:var(--ink) }
-.stage-summary strong { font-size:15px }
+.stage-summary strong { font-size:16px }
 .stage-inspector-slot { border-top:1px solid var(--divide); padding-top:10px }
 #page .model-review .model-toolbar { display:grid; width:100%; gap:4px }
 #page .model-review .model-toolbar label { flex-direction:row-reverse; justify-content:space-between; display:flex; min-height:36px; border-color:transparent; padding:5px 8px; font-size:13px }

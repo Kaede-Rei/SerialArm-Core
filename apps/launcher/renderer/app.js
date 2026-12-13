@@ -3571,7 +3571,7 @@ async function compareModelKinematics() {
     }
 }
 function modelPage() {
-    const available = state.info?.available?.model; const action = `${button('model-reload', state.modelData ? 'modelReload' : 'modelLoad', 'refresh', 'primary')}`;
+    const available = state.info?.available?.model; const action = `${button('model-reload', state.modelData ? 'modelReload' : 'modelLoad', 'refresh')}`;
     const empty = !state.modelData ? `<div class="model-empty"><div>${icon('model')}</div><h3>${available ? t('noModel') : t('modelUnavailable')}</h3><p>${t('offlinePreview')}</p></div>` : '';
     return pageHead('modelTitle', '') + workbenchModel.html(empty, action);
 }
@@ -4355,10 +4355,8 @@ function updateRobotOperationOffset() {
         page.style.setProperty('--page-heading-offset', offset);
         page.style.setProperty('--robot-controls-top', offset);
         const strip = page.querySelector(':scope > .studio-page-context');
-        if (head && strip) {
-            page.style.setProperty('--task-head-height', head.offsetHeight+'px');
-            page.style.setProperty('--task-strip-height', strip.offsetHeight+'px');
-        }
+        if (head) page.style.setProperty('--task-head-height', head.getBoundingClientRect().height+'px');
+        if (strip) page.style.setProperty('--task-strip-height', strip.getBoundingClientRect().height+'px');
     }
 }
 function observeRobotOperationHeader() {
@@ -10352,7 +10350,7 @@ function refreshWorkspacePanel(resetScroll = false) {
     studioRememberTaskScroll(task);
     window.serialArmStudio?.prepareContentChange($('page'), pageViewKey(), renderedPageViewKey || undefined);
     parkWorkspacePreview();
-    task.innerHTML = workspaceTaskPresentationHtml();
+    task.innerHTML = commissioningContextHtml() + workspaceTaskPresentationHtml();
     for (const [index, item] of [...task.querySelectorAll('details')].entries()) {
         const key = item.id || item.querySelector('summary')?.textContent.trim() || String(index);
         if (details.has(key)) item.open = details.get(key);
@@ -10422,7 +10420,12 @@ function render(options = {}) {
     if (page.contains($('runtime-panel'))) placeRuntimePanel(page.parentElement);
     window.serialArmStudio?.prepareContentChange(page, pageViewKey(), renderedPageViewKey || undefined);
     page.innerHTML = factory();
-    const taskContext=commissioningContextHtml();if(taskContext){const contextHead=page.querySelector(':scope > .page-head');if(contextHead)contextHead.insertAdjacentHTML('afterend',taskContext);}
+    const taskContext=commissioningContextHtml();
+    if(taskContext){
+        const task=page.querySelector('.studio-workspace-task');
+        if(task) task.insertAdjacentHTML('afterbegin',taskContext);
+        else page.querySelector(':scope > .page-head')?.insertAdjacentHTML('afterend',taskContext);
+    }
     const studio = !!page.closest('.content-wrap');
     const feedbackCheck = page.querySelector('[data-commissioning-feedback]');
     const showMotionControls = !feedbackCheck || ['ACTIVE','FAULT'].includes(state.telemetry?.robot_state);

@@ -90,6 +90,30 @@ app.whenReady().then(async()=>{
  const style=()=>js(`(()=>{const n=document.querySelector(${JSON.stringify(chip)}),s=getComputedStyle(n),r=n.getBoundingClientRect();return {background:s.backgroundColor,border:s.borderColor,x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2),checked:n.querySelector('input').checked,hover:n.matches(':hover'),active:n.matches(':active'),hit:n.contains(document.elementFromPoint(Math.round(r.left+r.width/2),Math.round(r.top+r.height/2)))};})()`);
  await mouse('mouseMove',{x:0,y:0});await pause(180);const normal=await style();await mouse('mouseMove',{x:normal.x,y:normal.y});await waitFor(async()=>{const s=await style();return s.hover&&s.hit&&s.background!==normal.background},'layer chip hover presentation');const hover=await style();await mouse('mouseDown',{x:normal.x,y:normal.y},{button:'left',clickCount:1});await waitFor(async()=>{const s=await style();return s.active&&s.background!==hover.background},'layer chip pressed presentation');const pressed=await style();
  check(!normal.hover&&hover.hover&&pressed.active&&normal.background!==hover.background&&hover.background!==pressed.background,'model layer chip shows default, hover and pressed surfaces',{normal,hover,pressed});await mouse('mouseUp',{x:0,y:0},{button:'left',clickCount:1});report.states.push({normal,hover,pressed});
+ await set('calibration-gravity-verify');
+ const projection=await js(`(()=>{
+  state.readiness.commissioning={selected_path:'MIT',groups:[{id:'path',steps:[{id:'gravity_verification',label:'重力补偿验证'}]}]};
+  state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:'gravity_verification',path:'MIT'};
+  render();
+  const banner=document.querySelector('.studio-workspace-task > .commission-context').getBoundingClientRect();
+  const strip=document.querySelector('.studio-page-context').getBoundingClientRect();
+  const view=modelView,marker=view.container.querySelector('.ref-marker'),fingerprint=state.info.fingerprint;
+  const errors=[];
+  try {
+   state.info.fingerprint='updated-while-docked';
+   for(const direction of ['front','right','isometric']){
+    view.setCameraView(direction,null,{immediate:true});
+    view.renderOnce();
+    const position=view.poseFrames.get(state.modelData.native.config.tool_frame).position;
+    const [x,y]=view.projectReference(position);
+    const box=marker.getBoundingClientRect(),canvas=view.canvas.getBoundingClientRect();
+    errors.push(Math.hypot(box.left+box.width/2-canvas.left-canvas.width*x/100,box.top+box.height/2-canvas.top-canvas.height*y/100));
+   }
+  } finally {state.info.fingerprint=fingerprint;}
+  return {gap:banner.top-strip.bottom,errors};
+ })()`);
+ check(projection.gap>=8,'commissioning task starts below the session controls',projection);
+ check(projection.errors.every(error=>error<1),'TCP remains on the rendered tool frame after an inspection refresh',projection);
  await set('workbench');await js('window.layoutInitialView=modelView;window.layoutInitialCanvas=modelView.canvas;document.querySelector("#workbench-speed").value="31";document.querySelector("#workbench-speed").dispatchEvent(new Event("input",{bubbles:true}));void 0');
  const targetPoint=await js(`(()=>{const r=document.querySelectorAll('[data-target-row]')[1].querySelector('td').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
  await mouse('mouseMove',targetPoint);await mouse('mouseDown',targetPoint,{button:'left',clickCount:1});await mouse('mouseUp',targetPoint,{button:'left',clickCount:1});

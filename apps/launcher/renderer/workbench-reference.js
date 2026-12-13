@@ -112,11 +112,10 @@
             }
             pin.disabled=(!p||loading||stale)&&!setPin;
             axisBtns.forEach((btn,i)=>{
-                if(btn.getAttribute('aria-pressed')!==String(i===index))btn.setAttribute('aria-pressed',String(i===index));
+                if(btn.getAttribute('aria-pressed')!==String(i===chosen))btn.setAttribute('aria-pressed',String(i===chosen));
                 const spec=conversions[i];
                 assign(btn.lastElementChild,(q[i]*spec.factor).toFixed(1)+spec.unit);
             });
-            xyz.forEach((target,i)=>assign(target,valid(p,3)?(p[i]*1000).toFixed(1):'—'));
             const bounds=joints[chosen]?.limit;
             const bounded=Number.isFinite(bounds?.lower)&&Number.isFinite(bounds?.upper)&&bounds.lower<bounds.upper;
             const center=q[chosen]*factor, span=unit==='mm'?500:180;
@@ -157,7 +156,9 @@
             if(screen){el.style.left=screen[0]+'%';el.style.top=screen[1]+'%';}
         }
         function draw(){
-            if(!matches())return;
+            // Project the frame that was just drawn, even while a new profile
+            // fingerprint invalidates pending pose requests for this canvas
+            if(signal.aborted || view.container!==host || !overlay.isConnected)return;
             const rotation=view.camera.matrixWorldInverse.elements;
             axes.forEach((group,i)=>{
                 const x=rotation[i*4]*20, y=-rotation[i*4+1]*20;
@@ -167,7 +168,9 @@
                 base.setAttribute('cx',30-x);base.setAttribute('cy',30-y);
                 label.setAttribute('x',30+x);label.setAttribute('y',30+y);
             });
-            locate(marker,view.poseFrames?.get(tool)?.position);
+            const position=view.poseFrames?.get(tool)?.position;
+            locate(marker,position);
+            xyz.forEach((target,i)=>assign(target,valid(position,3)?(position[i]*1000).toFixed(1):'—'));
             if(!marker.hidden){
                 marker.classList.toggle('ref-flip',(1 - parseFloat(marker.style.left)/100)*host.clientWidth<96);
                 marker.classList.toggle('ref-up',(1 - parseFloat(marker.style.top)/100)*host.clientHeight<87);

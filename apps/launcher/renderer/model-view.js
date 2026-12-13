@@ -712,7 +712,7 @@ export class SerialArmModelView {
 
   projectReference(position) {
     const point=new THREE.Vector3(...position).project(this.camera);
-    if(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))>1)return null;
+    if(!(Math.max(Math.abs(point.x),Math.abs(point.y),Math.abs(point.z))<=1))return null;
     return [(1+point.x)*50,(1-point.y)*50];
   }
 

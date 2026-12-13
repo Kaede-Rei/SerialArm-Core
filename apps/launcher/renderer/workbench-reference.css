@@ -73,10 +73,10 @@
     .ref-axes:has(> :nth-child(6)) { grid-template-columns:repeat(3,minmax(0,1fr)) }
 }
 #studio-model-reference #refLower .ref-axes button { flex-direction:column; padding:6px 0 5px; gap:3px; font:500 12px/1.4 var(--mono); color:var(--ink,var(--text)); box-shadow:inset 0 0 0 1px transparent }
-#refLower .ref-axes b { font-size:12px; font-weight:520; color:var(--muted) }
+#refLower .ref-axes b { min-width:30px; padding-inline:4px; border-radius:5px; font-size:12px; font-weight:520; color:var(--muted) }
 #studio-model-reference #refLower .ref-axes button[aria-pressed=true] { color:var(--brand-foreground) }
 .ref-axes > .studio-segment-indicator { background:var(--brand-surface); border-color:var(--brand-border); box-shadow:none; border-radius:7px }
-#refLower .ref-axes button[aria-pressed=true] b { color:inherit }
+#refLower .ref-axes button[aria-pressed=true] b { color:var(--solid-foreground); background:var(--brand-solid); font-weight:650 }
 .ref-coordinate { font:500 12px var(--mono); margin:11px 1px 12px; white-space:nowrap; flex-wrap:wrap }
 .ref-coordinate b { color:var(--muted); margin-right:5px }
 .ref-editor { padding:12px 0 8px; border-top:1px solid var(--edge,var(--line)) }
