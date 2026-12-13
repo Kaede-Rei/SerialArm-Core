@@ -368,14 +368,13 @@
             ['--layout-preview-y',fromY,closing ? dy : 0],
             ['--layout-preview-fade',fade,closing ? 100 : 0],
         ];
-        const gutter = parseFloat(getComputedStyle(page).getPropertyValue('--studio-scrollbar-width')) || 0;
         const from = Math.max(0,layout.clientWidth-oldTask.width);
         const toReserve = closing || lower ? 0 : Math.max(0,layout.clientWidth-task.getBoundingClientRect().width);
         const resizeTask = !workspaceFocus && !wasExpanded && layout.dataset.layoutPosition==='right' &&
             (Math.abs(from-toReserve)>.5 || reversing);
         if (resizeTask) task.dataset.layoutTaskMoving = '';
         tracks.push(['task-width',from,toReserve,value=>{
-            if(resizeTask)page.style.setProperty('--task-spring',Math.max(0,value+gutter)+'px');
+            if(resizeTask)page.style.setProperty('--task-spring',Math.max(0,value)+'px');
         }]);
         // A bottom dock can live below a long task. Follow it without snapping
         // the document or keeping control after the user starts scrolling.

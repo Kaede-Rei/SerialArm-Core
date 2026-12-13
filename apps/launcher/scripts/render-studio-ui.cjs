@@ -94,11 +94,16 @@ function snapshot(){
   frameInsets.header=lane(head.getClientRects().length ? head : stage);
   // A docked comparison has its own lane beside the task heading
   const dock=page.querySelector('[data-layout-dock=side][data-layout-open=true] #studio-model-reference');
-  const taskIntro=getComputedStyle(page).getPropertyValue('--task-intro').trim();
-  if(dock && taskIntro){
-   frameInsets.header[1]-=parseFloat(getComputedStyle(page).getPropertyValue('--studio-dock-width'))+43;
-  } else if(dock && getComputedStyle(page).getPropertyValue('--heading-space').trim()){
-   frameInsets.header[1]-=parseFloat(getComputedStyle(page).getPropertyValue('--studio-dock-width'))+28;
+  const layout=body.querySelector('.studio-workspace-layout[data-layout-position=right]');
+  if(layout){
+   // Measure the actual usable edge, excluding the reserved scrollbar track.
+   // Compare the heading with the task and the dock with the outer page.
+   frameInsets.body[1]+=body.offsetWidth-body.clientWidth;
+   if(dock){
+    frameInsets.dock=[frame.right-dock.getBoundingClientRect().right];
+    const task=layout.querySelector(':scope > .studio-workspace-task');
+    frameInsets.header[1]-=layout.getBoundingClientRect().right-task.getBoundingClientRect().right;
+   }
   }
  }
  const breadcrumb=document.querySelector('.studio-shell-context');

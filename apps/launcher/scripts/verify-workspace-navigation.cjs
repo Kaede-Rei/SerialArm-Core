@@ -601,8 +601,14 @@ app.whenReady().then(async()=>{
    distances={dx:Math.abs(a.left-b.left),dy:Math.abs(a.top-b.top),dw:Math.abs(a.width-b.width),dh:Math.abs(a.height-b.height)};
    if(Math.max(...Object.values(distances))<2)break;
  }
- return {position:getComputedStyle(group).position,...distances};})()`);
- if(narrow.position!=='relative'||Math.max(narrow.dx,narrow.dy,narrow.dw,narrow.dh)>2)throw Error('Narrow hardware directory marker must align with the selected item: '+JSON.stringify(narrow));
+ const page=document.querySelector('.studio-page-body'),spacer=document.createElement('div');
+ spacer.style.height='1400px';document.querySelector('.studio-device-editor').append(spacer);
+ page.scrollTop=320;
+ await new Promise(requestAnimationFrame);
+ const bounds=selected.getBoundingClientRect();
+ const exposed=selected.contains(document.elementFromPoint(bounds.left+bounds.width/2,bounds.top+bounds.height/2));
+ return {position:getComputedStyle(group).position,scroll:page.scrollTop,exposed,...distances};})()`);
+ if(narrow.position!=='sticky'||narrow.scroll<200||!narrow.exposed||Math.max(narrow.dx,narrow.dy,narrow.dw,narrow.dh)>2)throw Error('Narrow hardware directory marker must align with the selected item: '+JSON.stringify(narrow));
  checks.push({name:'Narrow hardware directory retains its selection indicator positioning',evidence:narrow});
  if(errors.length)throw Error('Renderer errors: '+errors.join('\n'));
  const report={checks,source:'Production renderer and isolated read-only fixture; actual URDF loaded in rescue mode'};

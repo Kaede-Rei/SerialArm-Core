@@ -118,6 +118,8 @@ app.whenReady().then(async()=>{
  const targetPoint=await js(`(()=>{const r=document.querySelectorAll('[data-target-row]')[1].querySelector('td').getBoundingClientRect();return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};})()`);
  await mouse('mouseMove',targetPoint);await mouse('mouseDown',targetPoint,{button:'left',clickCount:1});await mouse('mouseUp',targetPoint,{button:'left',clickCount:1});
  check(await js('state.workbenchFineJoint===1'),'clicking a joint row outside its input selects that joint');
+ check(await js(`document.querySelector('[data-ref-axis="1"]')?.getAttribute('aria-pressed')==='true'`),'reference highlights the joint selected in the task');
+ check(await js(`(()=>{document.querySelector('[data-ref-axis="3"]').click();return state.workbenchFineJoint===3;})()`),'reference selection updates fine adjustment without a target change');
  const inputSelection=await js(`(()=>{const before=state.workbenchFineJoint;document.querySelector('[data-target-row="2"] input').dispatchEvent(new MouseEvent('click',{bubbles:true}));return {before,after:state.workbenchFineJoint};})()`);
  check(inputSelection.before===inputSelection.after,'interacting with a target field does not select another row',inputSelection);
  check(await js(`!document.querySelector('.control-fine-control #workbench-speed')&&!!document.querySelector('.control-execution-panel #workbench-speed')`),'global speed belongs to the execution panel, outside single-joint fine control');

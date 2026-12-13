@@ -131,6 +131,14 @@
 .studio-device-workspace .profile-execution-settings .parameter-fields > .parameter-field { grid-column:auto; }
 .studio-device-workspace :is(.studio-device-fields,.hardware-subgroup) > .parameter-fields { gap:14px 20px; }
 .studio-device-workspace :is(.parameter-field,.hardware-tools,.parameter-subgroup) { min-width:0; overflow-wrap:anywhere; }
+@container hardware-task (width < 920px) {
+  .studio-device-workspace > .studio-device-directory {
+    position:sticky; top:var(--task-intro,0px); z-index:3;
+    background:var(--page-bg); border-radius:8px; padding:4px;
+    max-height:24dvh; overflow-y:auto;
+  }
+  .studio-device-workspace .studio-device-editor :is(input,button,summary) { scroll-margin-block-start:60px; }
+}
 @container hardware-task (min-width:920px) {
   .studio-device-layout.studio-device-workspace { grid-template-columns:minmax(132px,17%) minmax(0,1fr); gap:clamp(16px,2.3cqi,30px); }
   .studio-device-workspace > .studio-device-directory { flex-direction:column; position:sticky; top:var(--task-intro,0px); }

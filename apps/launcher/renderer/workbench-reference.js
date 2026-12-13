@@ -182,6 +182,9 @@
         const joints=names.map(name=>data.model.joints.find(j=>j.name===name));
         const conversions=names.map(name=>jointDisplaySpec(name));
         let index=state.page==='profile_setup'?names.indexOf(state.studioContextJoint):-1;
+        if(state.page==='workbench'&&state.workbenchTab==='control'){
+            index=names.indexOf((state.telemetry?.joint_names||names)[state.workbenchFineJoint]);
+        }
         let pose=data.native, draft=null, history=false, frozen=null, showGhost=true, loading=false, pending=null, version=0;
         const matches=()=>view.container===host && preview.isConnected && state.modelData===data &&
             state.workbenchEpoch===epoch && state.info?.fingerprint===identity && stationSelection===selection;

@@ -4272,6 +4272,8 @@ function workbenchFineControlHtml(names = state.telemetry?.joint_names || state.
 }
 function selectWorkbenchFineJoint(index) {
     state.workbenchFineJoint = index;
+    const name = (state.telemetry?.joint_names || state.modelData?.native?.config?.joint_names)?.[index];
+    if (name) window.serialArmReference?.select(name);
     const fine = $('workbench-fine-control'); if (!fine) return;
     const restoreFocus = fine.contains(document.activeElement);
     fine.innerHTML = workbenchFineControlHtml();
@@ -4280,6 +4282,12 @@ function selectWorkbenchFineJoint(index) {
     bindWorkbenchFineControl(); window.serialArmStudio?.enhanceSelects();
     if (restoreFocus) (fine.querySelector('.ros-select-trigger') || $('workbench-fine-joint'))?.focus({preventScroll:true});
 }
+document.addEventListener('studio-reference-joint',event=>{
+    if (state.page!=='workbench' || state.workbenchTab!=='control' || !$('workbench-fine-control')) return;
+    const names=state.telemetry?.joint_names || state.modelData?.native?.config?.joint_names || [];
+    const index=names.indexOf(event.detail.name);
+    if (index>=0 && index!==state.workbenchFineJoint) selectWorkbenchFineJoint(index);
+});
 function bindWorkbenchFineControl() {
     const select = $('workbench-fine-joint'); if (select) select.onchange = () => selectWorkbenchFineJoint(Number(select.value));
     document.querySelectorAll('[data-target-select]').forEach(button=>button.onclick=()=>selectWorkbenchFineJoint(Number(button.dataset.targetSelect)));
@@ -7328,6 +7336,8 @@ function observationValidationResultHtml() {
 }
 function refreshObservationCalibrationControls() {
     const c=state.telemetry?.calibration || {},active=workbenchConnected()&&state.telemetry?.robot_state==='ACTIVE',busy=['collecting','fitting','validating','replaying'].includes(c.phase),staticTask=['static','validation'].includes(c.kind);
+    const cancel=$('calibration-cancel');
+    if(cancel) cancel.disabled=!workbenchConnected()||(!busy&&c.kind==='none'&&c.phase==='idle');
     if($('calibration-capture'))$('calibration-capture').disabled=!active||!staticTask||busy||c.captured>=c.expected;
     if($('calibration-finish'))$('calibration-finish').disabled=!active||!staticTask||busy||!(c.expected>0&&c.captured>=c.expected);
     document.querySelectorAll('[data-calibration-begin]').forEach(button=>button.disabled=!active||busy);

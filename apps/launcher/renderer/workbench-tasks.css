@@ -334,8 +334,13 @@
 /* A single scrollport keeps the right dock full height and reserves the
    measured heading and device controls above every task, including hardware */
 #page.studio-page:has(.studio-workspace-layout[data-layout-position=right]) {
-    --task-reserve:var(--studio-scrollbar-width,0px);
-    & > .studio-page-body { scrollbar-gutter:stable }
+    --task-reserve:0px;
+    /* Fit the scrollbar and a clear gap inside the 15px minimum page inset */
+    & > .studio-page-body {
+        scrollbar-gutter:stable;
+        width:calc(100% + var(--studio-scrollbar-width) + 4px);
+        padding-inline-end:4px;
+    }
     &:has(.studio-workspace-task[data-layout-task-moving]) { --task-live-reserve:var(--task-spring) }
     --task-intro:0px;
     & > :is(.page-head,.studio-page-context) {
@@ -344,7 +349,7 @@
     }
     & .workspace-connection .connection-port-field .studio-select { width:clamp(170px,14vw,214px) }
     &:has(.studio-workspace-layout[data-layout-dock=side][data-layout-open=true][data-layout-expanded=false]) {
-        --task-reserve:calc(var(--studio-dock-width) + 20px + var(--studio-scrollbar-width,0px));
+        --task-reserve:calc(var(--studio-dock-width) + 20px);
         --task-intro:var(--task-head-height,74px);
         &:has(> .studio-page-context :is(.workspace-operation-panel,#workspace-recovery-notice:not(:empty))) {
             --task-intro:calc(var(--task-head-height,74px) + var(--session-height,var(--task-strip-height,43px)) + var(--task-strip-gap,16px));
@@ -352,7 +357,7 @@
         & > .studio-page-body {
             margin-top:calc(-1 * var(--task-intro));
             scroll-padding-top:calc(var(--task-intro) + 12px);
-            --task-cut:calc(100% - var(--task-live-reserve,var(--task-reserve)) - var(--studio-scrollbar-width,0px) + 4px);
+            --task-cut:calc(100% - var(--task-live-reserve,var(--task-reserve)) - var(--studio-scrollbar-width));
             clip-path:polygon(0 var(--task-intro),var(--task-cut) var(--task-intro),var(--task-cut) 0,100% 0,100% 100%,0 100%);
         }
         & .studio-workspace-task { margin-top:var(--task-intro) }

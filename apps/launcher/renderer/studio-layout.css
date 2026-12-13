@@ -180,7 +180,7 @@ html[data-layout-drag="y"],html[data-layout-drag="y"] * { cursor:row-resize!impo
 #page [data-layout-preview-managed] > .studio-workspace-task[data-layout-task-moving] {
   grid-column:1/-1;
   justify-self:start;
-  width:clamp(0px,calc(100% - var(--task-live-reserve,0px) + var(--studio-scrollbar-width,0px)),100%);
+  width:clamp(0px,calc(100% - var(--task-live-reserve,0px)),100%);
 }
 #page .studio-workspace-layout:has(> [data-layout-task-moving]) > .studio-layout-divider {
   pointer-events:none; opacity:0;
