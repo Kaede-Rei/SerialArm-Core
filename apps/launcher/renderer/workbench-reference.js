@@ -66,7 +66,7 @@
             }
             submit(q);
         }
-        marker.onpointerdown=e=>{
+        function start(e){
             if(e.button!==0||busy()||!canDrag()||drag&&!drag.released)return;
             e.preventDefault();
             marker.setPointerCapture(e.pointerId);
@@ -74,7 +74,8 @@
             drag={id:e.pointerId,width:rect.width/100,height:rect.height/100,remaining:0,
                 dx:start.x+start.width/2-rect.x-e.clientX,dy:start.y+start.height/2-rect.y-e.clientY};
             notice.hidden=true;
-        };
+        }
+        marker.onpointerdown=start;
         marker.onpointermove=e=>{
             if(!drag||drag.id!==e.pointerId||drag.released)return;
             drag.x=Math.max(20,Math.min(drag.width*100-20,e.clientX+drag.dx));
@@ -96,7 +97,7 @@
             marker.onpointerdown=marker.onpointermove=marker.onpointerup=null;
             marker.onpointercancel=marker.onlostpointercapture=null;
         },{once:true});
-        return {step:dragStep,cancel,enabled:canDrag};
+        return {step:dragStep,start,cancel,enabled:canDrag};
     }
     function toolbar(preview, trigger, dock, expanded) {
         const decorate = (node, glyph, title, label='') => {

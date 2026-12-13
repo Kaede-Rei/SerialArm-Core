@@ -161,6 +161,7 @@ window.workbenchModel = (() => {
                 <div class="stage-edit stage-float">
                     ${tool('rotate','rotate-3d',text('旋转视角','Orbit'))}
                     ${tool('pan','hand',text('平移视图','Pan'))}
+                    ${spec&&!stationSelection?tool('tcp','',text('拖动画布调整 TCP，仅预览','Drag anywhere to adjust TCP in preview'),'TCP'):''}
                     ${spec?tool('joints','sliders-horizontal',text('调整关节角度','Adjust joints')):''}
                     ${tool('fit','scan',text('适应视图','Fit model'))}
                     ${tool('camera','camera',text('导出模型图片','Save model image'))}
@@ -286,7 +287,8 @@ window.workbenchModel = (() => {
             view,host,marker,names,tool:cfg.tool_frame,signal,notice:query('.ref-warning'),
             joints:names.map(name=>data.model.joints.find(j=>j.name===name)),
             read:()=>data.native,
-            enabled:()=>!profileSelectionLocked()&&!stationSelection&&state.page==='model'&&
+            // The viewer only submits to model_preview, independently of any live session
+            enabled:()=>!stationSelection&&state.page==='model'&&
                 state.modelData===data&&modelView===view&&view.container===host&&host.isConnected,
             busy:()=>previewInFlight||previewDirty||!!previewFrame,
             submit:positions=>{
@@ -297,13 +299,27 @@ window.workbenchModel = (() => {
         });
         const initialDistance=camera.position.distanceTo(controls.target);
         const initialButton=controls.mouseButtons.LEFT;
-        const setPan=pan=>{
-            controls.mouseButtons.LEFT=pan ? controls.mouseButtons.RIGHT : initialButton;
-            query('[data-stage=rotate]').setAttribute('aria-pressed',String(!pan));
-            query('[data-stage=pan]').setAttribute('aria-pressed',String(pan));
-            host.classList.toggle('stage-pan',pan);
-        };
-        setPan(false);
+        const tcpButton=query('[data-stage=tcp]');
+        function setTool(action){
+            tcpDrag.cancel();
+            controls.mouseButtons.LEFT=action==='pan'?controls.mouseButtons.RIGHT:initialButton;
+            for (const key of ['rotate','pan','tcp'])
+                query('[data-stage='+key+']')?.setAttribute('aria-pressed',String(action===key));
+            host.classList.toggle('stage-pan',action==='pan');
+            host.classList.toggle('stage-tcp',action==='tcp');
+            if(action==='tcp'&&!document.querySelector('#model-pose-preview[open]')&&
+                !grid.hasAttribute('data-focus')&&grid.dataset.layoutCompact!=='true')editPose();
+        }
+        setTool('rotate');
+        // Let the marker own pointer capture, including an initial press on empty canvas
+        view.canvas.addEventListener('pointerdown',event=>{
+            if(!host.classList.contains('stage-tcp')||event.button!==0)return;
+            event.stopImmediatePropagation();
+            if(!marker.hidden)tcpDrag.start(event);
+        },{signal,capture:true});
+        grid.addEventListener('keydown',event=>{
+            if(event.key==='Escape'&&host.classList.contains('stage-tcp'))setTool('rotate');
+        },{signal,capture:true});
         const assign=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
         const draw=()=>{
             const m=camera.matrixWorldInverse.elements;
@@ -318,6 +334,7 @@ window.workbenchModel = (() => {
             marker.hidden=!pos;
             const draggable=!!pos&&tcpDrag.enabled();
             marker.classList.toggle('is-draggable',draggable);
+            if(tcpButton&&tcpButton.disabled===draggable)tcpButton.disabled=!draggable;
             marker.title=draggable?text('拖动 TCP 试调关节，仅用于离线预览','Drag the TCP to adjust the offline preview'):'';
             if(pos){marker.style.left=pos[0]+'%';marker.style.top=pos[1]+'%';marker.classList.toggle('flip',pos[0]>78);marker.classList.toggle('below',pos[1]<17);}
             coords.forEach((node,i)=>assign(node,Number.isFinite(point?.[i])?(point[i]*1000).toFixed(1):'—'));
@@ -363,7 +380,7 @@ window.workbenchModel = (() => {
                 assign(query('.stage-views summary span'),views()[key]);
                 query('.stage-views').open=false;
             }
-            if(action==='rotate'||action==='pan')setPan(action==='pan');
+            if(['rotate','pan','tcp'].includes(action))setTool(action==='tcp'&&host.classList.contains('stage-tcp')?'rotate':action);
             if(action==='fit')fit();
             if(action==='camera')save();
             if(['in','out','reset'].includes(action)){
@@ -394,7 +411,7 @@ window.workbenchModel = (() => {
             bounds.disconnect();camera.clearViewOffset();
             controller.abort();controls.mouseButtons.LEFT=initialButton;
             gl.setClearAlpha(1);
-            host.classList.remove('stage-ready','stage-pan');
+            host.classList.remove('stage-ready','stage-pan','stage-tcp');
             view.referenceDisplay=null;
         }
         view.referenceDisplay={draw,detach,tcpDrag};

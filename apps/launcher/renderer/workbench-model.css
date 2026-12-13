@@ -71,6 +71,10 @@
 .stage-axis text { font-size:11px; fill:white; stroke:none; text-anchor:middle; font-weight:600 }
 .stage-point { position:absolute; translate:-50% -50%; border-radius:50%; width:15px; height:15px; background:var(--brand-solid); box-shadow:0 0 0 1px var(--surface),0 0 0 5px var(--brand-surface),0 0 0 6px var(--brand-solid); pointer-events:none }
 .stage-point.is-draggable { pointer-events:auto; touch-action:none; cursor:grab }
+#model-viewport.stage-tcp canvas { cursor:crosshair }
+#page .stage-surface:has(.stage-tcp) > .stage-point:not([hidden]) { display:block!important }
+#page .model-review .stage-edit [data-stage=tcp] { font-size:11px; font-weight:600; padding-inline:3px }
+#page .model-review .stage-edit [data-stage=tcp][aria-pressed=true] { color:var(--solid-foreground); background:var(--brand-solid) }
 .stage-point.is-draggable:active { cursor:grabbing }
 .stage-point.is-draggable::after { content:''; position:absolute; inset:-8px; border-radius:50% }
 .stage-surface .ref-warning { pointer-events:none; bottom:76px; z-index:2 }

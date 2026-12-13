@@ -387,6 +387,13 @@ async function verifyLifecycle(workbenchModelOnly=false){
    Math.abs(input.valueAsNumber-state.modelData.native.state.positions[i]*jointDisplaySpec(config.joint_names[i]).factor)<.001),
    'Dragging the TCP moves the rendered tool and synchronizes every angle with the native preview');
   click('#model-zero');await wait(previewReady,'zero after TCP drag');
+  click('[data-stage=tcp]');await settle();
+  const canvas=modelView.canvas.getBoundingClientRect(),dragEye=modelView.camera.position.clone();
+  await serialArm.fixtureDrag(Math.round(canvas.left+canvas.width*.45),Math.round(canvas.top+canvas.height*.44));
+  await wait(()=>state.modelPositions.some(q=>Math.abs(q)>.0001)&&previewReady(),'TCP canvas drag');
+  check(dragEye.distanceTo(modelView.camera.position)<1e-6&&find('[data-stage=tcp]').getAttribute('aria-pressed')==='true',
+   'TCP canvas gesture adjusts the preview without orbiting the camera');
+  click('[data-stage=rotate]');click('#model-zero');await wait(previewReady,'zero after canvas drag');
   const drawsBeforeResize=modelView.drawCount;
   await serialArm.fixtureViewport({width:1000,height:720});await settle();
   await wait(()=>modelView.resizeTimer==null&&modelView.drawCount>=drawsBeforeResize+2&&!modelView.needsRender,'settled resize redraw');
