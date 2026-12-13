@@ -346,14 +346,46 @@ class SceneRuntime:
                          {'xyz': [0.6 * index, 0, 0], 'rpy': [0, 0, 0]}}
         return {'models': snapshots}
 
+    def _sample_pose(self, params, use_target):
+        snapshot = self._snapshot(params, use_target)
+        result = self._request(self.process, snapshot, 3)
+        # A six-axis Seeed session reports no finger opening. Keep the live
+        # verdict intact and run a separate check of the displayed neutral mesh.
+        if (not result['unavailable'] or result['missing'] or not result['checked']
+                or len(self.models) != 1 or len(self.groups) != 1):
+            return result
+        instance, entry = next(iter(self.models.items()))
+        positions = snapshot['models'][instance]['positions']
+        fingers = {'finger_left', 'finger_right'}
+        if {name for name, axis in positions.items() if not axis['known']} != fingers:
+            return result
+        if any(joint['name'] in fingers for joint in next(iter(self.groups.values()))['joints']):
+            return result
+        joints = {joint['name']: joint for joint in entry['model']['joints']}
+        if ((joints['finger_right'].get('mimic') or {}).get('joint') != 'finger_left'
+                or joints['finger_left'].get('mimic')
+                or any(joints[name]['type'] != 'prismatic' or positions[name]['value'] != 0
+                       for name in fingers)):
+            return result
+        # Only attach a supplemental result if it covers every skipped pair
+        # without changing any controlled joint or its feedback timestamp
+        neutral = {**positions, **{name: {'known': True, 'value': 0.0} for name in fingers}}
+        model = {**snapshot['models'][instance], 'positions': neutral}
+        check = self._request(self.process, {'models': {instance: model}}, 3)
+        if (not check['unavailable'] and not check['missing']
+                and check['checked'] == result['checked'] + len(result['unavailable'])):
+            result['neutral_gripper'] = {'checked': check['checked'] - result['checked'],
+                                         'contacts': [p for p in check['contacts'] if p in result['unavailable']]}
+        return result
+
     def sample(self, params):
         if params.get('revision') != self.revision or not self.native_config:
             raise ValueError('Workspace scene changed')
         if self.process is None:
             self.process = self._start(self.native_config)
         try:
-            current = self._request(self.process, self._snapshot(params, False), 3)
-            target = self._request(self.process, self._snapshot(params, True), 3) if params.get('target') else None
+            current = self._sample_pose(params, False)
+            target = self._sample_pose(params, True) if params.get('target') else None
         except (OSError, ValueError):
             self.close()
             raise

@@ -542,6 +542,20 @@ function stationResultRow(title, result) {
         const label = station?.models.find(model => model.id === qualified.slice(0, split))?.label;
         return esc(label ? label + ' / ' + qualified.slice(split + 1) : qualified);
     };
+    const neutral = result.neutral_gripper;
+    if (neutral) {
+        const contact = result.contacts.length || neutral.contacts.length;
+        const status = result.contacts.length ? busyText('主臂检测到干涉', 'Arm interference detected')
+            : neutral.contacts.length ? busyText('夹指中立位检测到干涉', 'Interference with neutral fingers')
+            : busyText('主臂未检测到干涉', 'No arm interference detected');
+        const details = [...result.contacts, ...neutral.contacts].map(pair => pair.map(pairName).join(' ↔ '));
+        const counts = busyText(`主臂检查 ${result.checked} 对，夹指按中立位补查 ${neutral.checked} 对`,
+            `${result.checked} arm pairs checked, ${neutral.checked} more with neutral fingers`);
+        return `<div class="studio-station-result" data-interference="${contact ? 'collision' : 'modeled'}">
+            <strong>${title} · ${status}</strong>
+            <details><summary>${busyText('夹爪开度未反馈，按中立位预览', 'Opening unknown, neutral gripper preview')}</summary>
+            <ul>${[counts, ...details].map(item => '<li>' + item + '</li>').join('')}</ul></details></div>`;
+    }
     const incomplete = result.unavailable.length || result.missing.length || !result.checked;
     const status = result.contacts.length ? busyText('检测到干涉', 'Interference detected')
         : incomplete ? busyText('检查不完整', 'Check incomplete') : busyText('未检测到干涉', 'No interference detected');
@@ -614,8 +628,9 @@ function queueStationPose() {
                 const affected = new Set((group?.affected_links || []).map(name => group.model + ':' + name));
                 const ghost = result.target?.frames.filter(frame => affected.has(frame.name)) || [];
                 view.setGhostPose(stationReferenceNative(null, ghost, comparison.modelId));
-                const localNames = pairs => (pairs || []).flat().map(name => stationLinkName(name, comparison.modelId));
-                view.setInterferenceLinks(localNames(result.current.contacts), localNames(result.target?.contacts));
+                const localNames = pose => [...(pose?.contacts || []), ...(pose?.neutral_gripper?.contacts || [])]
+                    .flat().map(name => stationLinkName(name, comparison.modelId));
+                view.setInterferenceLinks(localNames(result.current), localNames(result.target));
                 graphicsState.ghostKey = draftKey && ghost.length && view.renderOnce() ? draftKey : '';
                 showStationResults(result, input);
                 current.lastPaint = {input: inputKey, node: resultsNode, view};

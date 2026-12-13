@@ -206,6 +206,30 @@ class WorkspaceSceneTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'robot name does not match'):
             self.configure([('A', 'split')], [('a', 'A', 'split')])
 
+    def test_soft_gripper_neutral_check_is_separate_from_live_feedback(self):
+        profile = 'Seeed-B601-DM-Soft'
+        self.config[profile] = {'profile': profile, 'resource_paths': str(ROOT / 'src'),
+                                'profile_file': str(ROOT / 'src/robot_supports/profiles/config/robot_profiles.yaml')}
+        revision = self.configure([('A', profile)], [('a', 'A', profile)])
+        group = dict(live=True, stamp=100, positions=[0] * 6, known=True)
+        request = dict(revision=revision, models={'A': placement(0)}, groups={'a': group},
+                       target=dict(group='a', positions=[0.1, 0, 0, 0, 0, 0], known=True))
+        sample = self.probe.sample(request)
+        for pose in ('current', 'target'):
+            result = sample[pose]
+            self.assertEqual(result['checked'], 22)
+            self.assertEqual(len(result['unavailable']), 15)
+            self.assertEqual(result['neutral_gripper'], {'checked': 15, 'contacts': []})
+        del group['stamp']
+        stale = self.probe.sample(request)['current']
+        self.assertTrue(stale['unavailable'])
+        self.assertNotIn('neutral_gripper', stale)
+        group['live'] = False
+        offline = self.probe.sample(request)['current']
+        self.assertEqual(offline['checked'], 37)
+        self.assertFalse(offline['unavailable'])
+        self.assertNotIn('neutral_gripper', offline)
+
     def test_dm_arm_source_matrix_at_zero(self):
         self.config['DM-Arm'] = {
             'profile': 'DM-Arm', 'resource_paths': str(ROOT / 'src'),
