@@ -209,7 +209,10 @@
         else grid.style.gridTemplateColumns = 'minmax(0,1fr)';
         for (const name of ['tree','inspector']) {
             const button = $(`[data-layout-action="${name}"]`);
-            button?.setAttribute('aria-pressed',grid.dataset[name === 'tree' ? 'layoutTree' : 'layoutInspector']);
+            const shown=grid.dataset[name === 'tree' ? 'layoutTree' : 'layoutInspector'];
+            button?.setAttribute('aria-pressed',shown);
+            const panel=grid.querySelector(':scope > .model-'+name);
+            if (panel) panel.inert=shown==='false';
         }
         window.workbenchModel?.layout(grid);
     }

@@ -144,7 +144,18 @@ const workbenchParameters = (() => {
         const hasModes=tables.some(table=>table.tHead.rows[0].cells.length>=5);
         const controls=root.querySelector('.dv-view-mode');
         controls.hidden=!hasModes;
-        controls.querySelectorAll('button').forEach(b=>b.onclick=()=>{single=b.dataset.axisMode==='single';mode(root);});
+        controls.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+            const next=b.dataset.axisMode==='single';
+            if (next===single) return;
+            single=next;
+            const sheet=[...root.querySelectorAll('.dv-multi')].find(node=>node.getClientRects().length);
+            if (!sheet) { mode(root); return; }
+            // Keep the original fields mounted while the strip and table
+            // trade height. The table remains measurable during clipping.
+            const table=sheet.querySelector('table'),strip=sheet.querySelector('.dv-axis-strip');
+            window.serialArmStudio.resizeContent(sheet,()=>mode(root),()=>
+                table.getBoundingClientRect().height+strip.getBoundingClientRect().height);
+        });
         for (const table of tables) {
             widthObserver.observe(table);
             if (table.dataset.axisReady) continue;

@@ -134,7 +134,7 @@
 }
 #refRange::-webkit-slider-thumb {
     appearance:none; width:14px; height:14px; margin-top:-5.5px; background:var(--surface); border:1.5px solid var(--brand-solid);
-    border-radius:50%; box-shadow:0 1px 2px #361b2420; transition:transform 300ms var(--spring),background-color .18s,box-shadow .17s;
+    border-radius:50%; box-shadow:0 1px 2px #361b2420; transition:transform 300ms var(--spring),background-color .18s var(--motion-ease),box-shadow .17s var(--motion-ease);
 }
 #refRange:hover::-webkit-slider-thumb { transform:scale(1.16); box-shadow:0 0 0 3px color-mix(in srgb,var(--brand-solid) 9%,transparent) }
 #refRange:active::-webkit-slider-thumb { transform:scale(.9); background:var(--brand-solid); box-shadow:0 0 0 7px color-mix(in srgb,var(--brand-solid) 15%,transparent) }

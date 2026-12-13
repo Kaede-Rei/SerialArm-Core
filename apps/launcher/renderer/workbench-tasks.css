@@ -57,6 +57,11 @@
 }
 .wb-matrix thead button:hover { color:var(--brand-foreground); background:var(--hover); }
 .wb-matrix thead button:focus-visible { outline-offset:-2px; }
+.wb-matrix [data-matrix-axis],
+.studio-monitor-workspace .workspace-table tbody td,
+.profile-review-table tbody tr {
+    transition:background-color var(--motion-feedback) var(--motion-ease),color var(--motion-feedback) var(--motion-ease);
+}
 .wb-matrix table :is(th,td):is(.active,:has(button[aria-pressed="true"])),
 .studio-monitor-workspace .workspace-table tr.observed td {
     color:var(--brand-foreground);

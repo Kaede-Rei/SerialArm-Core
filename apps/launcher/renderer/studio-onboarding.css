@@ -181,7 +181,7 @@
 .onboarding-workspace .hint { font-size:12px; line-height:1.7; }
 .onboarding-section-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; }
 .onboarding-section-heading .hint { margin:0; }
-.onboarding-task-link { display:grid; grid-template-columns:30px minmax(0,1fr) auto 16px; align-items:center; gap:10px; width:100%; min-width:0; padding:10px 12px; text-align:start; color:var(--text); background:transparent; border:0; border-radius:8px; cursor:pointer; transition:background-color 160ms ease; }
+.onboarding-task-link { display:grid; grid-template-columns:30px minmax(0,1fr) auto 16px; align-items:center; gap:10px; width:100%; min-width:0; padding:10px 12px; text-align:start; color:var(--text); background:transparent; border:0; border-radius:8px; cursor:pointer; transition:background-color 180ms var(--motion-ease); }
 .onboarding-task-link:hover { background:color-mix(in srgb,var(--brand-surface) 64%,var(--card)); }
 .onboarding-task-link:active { background:var(--nav-active-bg); }
 .onboarding-task-link:focus-visible { outline:2px solid var(--primary); outline-offset:-2px; }

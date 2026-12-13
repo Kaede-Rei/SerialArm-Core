@@ -138,7 +138,7 @@
 .profile-search-label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .profile-search > input { width:100%; min-height:36px; }
 .profile-search-list{display:grid;gap:6px;width:min(100%,980px);margin-top:8px}
-.profile-search-result{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;padding:9px 12px;text-align:start;background:var(--card-bg);border:1px solid var(--border-medium);border-radius:7px;color:var(--text-primary);cursor:pointer;transition:background 140ms ease,border-color 140ms ease}
+.profile-search-result{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;padding:9px 12px;text-align:start;background:var(--card-bg);border:1px solid var(--border-medium);border-radius:7px;color:var(--text-primary);cursor:pointer;transition:background-color 180ms var(--motion-ease),border-color 180ms var(--motion-ease)}
 .profile-search-result:hover{background:var(--bg-hover);border-color:var(--text-muted)}
 .profile-search-result:active{background:var(--bg-active)}
 .profile-search-result>span{display:grid;gap:3px;min-width:0}
@@ -320,7 +320,7 @@
    have independent views and share the existing capture and Profile draft. */
 .response-workflow{gap:18px;container:response-workflow / inline-size}
 .response-workspace-tabs{display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border-medium)}
-.response-workspace-tabs>button{min-height:36px;padding:8px 14px;border:1px solid var(--border-medium);border-radius:7px;background:var(--card-bg);color:var(--text-secondary);font:inherit;font-size:13px;cursor:pointer;transition:background 140ms ease,border-color 140ms ease}
+.response-workspace-tabs>button{min-height:36px;padding:8px 14px;border:1px solid var(--border-medium);border-radius:7px;background:var(--card-bg);color:var(--text-secondary);font:inherit;font-size:13px;cursor:pointer;transition:background-color 180ms var(--motion-ease),border-color 180ms var(--motion-ease)}
 .response-workspace-tabs>button:hover{background:var(--bg-hover);border-color:var(--border-stronger)}
 .response-workspace-tabs>button:active{background:var(--bg-active)}
 .response-workspace-tabs>button.active{background:var(--nav-active-bg);border-color:var(--brand-border);color:var(--nav-active-fg)}
@@ -370,7 +370,7 @@
 .response-workflow .tuning-parameters{padding:0;border:0;background:none}
 .response-workflow .tuning-parameters-body{padding-top:12px}
 .response-record-list{display:grid;gap:8px}
-.response-record-item{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px;border:1px solid var(--border-medium);border-radius:8px;background:var(--card-bg);text-align:start;color:var(--text-primary);font:inherit;cursor:pointer;transition:background 140ms ease,border-color 140ms ease}
+.response-record-item{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px;border:1px solid var(--border-medium);border-radius:8px;background:var(--card-bg);text-align:start;color:var(--text-primary);font:inherit;cursor:pointer;transition:background-color 180ms var(--motion-ease),border-color 180ms var(--motion-ease)}
 .response-record-item:hover{background:var(--bg-hover);border-color:var(--border-stronger)}
 .response-record-item:active{background:var(--bg-active)}
 .response-record-item>span:first-child{display:grid;gap:6px;min-width:0}

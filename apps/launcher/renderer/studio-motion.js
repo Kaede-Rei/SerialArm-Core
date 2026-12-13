@@ -47,23 +47,38 @@
         motion.apply(motion.value);
         if (!frame) { previous = performance.now(); frame = requestAnimationFrame(tick); }
     }
+    const presses = new WeakMap();
     function respond(button, target) {
-        move(button, target, {from:Number(getComputedStyle(button).scale) || 1,response:quickResponse,min:.97,max:1,staticValue:1,
-            apply:value => { button.style.scale = String(value); },
-            settled:value => { if (value === 1) button.style.removeProperty('scale'); }});
+        let channel=presses.get(button);
+        if (!channel) { channel={}; presses.set(button,channel); }
+        // Keep text, rows and measured indicators at their native size. A
+        // surface press uses brightness, isolated buttons use a small scale.
+        const flat=button.matches('.nav-item,.studio-directory-link,.parameter-group,.robot-row-open,summary,[role=option],.dv-axis-name,.dv-axis-strip button,[data-layout-action]') || button.clientWidth>220;
+        const property=flat?'filter':'scale';
+        if (channel.property && channel.property!==property) button.style.removeProperty(channel.property);
+        channel.property=property;
+        const amount=button.clientWidth>160 ? .007 : .025;
+        move(button,target,{channel,from:0,response:quickResponse,min:0,max:1,staticValue:0,
+            apply:value=>{
+                if (flat) button.style.filter=`brightness(${1-.08*value})`;
+                else button.style.scale=String(1-amount*value);
+            },
+            settled:value=>{if (!value) button.style.removeProperty(property);}});
     }
-    function release() { if (pressed?.isConnected) respond(pressed, 1); pressed = null; }
+    function release() { if (pressed?.isConnected) respond(pressed,0); pressed=null; }
     function press(event) {
-        if (motionReduced() || event.button !== 0) return;
-        const button = event.target instanceof Element ? event.target.closest('button,label:has(input[type=checkbox]),label:has(input[type=radio])') : null;
-        if (!button || button.disabled || button.querySelector('input:disabled') || button.closest('[inert]') || button.dataset.motion === 'none') return;
-        if (!button.matches('.button,.nav-item,.parameter-group,.workspace-subpage-button,.studio-directory-link,.onboarding-task-link,.task-stage-button,.response-workspace-tabs > button,.response-record-item,.studio-record-row,.tree-item,.tree-expander,.history-key,.current-crumb,.dv-mini,.wb-menu button,.ref-buttons button,.ref-axes button,#refCamera button,[data-stage],.ros-select-trigger,label:has(input[type=checkbox]),label:has(input[type=radio]),[data-motion="press"]') ||
-            button.matches('.danger,.title-button,[data-layout-action]') ||
+        if (motionReduced() || (event.button!==undefined && event.button!==0)) return;
+        const button=event.target instanceof Element ? event.target.closest('button,summary,[role=button],[role=tab],[role=option],a[href],label:has(input[type=checkbox]),label:has(input[type=radio])') : null;
+        if (!button || button.disabled || button.querySelector('input:disabled') || button.closest('[inert],[data-motion=none]')) return;
+        if (button.matches('.danger,.title-button,[aria-disabled=true]') ||
             button.closest('.robot-operation-bar,.task-window-actions,#operation-safety-actions')) return;
-        // Large rows and text keep their native glyph rasterization
-        if (button.matches('.nav-item,.studio-directory-link,.parameter-group,.robot-row-open') || button.clientWidth > 220) return;
-        release(); pressed = button; respond(button, button.clientWidth > 160 ? .993 : .975);
+        release();pressed=button;respond(button,1);
     }
+    document.addEventListener('keydown',event=>{
+        if (event.target instanceof Element && !event.repeat && !event.isComposing && [' ','Enter'].includes(event.key) &&
+            event.target.matches('button,summary,[role=button],[role=option],[role=tab],a[href]')) press(event);
+    },true);
+    document.addEventListener('keyup',event=>{if ([' ','Enter'].includes(event.key)) release();},true);
     document.addEventListener('pointerdown', press, true);
     document.addEventListener('pointerup', release, true);
     document.addEventListener('pointercancel', release, true);
@@ -130,14 +145,14 @@
             apply:value=>{for(const node of record.targets)node.style.setProperty('--studio-content-progress',String(value));},
             settled:()=>clearContentPresentation(record)});
     }
-    function resizeContent(node, mutate) {
+    function resizeContent(node, mutate, measure) {
         if(!node){mutate();return;}
         const scroll=[];
         for(let parent=node.parentElement;parent;parent=parent.parentElement)if(parent.scrollTop||parent.scrollLeft)scroll.push({node:parent,top:parent.scrollTop,left:parent.scrollLeft});
         const current=motions.get(node)?.value ?? node.getBoundingClientRect().height;
         node.style.removeProperty('block-size');node.style.removeProperty('overflow');
         mutate();
-        const natural=()=>node.firstElementChild?.getBoundingClientRect().height || 0,target=natural();
+        const natural=measure || (()=>node.firstElementChild?.getBoundingClientRect().height || 0),target=natural();
         if(motionReduced()||Math.abs(target-current)<.5){
             motions.delete(node);delete node.dataset.studioLayoutResizing;
             for(const item of scroll){item.node.scrollTop=item.top;item.node.scrollLeft=item.left;}
@@ -358,8 +373,13 @@
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);
     });
     const segments = new Map();
-    const segmentSelector = '.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,#railbody';
+    // Joint tables can have the same joint names in multiple independent
+    // editors. Never share a channel across two tables or add marker cells.
+    const localRows = '.dv-sheet tbody,.dv-axis-strip,.dv-view-mode';
+    const localSegments = new WeakMap();
+    const segmentSelector = localRows + ',.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,#railbody';
     function selectionItems(group) {
+        if (group.matches('.dv-sheet tbody')) return [...group.rows].filter(row=>row.hasAttribute('data-parameter-joint'));
         if (group.matches('#railbody')) return [...group.querySelectorAll('.nav-item')];
         if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group],[data-profile-sheet]')];
         if (group.matches('.parameter-switch')) return [...group.querySelectorAll(':scope > .switch-value')];
@@ -391,7 +411,7 @@
             return visible.at(-1)?.closest('.tree-line');
         }
         if (group.matches('.parameter-switch')) return items[group.querySelector('input').checked?0:1];
-        return items.find(item=>item.matches('[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"]),.active,.selected,.is-selected') || item.querySelector('input[type=radio]:checked'));
+        return items.find(item=>item.matches('[aria-pressed="true"],[aria-selected="true"],[aria-current]:not([aria-current="false"]),.active,.selected,.is-selected,.dv-current') || item.querySelector('input[type=radio]:checked'));
     }
     const navigationMotion = new WeakMap(), observedNavigation = new Set();
     const navigationResize = new ResizeObserver(()=>refreshMotion());
@@ -518,20 +538,23 @@
                 if (group.getClientRects().length) updateNavigation(group,items,active);
                 continue;
             }
-            const surfaceRows=group.matches('.model-tree .tree-section,.control-joint-table tbody');
+            const local=group.matches(localRows);
+            const surfaceRows=local || group.matches('.model-tree .tree-section,.control-joint-table tbody');
             if ((!active && !surfaceRows) || !items.length || (!surfaceRows && items.length<2) || !group.getClientRects().length) {
                 if (measuredSegments.delete(group)) segmentResize.unobserve(group);
                 continue;
             }
-            const key=segmentKey(group,items);
-            let record=segments.get(key);
-            if (!record) { record={channels:{},values:{},surfaces:new Map()};segments.set(key,record); }
+            const store=local?localSegments:segments, key=local?group:segmentKey(group,items);
+            let record=store.get(key);
+            if (!record) { record={channels:{},values:{},surfaces:new Map()};store.set(key,record); }
             if (group.matches('.graphics-mode-options,.mode-grid') || surfaceRows) {
                 // Keep each surface inside its own row or card while retargeting.
                 for (const item of items) {
-                    const id=itemKey(item),target=item===active?1:0;
+                    const id=local?item:itemKey(item),target=item===active?1:0;
                     let surface=record.surfaces.get(id);
                     if (!surface) { surface={value:target,channel:{}};record.surfaces.set(id,surface); }
+                    if (local && surface.target===target && (surface.value===target || motions.has(surface.channel))) continue;
+                    surface.target=target;
                     item.dataset.studioSelection='true';
                     move(item,target,{channel:surface.channel,from:surface.value,response:quickResponse,min:0,max:1,staticValue:target,
                         apply:value=>{surface.value=value;item.style.setProperty('--studio-selection',String(value));}});

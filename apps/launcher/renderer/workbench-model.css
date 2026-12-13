@@ -144,7 +144,7 @@
 }
 @media (prefers-reduced-motion:no-preference) {
     html:not([data-reduce-motion=true]) #page .model-review .model-toolbar input[type=checkbox]::before { transition:translate 185ms var(--spring) }
-    html:not([data-reduce-motion=true]) .stage-float details[open] > div { transition:opacity 130ms ease-out,translate 185ms var(--spring); transform-origin:top right }
+    html:not([data-reduce-motion=true]) .stage-float details[open] > div { transition:opacity 160ms var(--motion-ease),translate 185ms var(--spring); transform-origin:top right }
     @starting-style { html:not([data-reduce-motion=true]) .stage-float details[open] > div { opacity:0; translate:0 -5px } }
 }
 #page .model-review [data-layout-model] > .model-center {
@@ -214,4 +214,45 @@
     #page .model-review .model-joint-row .model-joint-heading { grid-column:1 / -1 }
     #page .model-review .model-joint-row .model-joint-value { grid-row:2; grid-column:1 / -1; justify-self:end }
     #page .model-review .model-joint-row .model-joint-slider { grid-row:3 }
+}
+
+
+/* Reflow the stage only for panel changes. Direct divider drags remain 1:1. */
+@media (prefers-reduced-motion:no-preference) {
+    html:not([data-reduce-motion=true],[data-layout-drag]) #page .model-review [data-layout-model] {
+        transition:grid-template-columns 260ms var(--motion-ease);
+    }
+    #page .model-review [data-layout-model] > :is(.model-tree,.model-inspector) {
+        --panel-origin:14px;
+        transition:opacity 180ms var(--motion-ease), translate 245ms var(--motion-ease), display 245ms allow-discrete;
+    }
+    #page .model-review [data-layout-model] > .model-tree { --panel-origin:-14px }
+    #page .model-review [data-layout-model][data-focus] > :is(.model-tree,.model-inspector),
+    #page .model-review [data-layout-model] > :is(.model-tree,.model-inspector)[inert] {
+        opacity:0; translate:var(--panel-origin) 0; pointer-events:none;
+    }
+    @starting-style {
+        #page .model-review [data-layout-model] > :is(.model-tree,.model-inspector) {
+            opacity:0; translate:var(--panel-origin) 0;
+        }
+    }
+}
+
+@media (prefers-reduced-motion:no-preference) {
+    html:not([data-reduce-motion=true]) :is(.stage-point,.ref-marker).is-draggable {
+        transition:box-shadow 220ms var(--motion-ease);
+    }
+    :is(.stage-point,.ref-marker).is-draggable:hover {
+        box-shadow:0 0 0 2px var(--surface),0 0 0 7px color-mix(in srgb,var(--brand-solid) 26%,transparent);
+    }
+    :is(.stage-point,.ref-marker).is-draggable:active { box-shadow:0 0 0 9px color-mix(in srgb,var(--brand-solid) 36%,transparent) }
+    html:not([data-reduce-motion=true]) input[type=range]::-webkit-slider-thumb {
+        transition:transform 230ms var(--spring),box-shadow 180ms var(--motion-ease),background-color 180ms var(--motion-ease);
+    }
+    input[type=range]:enabled:hover::-webkit-slider-thumb { transform:scale(1.12) }
+    input[type=range]:enabled:active::-webkit-slider-thumb { transform:scale(.94) }
+}
+html[data-reduce-motion=true] input[type=range]::-webkit-slider-thumb { transition:none!important; transform:none!important }
+@media (prefers-reduced-motion:reduce) {
+    input[type=range]::-webkit-slider-thumb { transition:none!important; transform:none!important }
 }

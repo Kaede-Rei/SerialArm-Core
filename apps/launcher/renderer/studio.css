@@ -11,9 +11,11 @@
   font-synthesis:none; font-optical-sizing:auto; font-variant-ligatures:common-ligatures contextual;
   --soft: var(--subtle);
   --accent-bg: var(--tint);
-  --motion-feedback: 120ms;
+  --motion-feedback: 180ms;
   --motion-change: 180ms;
-  --motion-ease: cubic-bezier(.2,0,.2,1);
+  /* Sample the critically damped step 1 - (1+t) exp(-t) for paint-only
+     properties. Moving geometry uses the velocity-preserving JS solver. */
+  --motion-ease: linear(0,.062 5%,.191 10%,.475 20%,.692 30%,.83 40%,.91 50%,.953 60%,.977 70%,.989 80%,.996 90%,1);
   --control-height:36px;
   --control-radius:8px;
   --panel-radius:14px;
@@ -27,7 +29,10 @@ button {
   transform-origin: center;
   flex-shrink: 0;
 }
-button, input, select, textarea {
+button, input, select, textarea, summary, a[href],
+:where([role=tab],[role=button],[role=option],[role=menuitem],[role=radio],[role=switch],
+       [aria-pressed] > b, [aria-selected] > b, label:has(> input:is([type=radio],[type=checkbox])),
+       .dv-axis-name span,.tree-row,.parameter-group,.profile-review-row,.studio-record-row) {
   transition: background-color var(--motion-feedback) var(--motion-ease),
     border-color var(--motion-feedback) var(--motion-ease),
     color var(--motion-feedback) var(--motion-ease),
@@ -1111,4 +1116,11 @@ html[data-reduce-motion=true] dialog[data-studio-spring-dialog],
 html[data-reduce-motion=true] dialog[data-studio-spring-dialog]::backdrop { transition:none; }
 @media (prefers-reduced-motion:reduce) {
   dialog[data-studio-spring-dialog],dialog[data-studio-spring-dialog]::backdrop { transition:none; }
+}
+
+/* Interaction feedback does not delay safety state or animate sensor values. */
+:is(.robot-operation-bar,.task-window-actions,#operation-safety-actions) button,
+button.danger, [aria-invalid=true], [data-motion=none] { transition:none }
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { transition:none!important; animation:none!important; scroll-behavior:auto!important }
 }

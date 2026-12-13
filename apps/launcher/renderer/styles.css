@@ -437,7 +437,7 @@
 .start-hero h1{font-size:32px;line-height:1.08;margin:10px 0 14px;letter-spacing:-.035em}
 .start-hero p{margin:0 auto;max-width:680px;color:var(--muted);font-size:16px;line-height:1.8}
 .start-choice-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;max-width:1080px;margin:0 auto}
-.start-choice{min-width:0;min-height:180px;padding:24px;border:.5px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);display:grid;grid-template-columns:52px minmax(0,1fr) 24px;align-items:start;gap:16px;text-align:left;cursor:pointer;transition:border-color .12s ease,background-color .12s ease}
+.start-choice{min-width:0;min-height:180px;padding:24px;border:.5px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);display:grid;grid-template-columns:52px minmax(0,1fr) 24px;align-items:start;gap:16px;text-align:left;cursor:pointer;transition:border-color .18s var(--motion-ease),background-color .18s var(--motion-ease)}
 .start-choice:hover{border-color:color-mix(in srgb,var(--brand-solid) 55%,var(--line));background:color-mix(in srgb,var(--card) 92%,var(--brand-surface))}
 .start-choice-icon{width:52px;height:52px;border-radius:14px;display:grid;place-items:center;background:var(--subtle);border:.5px solid var(--line)}
 .start-choice-icon svg{width:26px;height:26px}
@@ -680,7 +680,7 @@
 .parameter-switch input{appearance:none;-webkit-appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;z-index:2}
 .parameter-switch input:disabled{cursor:not-allowed}
 .parameter-switch:focus-within{outline:2px solid var(--focus-ring);outline-offset:2px}
-.parameter-switch .switch-value{flex:1;text-align:center;padding:7px 10px;border-radius:7px;font-size:12px;font-weight:750;letter-spacing:.04em;transition:background .12s,color .12s;color:var(--dim)}
+.parameter-switch .switch-value{flex:1;text-align:center;padding:7px 10px;border-radius:7px;font-size:12px;font-weight:750;letter-spacing:.04em;transition:background-color .18s var(--motion-ease),color .18s var(--motion-ease);color:var(--dim)}
 .parameter-switch[data-switch-state="on"] .switch-on{background:color-mix(in srgb,var(--green) 18%,var(--card));color:var(--green)}
 .parameter-switch[data-switch-state="off"] .switch-off{background:var(--hover);color:var(--text)}
 .parameter-switch:has(input:disabled){opacity:.6}
