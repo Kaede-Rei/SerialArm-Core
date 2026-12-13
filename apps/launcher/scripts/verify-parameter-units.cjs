@@ -33,7 +33,7 @@ function verify(kind,language){
  const hold=editor.core.control.hold_compensation;
  assert(!!hold,'builtin fixture has complete hold compensation');
  for(const [key,want] of [['integral_gain',`${effort}/(${q}·s)`],['max_torque',effort],['max_rate',`${effort}/s`],['contact_threshold',effort]])expect(['core','control','hold_compensation',key,name],want);
- show('mapping');
+ show('offsets');
  expect(['core','calibration','joints',name,'joint_zero_offset'],q);
  expect(['core','calibration','joints',name,'actuator_zero_offset'],'rad');
  expect(['core','calibration','joints',name,'pos_ratio'],linear?'rad/m':language==='en'?'dimensionless':'无量纲');
