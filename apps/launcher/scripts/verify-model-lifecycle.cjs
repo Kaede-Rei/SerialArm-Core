@@ -71,14 +71,19 @@ function fixtureApi(){
     while(flags.holdScene)await new Promise(resolve=>setTimeout(resolve,10));
     if(flags.sceneError)throw Error('Fixture scene configuration failure');
     scene={revision:1,models:arg.models.map(({id})=>({id,model:data.model.model})),
-     groups:arg.groups.map(({id,model})=>({id,model,write_enabled:false,joints:data.model.model.joints.filter(joint=>joint.controlled)}))};
+     groups:arg.groups.map(({id,model})=>({id,model,write_enabled:!!data.library[0].chains,
+      affected_links:data.model.model.joints.map(joint=>joint.child),joints:data.model.model.joints.filter(joint=>joint.controlled)}))};
     return scene;
    }
    if(name==='scene_sample'){
-    const q=arg.groups[scene.groups[0].id]?.positions;
-    const pose=data.library[0].chains&&q?await ipcRenderer.invoke('fixture-model-preview',q):data.model.native;
-    return {current:{frames:scene.models.flatMap(({id})=>pose.state.frames.map(frame=>({...frame,name:id+':'+frame.name}))),
-      contacts:[],unavailable:[],missing:[],checked:true}};
+    while(flags.holdSample)await new Promise(resolve=>setTimeout(resolve,10));
+    const sample=async q=>{
+     const pose=data.library[0].chains&&q?await ipcRenderer.invoke('fixture-model-preview',q):data.model.native;
+     return {frames:scene.models.flatMap(({id})=>pose.state.frames.map(frame=>({...frame,name:id+':'+frame.name}))),
+      contacts:[],unavailable:[],missing:[],checked:true};
+    };
+    return {current:await sample(arg.groups[scene.groups[0].id]?.positions),
+     target:arg.target?await sample(arg.target.positions):null};
    }
    if(name==='hardware_inspect')return {plugin:'serial_arm_hardware_damiao',drivers:[]};
    return fail(name);
@@ -449,10 +454,71 @@ async function verifyLifecycle(workbenchModelOnly=false){
   state.readiness.commissioning={selected_path:'MIT',groups:[{id:'path',steps:[{id:'gravity_verification',label:'Gravity compensation'}]}]};
   state.commissioningContext={profile:JSON.stringify(profileWorkspaceIdentity()),task:'gravity_verification',path:'MIT'};
   render();await mountCurrentPreview();await settle();
+  if(find('.model-workspace').dataset.layoutInspector!=='true')click('[data-layout-action=inspector]');
+  await settle();
   const button=find('#model-pose-preview summary').getBoundingClientRect();
   check(button.height>0&&button.bottom<innerHeight&&find('.stage-shelf').getBoundingClientRect().bottom<innerHeight&&
    find('.commission-context').getBoundingClientRect().bottom<=find('.stage-surface').getBoundingClientRect().top,
-   'The commissioning banner leaves the pose library and joint editor visible');
+   'The commissioning banner leaves the pose library and joint editor visible',
+   {button:button.toJSON(),height:innerHeight,shelf:find('.stage-shelf').getBoundingClientRect().bottom,
+    banner:find('.commission-context').getBoundingClientRect().bottom,stage:find('.stage-surface').getBoundingClientRect().top});
+  if(studioUiData.library[0].chains){
+   await serialArm.fixtureViewport({width:1700,height:1040});await settle();
+   state.commissioningContext=null;
+   const q=[-.083,-.013,-.011,.01,-.001,-.064];
+   const measured=await api.request('model_preview',{config:state.config,positions:q});
+   state.session={state:'running',mode:'workbench',session_id:'isolated'};
+   state.telemetry={valid:true,write_enabled:true,hardware_connected:true,impedance_mode:'RIGID',feedback_age_ms:1,feedback_receive_ns:1000000,sequence:1,robot_state:'INACTIVE',
+    joint_names:config.joint_names,joint:{pos:q.slice(),vel:positionsZero(),tor:positionsZero()},frames:measured.state.frames};
+   const limits=config.joint_names.map(name=>state.modelData.model.joints.find(j=>j.name===name).limit);
+   state.telemetry.safety_limits={min_pos:limits.map(l=>l.lower),max_pos:limits.map(l=>l.upper),pos_margin:positionsZero()};
+   const scope=stationScopes.get(stationSelection.groupId);
+   scope.session=state.session;scope.telemetry=state.telemetry;
+   const renew=()=>{scope.receivedAt=state.telemetryReceivedAt=Date.now();};
+   renew();const heartbeat=setInterval(renew,20);
+   state.workbenchTab='control';await goto('workbench');await settlePreview();
+   const projector=modelView.createTargetProjector(state.modelData),predicted=projector(q).state;
+   const frameError=Math.max(...predicted.frames.map(frame=>{
+    const actual=measured.state.frames.find(item=>item.name===frame.name);
+    return Math.hypot(...actual.position.map((v,i)=>v-frame.position[i]));
+   }));
+   const jacobianError=Math.max(...predicted.tool_jacobian.slice(0,3).flatMap((row,i)=>
+    row.map((v,j)=>Math.abs(v-measured.state.tool_jacobian[i][j]))));
+   check(frameError<1e-7&&jacobianError<1e-7,'Local target projection matches native FK and translational Jacobian',{frameError,jacobianError});
+   await wait(()=>graphicsState.ghostKey,'checked target');
+   renew();refreshWorkbenchTargetFields();updateWorkbenchModel();
+   const marker=find('.ref-marker'),range=find('[data-target-range="0"]');
+   check(!range.disabled&&marker.classList.contains('is-draggable')&&!marker.hidden,
+    'Connected inactive arm exposes drag for the draft only',{marker:marker.className,range:range.disabled,problem:workbenchTargetProblem()});
+   const ghost=()=>modelView.ghostLinkGroups.get(config.tool_frame).matrix.elements.slice(12,15);
+   await serialArm.fixtureFlags({holdSample:true});
+   for(const value of [12,18,-8]){
+    const prev=ghost(),drawn=modelView.drawCount;
+    range.value=value;range.dispatchEvent(new Event('input',{bubbles:true}));
+    await wait(()=>modelView.drawCount>drawn&&ghost().some((v,i)=>Math.abs(v-prev[i])>1e-4),'local slider draw '+value);
+    check(!graphicsState.ghostKey&&find('#target-move').disabled&&Math.abs(state.workbenchTargets[0]-value*Math.PI/180)<.001,
+     'Fine adjustment redraws while the scene check is pending at '+value);
+   }
+   await settle();
+   const origin=marker.getBoundingClientRect(),prev=state.workbenchTargets.slice();
+   await serialArm.fixtureDrag(Math.round(origin.left+origin.width/2),Math.round(origin.top+origin.height/2));
+   await wait(()=>state.workbenchTargets.some((v,i)=>Math.abs(v-prev[i])>.0001),'connected TCP draft');
+   await settle();
+   const moved=marker.getBoundingClientRect(),draft=state.workbenchTargets.slice();
+   check(Math.hypot(moved.x-origin.x,moved.y-origin.y)>2&&!graphicsState.ghostKey&&
+    q.every((v,i)=>state.telemetry.joint.pos[i]===v&&Math.abs(find('#target-value-'+i).valueAsNumber-draft[i]*180/Math.PI)<.001),
+    'Dragging the TCP changes the target fields and overlay without touching feedback or authorizing Move');
+   await serialArm.fixtureFlags({holdSample:false});
+   await wait(()=>graphicsState.ghostKey&&graphicsState.ghostKey===state.ghostRequestKey,'latest checked target');
+   const checked=await api.request('model_preview',{config:state.config,positions:draft});
+   const tip=checked.state.frames.find(f=>f.name===config.tool_frame).position;
+   check(ghost().every((v,i)=>Math.abs(v-tip[i])<1e-7)&&find('#target-move').disabled,
+    'Only the latest checked pose survives delayed results and inactive status still blocks Move');
+   clearInterval(heartbeat);state.telemetryReceivedAt=0;updateWorkbenchModel();await settle();
+   check(!marker.classList.contains('is-draggable')&&!graphicsState.ghostKey,'Stale feedback cancels target dragging');
+   const stats=await serialArm.fixtureStats();
+   check(!stats.calls.some(c=>/command|enable|move|start_session/.test(c.name)),'No hardware actions while previewing the connected fixture');
+  }
   const stats=await serialArm.fixtureStats();
   check(JSON.stringify(stats.reads)===JSON.stringify(initial.reads)&&stats.calls.filter(c=>c.name==='model_preview').length>=2,
    'Pose edits reuse preloaded meshes and exercise the read-only preview path');

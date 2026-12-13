@@ -143,6 +143,7 @@
 .ref-marker.is-draggable { pointer-events:auto; touch-action:none; cursor:move; z-index:1 }
 .ref-marker.is-draggable:active { box-shadow:0 0 0 8px #a8507533 }
 .ref-marker :is(span),.ref-marker::after { pointer-events:none }
+.ref-marker.is-draggable span { pointer-events:auto; user-select:none }
 .ref-warning {
     position:absolute; bottom:48px; left:50%; transform:translateX(-50%); max-width:92%; width:max-content;
     background:var(--surface); color:var(--danger); font-size:12px; padding:6px 9px; border-radius:6px; box-shadow:var(--card-shadow)

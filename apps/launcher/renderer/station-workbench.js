@@ -594,9 +594,17 @@ function queueStationPose() {
     const q = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
         ? state.workbenchTargets.slice() : null;
     const key = q ? `station:${stationSelection.groupId}:${state.workbenchEpoch}:${JSON.stringify(q)}` : '';
-    if (state.ghostRequestKey !== key) {
+    if (state.ghostRequestKey !== key || (modelView.referenceDisplay && modelView.referenceDisplay.targetKey !== key)) {
         state.ghostRequestKey = key;
         graphicsState.ghostKey = '';
+        stationPreview.record.lastPaint = null;
+        if (modelView.referenceDisplay) modelView.referenceDisplay.targetKey = key;
+        modelView.referenceDisplay?.previewTarget?.(q);
+        const results = $('station-interference-results');
+        if (results?.dataset.content) {
+            results.textContent = busyText('正在检查场景', 'Checking scene');
+            delete results.dataset.content;
+        }
     }
     stationPreview.wanted = true;
     if (stationPreview.pump) return stationPreview.pump;
@@ -617,13 +625,17 @@ function queueStationPose() {
             try {
                 const result = await api.request('scene_sample', input);
                 if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current || current.comparison !== comparison ||
-                    view.paused || !workspacePreviewVisible() || state.ghostRequestKey !== draftKey) continue;
+                    view.paused || !workspacePreviewVisible()) continue;
                 const sceneInputKey = JSON.stringify({...input, target:null});
                 comparison.inputKey = sceneInputKey;
                 comparison.frames = result.current.frames;
                 comparison.native = stationReferenceNative(comparison.source?.native, comparison.frames, comparison.modelId);
                 comparison.sampleFailed = false;
                 view.updatePose(comparison.native);
+                // Incoming feedback can still refresh the real arm while the
+                // user has already moved the predicted overlay to another pose
+                if (state.ghostRequestKey !== draftKey ||
+                    (target && (workbenchTargetProblem() || target.some((v,i) => v !== state.workbenchTargets[i])))) continue;
                 const group = current.scene.groups.find(item => item.id === focus.groupId);
                 const affected = new Set((group?.affected_links || []).map(name => group.model + ':' + name));
                 const ghost = result.target?.frames.filter(frame => affected.has(frame.name)) || [];
@@ -636,10 +648,15 @@ function queueStationPose() {
                 current.lastPaint = {input: inputKey, node: resultsNode, view};
                 refreshGraphicsDependentActions();
             } catch (error) {
-                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current) continue;
+                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current ||
+                    state.ghostRequestKey !== draftKey || current.comparison !== comparison) continue;
                 const result = $('station-interference-results');
                 if (result) { result.textContent = localizedError(error); delete result.dataset.content; }
                 graphicsState.ghostKey = '';
+                if (view.referenceDisplay) {
+                    view.referenceDisplay.targetKey = null;
+                    view.referenceDisplay.previewTarget?.(null);
+                }
                 view.clearGhostPose();
                 refreshGraphicsDependentActions();
             }

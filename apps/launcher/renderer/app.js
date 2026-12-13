@@ -4337,6 +4337,9 @@ function queueWorkbenchTargetGhost() {
 function editWorkbenchTarget(index, raw) {
     const value = jointInputToNative(state.telemetry?.joint_names?.[index], raw);
     state.workbenchTargets[index] = Number.isFinite(value) ? value : null;
+    markWorkbenchTargetEdited();
+}
+function markWorkbenchTargetEdited() {
     state.workbenchTargetDirty = true; updateTargetDraftState('edited');
     refreshWorkbenchTargetFields(true); queueWorkbenchTargetGhost();
 }
@@ -8412,7 +8415,7 @@ function pumpStartGhost() {
                 const latest = job.key === state.ghostRequestKey && targetCurrent && probeCurrent;
                 // Show completed samples during a continuous drag; only the exact
                 // current draft can authorize Move. Requests never overtake one another.
-                if (latest || job.probeContext || job.page === 'workbench' && job.tab === 'control') {
+                if (latest || job.probeContext || (!job.predicted && job.page === 'workbench' && job.tab === 'control')) {
                     job.view.setGhostPose?.(native, job.payload?.activeMount);
                     const drawn = job.view.renderOnce?.();
                     if (drawn) { ghostDrawnView = job.view; ghostDrawnAt = performance.now(); ghostDrawnKey = latest ? job.key : ''; }
@@ -8450,9 +8453,11 @@ async function updateStartGhost(force = false) {
     const key = q ? `${state.config.profile}:${state.page}:${state.workbenchTab}:${state.calibrationEntry}:${epoch}:${probeContext ? probeContext + ':' : ''}${JSON.stringify(q)}` : '';
     if (!q) {
         ++ghostGeneration; ghostPending?.resolve(); ghostPending = null;
+        view.referenceDisplay?.previewTarget?.(null);
         state.ghostRequestKey = ''; graphicsState.ghostKey = ''; ghostDrawnKey = ''; view.clearGhostPose?.();
         return;
     }
+    const predicted = !probeContext && (force || state.ghostRequestKey !== key) && view.referenceDisplay?.previewTarget?.(q);
     const same = job => job?.key === key && ghostContextCurrent(job);
     if (same(ghostPending)) return ghostPending.promise;
     if (same(ghostActive)) {
@@ -8464,7 +8469,7 @@ async function updateStartGhost(force = false) {
     state.ghostRequestKey = key; graphicsState.ghostKey = '';
     ghostPending?.resolve();
     const job = {view, payload:view.payload, source:state.modelData, epoch, page:state.page, tab:state.workbenchTab,
-        entry:state.calibrationEntry, generation:ghostGeneration, config:{...state.config}, q, key, probeContext};
+        entry:state.calibrationEntry, generation:ghostGeneration, config:{...state.config}, q, key, probeContext, predicted};
     job.promise = new Promise(resolve => { job.resolve = resolve; });
     ghostPending = job; pumpStartGhost();
     return job.promise;

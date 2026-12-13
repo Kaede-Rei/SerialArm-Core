@@ -188,16 +188,27 @@
         let pose=data.native, draft=null, history=false, frozen=null, showGhost=true, loading=false, pending=null, version=0;
         const matches=()=>view.container===host && preview.isConnected && state.modelData===data &&
             state.workbenchEpoch===epoch && state.info?.fingerprint===identity && stationSelection===selection;
+        const control=state.page==='workbench'&&state.workbenchTab==='control';
+        const project=control?view.createTargetProjector(data):null;
+        let target=null,stepFrame=0;
+        const onTarget=()=>control&&state.page==='workbench'&&state.workbenchTab==='control'&&workbenchConnected();
+        const targetReady=()=>onTarget()&&workbenchTargetFeedbackReady()&&!workbenchTargetProblem()&&
+            names.every((name,i)=>state.telemetry.joint_names[i]===name);
+        const targetEditable=()=>target&&targetReady()&&!state.motionSubmitting&&state.pendingMotionId==null&&
+            !state.blockingBusy&&!view.paused&&target.state.positions.every((v,i)=>v===state.workbenchTargets[i]);
         const editable=()=>!profileSelectionLocked()&&!workbenchConnected()&&!history&&!teaching&&!usesStationPreview();
         const assign=(node,v)=>{if(node.textContent!==v)node.textContent=v;};
         const render=()=>{
-            const q=draft||pose.state.positions;
+            const q=target?.state.positions||draft||pose.state.positions;
             const chosen=Math.max(0,index), {unit,factor}=conversions[chosen];
-            const p=point(pose,tool);
+            const p=point(target||pose,tool);
             const measured=workbenchConnected(), stale=measured&&!telemetryFresh(state.telemetry,500);
-            assign(get('#refText'),history?text('历史采样','History'):draft?text('试调中 · 仅预览','Preview draft'):stale?text('反馈已过期','Feedback expired'):measured?text('实测姿态','Measured pose'):text('当前姿态','Current pose'));
-            marker.classList.toggle('is-draggable',canDrag());
-            marker.title=canDrag()?text('拖动试调 TCP 位置，不锁定朝向，仅用于离线预览','Drag TCP in the offline preview, orientation is unconstrained'):'';
+            assign(get('#refText'),history?text('历史采样','History'):draft?text('试调中 · 仅预览','Preview draft'):stale?text('反馈已过期','Feedback expired'):target?text('目标草稿','Target draft'):measured?text('实测姿态','Measured pose'):text('当前姿态','Current pose'));
+            const draggable=canDrag();
+            marker.classList.toggle('is-draggable',!!draggable);
+            marker.title=!draggable?'':target
+                ?text('拖动 TCP 调整目标草稿，点击移动才执行','Drag TCP to edit the target draft, Move sends the command')
+                :text('拖动试调 TCP 位置，不锁定朝向，仅用于离线预览','Drag TCP in the offline preview, orientation is unconstrained');
             const setPin=!!frozen;
             if(pin.getAttribute('aria-pressed')!==String(setPin)) {
                 pin.setAttribute('aria-pressed',String(setPin));
@@ -263,7 +274,7 @@
                 base.setAttribute('cx',30-x);base.setAttribute('cy',30-y);
                 label.setAttribute('x',30+x);label.setAttribute('y',30+y);
             });
-            const position=view.poseFrames?.get(tool)?.position;
+            const position=point(target,tool)||view.poseFrames?.get(tool)?.position;
             locate(marker,position);
             xyz.forEach((target,i)=>assign(target,valid(position,3)?(position[i]*1000).toFixed(1):'—'));
             if(!marker.hidden){
@@ -271,7 +282,7 @@
                 marker.classList.toggle('ref-up',(1 - parseFloat(marker.style.top)/100)*host.clientHeight<87);
             }
             const joint=joints[index];
-            locate(selected,joint && view.poseFrames?.get(joint.child)?.position);
+            locate(selected,joint && (point(target,joint.child)||view.poseFrames?.get(joint.child)?.position));
             if(!selected.hidden)assign(selected,'J'+(index+1));
         }
         function paint(native){
@@ -291,9 +302,10 @@
             if(workbenchConnected()){
                 const sample=state.telemetry;
                 const positions=sample?.joint?.pos;
-                if(telemetryFresh(sample,500)&&valid(positions,names.length)&&sample.frames?.length&&
+                if(target&&!targetReady())previewTarget(null);
+                if(telemetryFresh(sample,500)&&valid(positions,names.length)&&
                    names.every((name,i)=>sample.joint_names?.[i]===name))
-                    pose={state:{positions,frames:sample.frames}};
+                    pose={state:{positions,frames:sample.frames?.length?sample.frames:[]}};
                 render();
             }
             return false;
@@ -345,10 +357,37 @@
             }
             tcpDrag.cancel();history=true;draft=null;refresh(q);
         }
+        // Keep the target separate from both the measured mesh and offline edits.
+        // Only the asynchronous Core response can mark a target ready for Move.
+        function previewTarget(q){
+            if(!project||!matches())return false;
+            if(!valid(q,names.length)||!targetReady()){
+                if(target){
+                    target=null;
+                    tcpDrag.cancel();
+                    view.setGhostPose(null);
+                    render();
+                }
+                return false;
+            }
+            target=project(q);
+            view.setGhostPose(target);
+            render();
+            return true;
+        }
         const tcpDrag=bindTcpDrag({
             view,host,marker,notice:overlay.querySelector('.ref-warning'),names,joints,tool,signal,
-            read:()=>pose,enabled:()=>editable()&&matches(),busy:()=>loading,
-            submit:q=>{draft=q;refresh(q);}
+            read:()=>target||pose,enabled:()=>matches()&&(onTarget()?targetEditable():editable()),busy:()=>loading||!!stepFrame,
+            submit:q=>{
+                if(!onTarget()){draft=q;refresh(q);return;}
+                state.workbenchTargets=q;
+                markWorkbenchTargetEdited();
+                stepFrame=requestAnimationFrame(()=>{
+                    stepFrame=0;
+                    if(matches()&&targetEditable()&&state.workbenchTargets===q)tcpDrag.step();
+                    else tcpDrag.cancel();
+                });
+            }
         });
         const canDrag=tcpDrag.enabled;
         const poses=get('[data-ref="poses"]');
@@ -387,7 +426,7 @@
             if(axis)return select(names[+axis.dataset.refAxis],true);
             switch(event.target.closest('[data-ref]')?.dataset.ref){
                 case 'pin':
-                    frozen=frozen?null:pose;
+                    frozen=frozen?null:(target||pose);
                     showGhost=true;
                     view.pinReference(frozen?.state.frames);render();break;
                 case 'ghost':
@@ -449,7 +488,7 @@
         },{signal});
         view.canvas.addEventListener('dblclick',()=>view.resetView(),{signal});
         function detach(){
-            cancel();controller.abort();panel.remove();overlay.remove();
+            cancelAnimationFrame(stepFrame);cancel();controller.abort();panel.remove();overlay.remove();
             if(frozen)view.pinReference(null);
             view.renderer.setClearAlpha(1);
             view.grid.scale.setScalar(1);
@@ -457,7 +496,7 @@
             view.referenceDisplay=null;
         }
         const previewPose=()=>matches()&&!loading&&editable()?pose.state.positions.slice():null;
-        current=view.referenceDisplay={select,observe,draw,sync,detach,previewPose};
+        current=view.referenceDisplay={select,observe,draw,sync,detach,previewPose,previewTarget};
         // A reused canvas can carry the previous task's link selection
         view.select(names[index]||'');
         render();

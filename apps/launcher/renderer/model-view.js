@@ -657,6 +657,66 @@ export class SerialArmModelView {
     this.requestRender();
   }
 
+  // Visual prediction for a standalone serial chain only. Reuse the probe's
+  // reference transforms (including fixed tools and locked passive joints).
+  // Never report this approximation as a checked target or measured feedback.
+  createTargetProjector({model, native}) {
+    const {joint_names:names, tool_frame:tool} = native.config;
+    const {positions, frames} = native.state;
+    const reference = new Map(frames.map(frame => [frame.name, frameMatrix(frame)]));
+    const children = new Map(), driven = new Map(names.map((name, i) => [name, i]));
+    for (const joint of model.joints) {
+      if (joint.mimic && driven.has(joint.mimic.joint)) return null;
+      if (!children.has(joint.parent)) children.set(joint.parent, []);
+      children.get(joint.parent).push(joint);
+    }
+    const base = model.joints.find(j => j.name === names[0])?.parent;
+    if (!reference.has(base) || !reference.has(tool)) return null;
+    const chain = [], pending = [base];
+    while (pending.length) {
+      const parent = pending.pop();
+      for (const joint of children.get(parent) || []) {
+        const {child, type} = joint, index = driven.get(joint.name);
+        if (!reference.has(child)) return null;
+        const local = reference.get(parent).clone().invert().multiply(reference.get(child));
+        let axis;
+        if (index !== undefined) {
+          if (!['revolute','continuous','prismatic'].includes(type) ||
+              !joint.axis?.every(Number.isFinite) || joint.axis.length !== 3) return null;
+          axis = new THREE.Vector3(...joint.axis).normalize();
+          if (!axis.lengthSq()) return null;
+        }
+        chain.push({parent, child, index, local, axis, type});
+        pending.push(child);
+      }
+    }
+    const ancestry = new Set([tool]);
+    for (const {parent, child} of [...chain].reverse()) if (ancestry.has(child)) ancestry.add(parent);
+    if (chain.filter(j => j.axis && ancestry.has(j.child)).length !== names.length) return null;
+    return q => {
+      const world = new Map([[base, reference.get(base)]]), output = [], axes = [];
+      for (const {parent, child, index, local, axis, type} of chain) {
+        const matrix = world.get(parent).clone().multiply(local);
+        if (axis) {
+          const delta = q[index] - positions[index], linear = type === 'prismatic';
+          const direction = axis.clone().transformDirection(matrix);
+          axes[index] = {linear, direction, origin:new THREE.Vector3().setFromMatrixPosition(matrix)};
+          if (linear) matrix.setPosition(axes[index].origin.clone().addScaledVector(direction, delta));
+          else matrix.multiply(new THREE.Matrix4().makeRotationAxis(axis, delta));
+        }
+        world.set(child, matrix);
+        output.push({name:child, position:new THREE.Vector3().setFromMatrixPosition(matrix).toArray(),
+          quaternion:new THREE.Quaternion().setFromRotationMatrix(matrix).toArray()});
+      }
+      const tcp = new THREE.Vector3().setFromMatrixPosition(world.get(tool));
+      const columns = axes.map(({linear, direction, origin}) => linear
+        ? [...direction.toArray(), 0, 0, 0]
+        : [...direction.clone().cross(tcp.clone().sub(origin)).toArray(), ...direction.toArray()]);
+      const jacobian = Array.from({length:6}, (_, i) => columns.map(column => column[i]));
+      return {state:{frames:output, positions:q.slice(), tool_jacobian:jacobian}};
+    };
+  }
+
   setGhostPose(native, mount = null) {
     if (this.disposed || !this.running) return;
     const frames=new Map((native?.state?.frames||[]).map(x=>[x.name,x]));
