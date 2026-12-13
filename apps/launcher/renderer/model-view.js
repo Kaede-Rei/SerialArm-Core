@@ -111,7 +111,7 @@ export class SerialArmModelView {
     this.modelGeneration = 0; this.drawCount = 0; this.modelLoaded = false;
     this.modelStatus = 'empty'; this.modelErrors = []; this.modelError = null;
     this.ghostLinkGroups = new Map();
-    this.meshGeometryCache = new Map(); this.ghostEdges = new Map();
+    this.meshGeometryCache = new Map(); this.ghostEdges = new Map(); this.dragMeshes = new Map();
     this.geometryJobs = new Map(); this.geometryJobSerial = 0;
     this.poseFrames = null; this.totalComVisual = null;
     this.status = 'initializing'; this.error = null; this.suspended = false;
@@ -138,7 +138,8 @@ export class SerialArmModelView {
       if (!this.gl) throw new Error('WebGL2 context creation failed');
       Object.assign(this.diagnostics, contextDiagnostics(this.gl));
       this.renderer = new THREE.WebGLRenderer({canvas: this.canvas, context: this.gl, ...attributes});
-      this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, this.mode === 'compatibility' ? 1 : 2));
+      this.pixelRatio = Math.min(globalThis.devicePixelRatio || 1, this.mode === 'compatibility' ? 1 : 2);
+      this.renderer.setPixelRatio(this.pixelRatio);
       this.renderer.outputColorSpace = THREE.SRGBColorSpace;
       Object.assign(this.renderer.domElement.style,{display:'block',width:'100%',height:'100%',maxWidth:'100%',maxHeight:'100%'});
       container.replaceChildren(this.renderer.domElement);
@@ -171,7 +172,14 @@ export class SerialArmModelView {
       this.inertiaSource = 'urdf';
       this.applyTheme();
       this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(container);
-      this.onControlsChange = () => this.requestRender();
+      this.onControlsChange = event => {
+        if (event.type === 'start') {
+          this.lastFrameTime = undefined;
+          this.orbiting = true;
+        }
+        if (event.type === 'end') this.orbiting = false;
+        this.requestRender();
+      };
       this.controls.addEventListener('change', this.onControlsChange);
       this.controls.addEventListener('start', this.onControlsChange);
       this.controls.addEventListener('end', this.onControlsChange);
@@ -220,6 +228,7 @@ export class SerialArmModelView {
   pause() {
     if (this.disposed) return;
     this.paused = true; this.suspended = true;
+    this.orbiting = false;
     this.stopScheduledDraw();
     if (this.controls) this.controls.enabled = false;
     this.smoothZoom?.cancel(); this.cameraTransition?.cancel();
@@ -387,7 +396,13 @@ export class SerialArmModelView {
           const edges=new THREE.BufferGeometry();edges.setAttribute('position',new THREE.BufferAttribute(prepared.edges,3));
           this.ghostEdges.set(geometry,edges);
         }
-        return {resource:{extension:resource.extension},geometry};
+        let drag;
+        if (prepared.drag) {
+          drag=new THREE.BufferGeometry();
+          drag.setAttribute('position',new THREE.BufferAttribute(prepared.drag.points,3));
+          drag.setAttribute('normal',new THREE.BufferAttribute(prepared.drag.normals,3));
+        }
+        return {resource:{extension:resource.extension},geometry,drag};
       })();
       this.meshGeometryCache.set(file,pending);
     }
@@ -447,6 +462,8 @@ export class SerialArmModelView {
     this.geometryWorker?.terminate();this.geometryWorker=null;
     for(const job of this.geometryJobs.values())job.reject(new Error('Model geometry preparation was cancelled'));
     this.geometryJobs.clear();this.meshGeometryCache.clear();
+    for (const mesh of new Set([...this.dragMeshes.values()].map(item=>item.drag))) mesh.dispose();
+    this.dragMeshes.clear();
     for(const edges of this.ghostEdges.values())edges.dispose();this.ghostEdges.clear();
     if(this.ghostMaterials){this.ghostMaterials.fill.dispose();this.ghostMaterials.line.dispose();this.ghostMaterials=null;}
   }
@@ -516,6 +533,7 @@ export class SerialArmModelView {
         if (!current()) return;
         if (resource.extension === '.stl') {
           object = new THREE.Mesh(loaded.geometry, material(item.rgba, collision));
+          if (!collision && loaded.drag) this.dragMeshes.set(object,{original:loaded.geometry,drag:loaded.drag});
         } else if (resource.extension === '.glb') {
           const data = resource.data;
           const gltf = await new Promise((resolve,reject)=>new GLTFLoader().parse(data, '', resolve, reject)); object = gltf.scene;
@@ -1101,18 +1119,39 @@ export class SerialArmModelView {
   requestRender() {
     if (this.disposed || !this.running || this.paused) return;
     this.needsRender = true;
+    // OrbitControls may emit several changes in one frame. Do not force
+    // layout after each event when the next draw is already scheduled.
+    if (this.animationFrame != null || this.frameTimer != null || this.drawing) return;
     this.suspended = !this.drawable();
-    if (this.suspended || this.animationFrame != null || this.frameTimer != null || this.drawing) return;
+    if (this.suspended) return;
     this.animationFrame = requestAnimationFrame(next => this.animate(next));
   }
 
-  drawScene() {
+  drawScene(interactive = false) {
     if (this.gl.isContextLost()) throw new Error('WebGL context lost');
-    if (this.resizePending) {
+    // Limit fill cost on large, high-DPI model stages during a gesture.
+    // Keep CSS coordinates and the camera unchanged. Resize and redraw in
+    // the same frame, including the full-detail frame on release or export.
+    let ratio = this.pixelRatio;
+    const fast = interactive && this.container.id === 'model-viewport' &&
+      this.viewportWidth * this.viewportHeight * ratio * ratio > 800000;
+    if (fast) {
+      const software = /swiftshader|llvmpipe/i.test(this.diagnostics.unmaskedRenderer);
+      const budget = software ? 620000 : 1200000;
+      ratio = Math.min(ratio, Math.sqrt(budget / (this.viewportWidth * this.viewportHeight)));
+    }
+    if (ratio !== this.renderer.getPixelRatio()) {
+      this.renderer.setDrawingBufferSize(this.viewportWidth, this.viewportHeight, ratio);
+      this.resizePending = false;
+    } else if (this.resizePending) {
       this.renderer.setSize(this.viewportWidth,this.viewportHeight,false);
       this.resizePending = false;
     }
-    this.renderer.render(this.scene, this.camera);
+    // Swap only for this draw. Picking, bounding boxes, exports and settled
+    // frames must always see the full mesh, even if the renderer throws.
+    if (fast) for (const [mesh,item] of this.dragMeshes) mesh.geometry=item.drag;
+    try { this.renderer.render(this.scene, this.camera); }
+    finally { if (fast) for (const [mesh,item] of this.dragMeshes) mesh.geometry=item.original; }
     this.referenceDisplay?.draw();
     if (this.gl.isContextLost()) throw new Error('WebGL context lost during drawing');
     this.drawCount++; this.needsRender = false;
@@ -1149,13 +1188,20 @@ export class SerialArmModelView {
     this.lastFrameTime = time;
     this.drawing = true;
     try {
+      // OrbitControls damps per update, even when passed delta time. Catch up
+      // after a slow frame without changing the normal 60 Hz pointer response.
+      const damping = this.controls.dampingFactor;
+      if (this.container.id === 'model-viewport' && seconds > 1/60)
+        this.controls.dampingFactor = 1 - (1-damping) ** (seconds*60);
       let changed = this.controls.update(seconds);
+      this.controls.dampingFactor = damping;
       // Camera springs follow the same stall policy as desktop UI springs;
       // direct orbit/pan input above keeps its own elapsed-time handling.
       const springSeconds = Math.min(.04, seconds);
       changed = this.cameraTransition.update(springSeconds) || changed;
       changed = this.smoothZoom.update(springSeconds) || changed;
-      if (this.needsRender || changed) this.drawScene();
+      const interactive = this.orbiting || this.referenceDisplay?.predicting;
+      if (this.needsRender || changed) this.drawScene(interactive);
       this.drawing = false;
       // A change event wakes the next frame until OrbitControls' damping is
       // settled; an unchanged scene has no permanently running animation loop

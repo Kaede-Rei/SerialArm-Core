@@ -4086,11 +4086,13 @@ async function previewModel() {
         display = reference.payload;
         pose = reference.native;
     }
-    // Resume the drag only after both the probe and the displayed scene agree
+    // Only the latest native result can replace the saved-pose source.
     payload.native = native;
     if (modelView?.container === host && modelView.payload === display) {
+        const inspector = modelView.referenceDisplay;
         modelView.updatePose(pose);
-        modelView.referenceDisplay?.tcpDrag?.step();
+        if (inspector?.predicting) inspector.finishPrediction();
+        else inspector?.tcpDrag?.step();
     }
 }
 function workbenchConnected() { return state.session?.state === 'running' && state.session?.mode === 'workbench'; }
@@ -10311,7 +10313,7 @@ function readProfileInput(input, edited = false) {
     if (label) label.textContent = state.profileDirty ? busyText('有未保存修改','Unsaved changes') : busyText('与保存值一致','Matches saved values');
 }
 
-let previewFrame = 0, previewInFlight = false, previewDirty = false;
+let previewFrame = 0, previewInFlight = false, previewDirty = false, previewDelay = 0;
 let renderedPage = '';
 let renderedPageViewKey = '';
 function pageViewKey() {
@@ -10384,9 +10386,17 @@ function queuePreview(continuingDrag=false) {
     $('model-rl-result')?.replaceChildren();
     workbenchModel.previewPending(true);
     previewDirty = true;
+    clearTimeout(previewDelay);
+    const local = modelView?.referenceDisplay?.predict?.(state.modelPositions, continuingDrag);
+    if (local) previewDelay = setTimeout(scheduleNativePreview, 90);
+    else scheduleNativePreview();
+}
+function scheduleNativePreview() {
+    previewDelay = 0;
     if (previewFrame || previewInFlight) return;
     previewFrame = requestAnimationFrame(async () => {
         previewFrame = 0;
+        if (previewDelay) return;
         if (state.page !== 'model' || !state.modelData) {
             previewDirty = false;
             return;
@@ -10397,15 +10407,20 @@ function queuePreview(continuingDrag=false) {
         try { await previewModel(); }
         catch (error) {
             if (state.page === 'model' && state.modelData === payload && host && $('model-viewport') === host && !previewDirty) {
-                modelView?.referenceDisplay?.tcpDrag?.cancel();
+                const display = modelView?.referenceDisplay;
+                display?.tcpDrag?.cancel();
+                if (display?.predicting) {
+                    display.finishPrediction();
+                    modelView.updatePose(payload.native);
+                }
                 if ($('model-pose-preview')) workbenchModel.applyPreviewPositions(payload.native.state.positions);
                 toast(error, true);
             }
         }
         finally {
             previewInFlight = false;
-            if (previewDirty) queuePreview(true);
-            else workbenchModel.previewPending(false);
+            if (!previewDirty) workbenchModel.previewPending(false);
+            else if (!previewDelay) scheduleNativePreview();
         }
     });
 }

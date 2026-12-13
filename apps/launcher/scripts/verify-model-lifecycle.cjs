@@ -46,7 +46,8 @@ const positions=data.editor.joint_names.map(()=>.1);
 const native=spawnSync(path.join(manifest.install_prefix,'bin/serial_arm_model_probe'),['--config',data.editor.core_path,'--positions',positions.join(',')],{env:backend.env,encoding:'utf8',timeout:10000});
 if(native.status!==0)throw Error(native.stderr);
 data.actualNative=JSON.parse(native.stdout);
-if(process.argv.includes('--collision-geometry'))for(const link of data.model.model.links)link.visuals=structuredClone(link.collisions||[]);
+data.collisionFixture=process.argv.includes('--collision-geometry');
+if(data.collisionFixture)for(const link of data.model.model.links)link.visuals=structuredClone(link.collisions||[]);
 fs.writeFileSync(dataPath,JSON.stringify(data));
 function fixtureApi(){
  const {contextBridge,ipcRenderer}=require('electron'),fs=require('node:fs'),path=require('node:path');
@@ -442,6 +443,28 @@ async function verifyLifecycle(workbenchModelOnly=false){
    'Recalling the offline zero pose resets every joint and returns sliders to their nearest step',
    {positions:state.modelPositions,fields:fields.map(n=>n.valueAsNumber),sliders:sliders.map(n=>n.valueAsNumber)});
   modelView.setCameraView('isometric',null,{immediate:true});await settle();
+  if(studioUiData.library[0].chains){
+   // A blocked scene check must not stall the inspector's pose or TCP input.
+   await serialArm.fixtureFlags({holdSample:true});
+   const moveSlider=value=>{sliders[0].value=value;sliders[0].dispatchEvent(new Event('input',{bubbles:true}));};
+   moveSlider(8);await wait(()=>previewInFlight,'native viewer request');
+   const origin=find('.stage-point').getBoundingClientRect();
+   moveSlider(-12);await settle();
+   const handle=find('.stage-point').getBoundingClientRect(),prior=state.modelPositions.slice();
+   check(Math.hypot(handle.x-origin.x,handle.y-origin.y)>3&&state.modelData.native.state.positions[0]===0&&
+    shelf.getAttribute('aria-busy')==='true','Joint preview moves before the previous native scene result');
+   await serialArm.fixtureDrag(Math.round(handle.left+handle.width/2),Math.round(handle.top+handle.height/2));
+   await wait(()=>state.modelPositions.some((v,i)=>Math.abs(v-prior[i])>.0001),'viewer drag during delayed sample');
+   await settle();
+   const next=find('.stage-point').getBoundingClientRect();
+   check(Math.hypot(handle.x-next.x,handle.y-next.y)>2&&state.modelData.native.state.positions[0]===0,
+    'The TCP and rendered mesh move while Core is still checking an older pose');
+   await serialArm.fixtureFlags({holdSample:false});
+   await wait(previewReady,'native viewer catch-up');
+   check(state.modelPositions.every((v,i)=>Math.abs(v-state.modelData.native.state.positions[i])<1e-7),
+    'Only the final inspected pose becomes eligible for saving');
+   click('#model-zero');await wait(previewReady,'zero after delayed viewer edit');await settle();
+  }
   const tcp=find('.stage-point'),before=tcp.getBoundingClientRect();
   check(tcp.classList.contains('is-draggable')&&before.width>0,'Offline model exposes a TCP drag handle');
   await serialArm.fixtureDrag(Math.round(before.left+before.width/2),Math.round(before.top+before.height/2));
@@ -467,6 +490,22 @@ async function verifyLifecycle(workbenchModelOnly=false){
   await dragHandle('[data-ring=X]');
   await wait(()=>state.modelPositions.some(q=>Math.abs(q)>.0001)&&previewReady(),'offline ring');
   click(toggle);click('#model-zero');await wait(previewReady,'zero after rotation');
+  if(studioUiData.library[0].chains&&!studioUiData.collisionFixture){
+   await serialArm.fixtureViewport({width:2560,height:1440});await settle();
+   const box=firstCanvas.getBoundingClientRect(),x=Math.round(box.left+box.width*.4),y=Math.round(box.top+box.height*.5);
+   const width=firstCanvas.width,height=firstCanvas.height,full=modelView.renderer.info.render.triangles;
+   await serialArm.fixturePointer('mouseDown',x,y);
+   await serialArm.fixturePointer('mouseMove',x+40,y-10);
+   await wait(()=>firstCanvas.width<width&&modelView.orbiting,'large stage orbit');
+   const moving=modelView.renderer.info.render.triangles;
+   check(moving<full&&firstCanvas.getBoundingClientRect().width===box.width&&
+    [...modelView.dragMeshes].every(([mesh,item])=>mesh.geometry===item.original),
+    'Large orbit reduces drawn triangles without changing hit geometry or CSS coordinates',{full,moving});
+   await serialArm.fixturePointer('mouseUp',x+40,y-10);
+   await wait(()=>!modelView.orbiting&&firstCanvas.width===width&&firstCanvas.height===height,'restore large stage');
+   check(modelView.renderer.info.render.triangles>moving,'Release restores full resolution and mesh detail');
+   modelView.setCameraView('isometric',null,{immediate:true});
+  }
   const drawsBeforeResize=modelView.drawCount;
   await serialArm.fixtureViewport({width:1000,height:720});await settle();
   await wait(()=>modelView.resizeTimer==null&&modelView.drawCount>=drawsBeforeResize+2&&!modelView.needsRender,'settled resize redraw');

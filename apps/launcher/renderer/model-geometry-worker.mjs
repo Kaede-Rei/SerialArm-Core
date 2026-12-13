@@ -62,13 +62,45 @@ function outlinePositions(geometry) {
   return new Float32Array(lines);
 }
 
-self.onmessage=({data})=>{
+// A transient draw mesh for slow orbit frames only. STL has three separate
+// vertices per face. Weld identical positions before simplifying, then use
+// flat normals again. Native geometry, picking and ghost outlines stay exact.
+async function dragMesh(geometry) {
+  const positions=geometry.getAttribute('position').array;
+  if (positions.length<9000 || geometry.index || geometry.hasColors) return;
+  const {MeshoptSimplifier:opt}=await import('./vendor/three/jsm/libs/meshopt_simplifier.module.js');
+  if (!opt.supported) return;
+  await opt.ready;
+  const indices=opt.generatePositionRemap(positions,3);
+  // Remapped STL indices still address the original sparse vertex buffer.
+  const [reduced]=opt.simplify(indices,positions,3,Math.ceil(indices.length*.18/3)*3,.0015,['Sparse']);
+  if (!reduced.length || reduced.length>indices.length*.8) return;
+  const points=new Float32Array(reduced.length*3);
+  for (let i=0;i<reduced.length;i++) {
+    const offset=reduced[i]*3;
+    for (let j=0;j<3;j++) points[3*i+j]=positions[offset+j];
+  }
+  const mesh=new THREE.BufferGeometry();
+  mesh.setAttribute('position',new THREE.BufferAttribute(points,3));
+  mesh.computeVertexNormals();
+  return {points,normals:mesh.getAttribute('normal').array};
+}
+
+self.onmessage=async({data})=>{
   try{
     const result = {id:data.id};
     const transfers = new Set();
     if (data.kind === 'stl') {
       const geometry = new STLLoader().parse(data.resource);
-      if (data.outline) result.edges = outlinePositions(geometry);
+      if (data.outline) {
+        result.edges = outlinePositions(geometry);
+        // Meshopt is optional on runtimes without WebAssembly.
+        result.drag=await dragMesh(geometry).catch(()=>null);
+        if (result.drag) {
+          transfers.add(result.drag.points.buffer);
+          transfers.add(result.drag.normals.buffer);
+        }
+      }
       result.geometry = pack(geometry);
       for (const attribute of Object.values(result.geometry.attributes)) transfers.add(attribute.array.buffer);
       if (result.geometry.index) transfers.add(result.geometry.index.array.buffer);

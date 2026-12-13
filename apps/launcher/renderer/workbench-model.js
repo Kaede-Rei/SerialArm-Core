@@ -289,14 +289,36 @@ window.workbenchModel = (() => {
         const controls=view.controls, camera=view.camera;
         const controller=new AbortController(), {signal}=controller;
         const names=cfg.joint_names, selection=stationSelection, allowTcp=standalone();
+        // Keep the probe snapshot authoritative for saved poses. Single-arm
+        // inspection can redraw the latest input while a previous request runs.
+        const project=allowTcp?view.createTargetProjector(data):null;
+        const base=data.native.state.frames.find(frame=>frame.name===cfg.base_frame);
+        let prediction=null,stepFrame=0;
+        const mounted=()=>!signal.aborted&&stationSelection===selection&&state.page==='model'&&
+            state.modelData===data&&modelView===view&&view.container===host&&host.isConnected;
+        function predict(q,continuingDrag){
+            if(!project||!mounted()||q.length!==names.length||!q.every(Number.isFinite))return false;
+            prediction=project(q);
+            if(base)prediction.state.frames.push(base);
+            view.updatePose(prediction);
+            if(continuingDrag&&!stepFrame){
+                stepFrame=requestAnimationFrame(()=>{
+                    stepFrame=0;
+                    if(mounted()&&prediction)tcpDrag.step();
+                });
+            }
+            return true;
+        }
+        function finishPrediction(){
+            prediction=null;
+            view.requestRender();
+        }
         const tcpDrag=window.serialArmReference.bindTcpDrag({
             view,host,marker,button:query('[data-tcp-gimbal]'),names,tool:cfg.tool_frame,signal,notice:query('.ref-warning'),
             joints:names.map(name=>data.model.joints.find(j=>j.name===name)),
-            read:()=>data.native,
-            // The viewer only submits to model_preview, independently of any live session
-            enabled:()=>allowTcp&&stationSelection===selection&&state.page==='model'&&
-                state.modelData===data&&modelView===view&&view.container===host&&host.isConnected,
-            busy:()=>previewInFlight||previewDirty||!!previewFrame,
+            read:()=>prediction||data.native,
+            enabled:()=>allowTcp&&mounted(),
+            busy:()=>project?!!stepFrame:previewInFlight||previewDirty||!!previewFrame,
             submit:positions=>{
                 applyPreviewPositions(positions);
                 grid.querySelector('.stage-poses [aria-pressed=true]')?.setAttribute('aria-pressed','false');
@@ -416,13 +438,15 @@ window.workbenchModel = (() => {
         },{signal});
         view.canvas.addEventListener('dblclick',fit,{signal});
         function detach(){
+            cancelAnimationFrame(stepFrame);
             bounds.disconnect();camera.clearViewOffset();
             controller.abort();controls.mouseButtons.LEFT=initialButton;
             gl.setClearAlpha(1);
             host.classList.remove('stage-ready','stage-pan','stage-tcp');
             view.referenceDisplay=null;
         }
-        view.referenceDisplay={draw,detach,tcpDrag};
+        view.referenceDisplay={draw,detach,tcpDrag,predict,finishPrediction,
+            get predicting(){return !!prediction;}};
         gl.setClearAlpha(0);
         host.classList.add('stage-ready');
     }
