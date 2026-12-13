@@ -122,6 +122,15 @@ async function verifyWorkspaces(){
  key('k',{ctrlKey:true});
  assert($('wb-search').hasAttribute('data-studio-spring-dialog'),'Keyboard search uses the common dialog spring');
  assert($('wb-search').open&&document.activeElement===$('wb-query'),'Search shortcut opens and focuses the command dialog');
+ await tick();
+ {
+  const results=$('wb-results'),plate=results.querySelector(':scope > .studio-segment-indicator');
+  const start=plate.getBoundingClientRect().top;
+  $('wb-query').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+  await tick();
+  const mid=plate.getBoundingClientRect().top;
+  assert(mid>start&&mid<results.querySelector('button.selected').getBoundingClientRect().top,'Keyboard search moves its highlight to the next result');
+ }
  $('wb-query').value='kinematics';
  $('wb-query').dispatchEvent(new Event('input'));
  $('wb-query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
@@ -134,7 +143,16 @@ async function verifyWorkspaces(){
   return rows.length===[6,n,1][i]&&rows.every((row,r)=>row.cells.length===n+1&&
    [...row.cells].slice(1).every((cell,c)=>Number(cell.title)===expected[i][r][c]));
  }),'Jacobian, mass and gravity tables preserve every value from the native probe');
- tables[0].querySelector('button[data-matrix-axis="1"]').click();
+ {
+  const matrixPlates=tables.map(table=>table.parentElement.querySelector(':scope > .studio-segment-indicator'));
+  const starts=matrixPlates.map(marker=>marker.getBoundingClientRect().left);
+  tables[0].querySelector('button[data-matrix-axis="1"]').click();
+  await tick();
+  assert(matrixPlates.every((marker,i)=>{
+   const box=marker.getBoundingClientRect(),end=tables[i].querySelector('th[data-matrix-axis="1"]').getBoundingClientRect();
+   return box.left>starts[i]&&box.left<end.left&&Math.abs(box.height-tables[i].getBoundingClientRect().height)<1;
+  }),'Each matrix moves one full-height column highlight');
+ }
  assert(tables.every(table=>table.querySelector('button[data-matrix-axis="1"]').getAttribute('aria-pressed')==='true'),'Matrix joint selection stays aligned across tables');
  key('ArrowLeft',{altKey:true});await waitForPage('models');
  key('ArrowRight',{altKey:true});await waitForPage('kinematics');
@@ -157,6 +175,17 @@ async function verifyWorkspaces(){
  key('ArrowLeft',{altKey:true});await waitForPage('calibration:gain');
  await studioNavigate('models');
  await openSettings();await waitForPage('settings');
+ {
+  const mode=graphicsState.requestedMode;
+  const cardRect=selector=>document.querySelector('#graphics-settings-body .graphics-mode-options > '+selector).getBoundingClientRect();
+  const first=cardRect('.graphics-mode-option.active');
+  graphicsState.requestedMode=mode==='normal'?'rescue':'normal';
+  refreshGraphicsPanels();await tick();
+  const last=cardRect('.graphics-mode-option.active'),between=cardRect('.studio-segment-indicator');
+  const axis=first.left===last.left?'top':'left';
+  assert(between[axis]>Math.min(first[axis],last[axis])&&between[axis]<Math.max(first[axis],last[axis]),'Graphics selection slides across rebuilt settings cards');
+  graphicsState.requestedMode=mode;refreshGraphicsPanels();
+ }
  const lines=[...document.querySelectorAll('.wb-display-options .font-ligature-setting')];
  assert(lines.length===4&&lines.every((line,i)=>(parseFloat(getComputedStyle(line).borderTopWidth)>0)===(i>0)&&parseFloat(getComputedStyle(line).borderBottomWidth)===0),
   'Display options share a single divider without doubled row borders',lines.map(line=>[getComputedStyle(line).borderTopWidth,getComputedStyle(line).borderBottomWidth]));
@@ -291,9 +320,25 @@ async function verifyWorkspaces(){
  }
  const name=state.profileEditor.joint_names[0];
  state.session={state:'running',mode:'workbench'};
- state.telemetry={valid:true,robot_state:'INACTIVE',joint_names:[name],joint:{pos:[.1],vel:[.2],tor:[.3],ref_pos:[.4],residual_raw:[.5]},monotonic_ns:3e9,feedback_age_ms:0,observer_valid:true};
+ state.telemetry={valid:true,robot_state:'INACTIVE',joint_names:[name,state.profileEditor.joint_names[1]],joint:{pos:[.1,.2],vel:[.2,.3],tor:[.3,.4],ref_pos:[.4,.5],residual_raw:[.5,.6]},monotonic_ns:3e9,feedback_age_ms:0,observer_valid:true};
  state.telemetryReceivedAt=Date.now();state.telemetryHistory=[1,2,3].map(time=>({...structuredClone(state.telemetry),monotonic_ns:time*1e9}));
  state.studioObservedJoint=name;render();await tick();
+ {
+  const body=$('monitor-joint-body'),observed=body.closest('.table-scroll').querySelector(':scope > .studio-segment-indicator');
+  const top=node=>node.getBoundingClientRect().top-body.getBoundingClientRect().top;
+  const from=top(observed),samples=[];
+  body.rows[1].click();
+  for(let frame=0;frame<60;frame++){
+   await new Promise(requestAnimationFrame);
+   samples.push(top(observed));
+   if(frame===1)updateWorkbenchLive();
+   if(frame>1&&Math.abs(top(observed)-top(body.rows[1]))<.2)break;
+  }
+  const end=top(body.rows[1]);
+  assert(observed.isConnected&&samples.some(y=>y>from+.1&&y<end-.1)&&Math.abs(samples.at(-1)-end)<.2,
+   'Observed joint slides between rows while telemetry refreshes',{from,end,samples,joint:state.studioObservedJoint});
+  body.rows[0].click();await tick();
+ }
  const draw=studioDrawObservationChart;let redraws=0;
  try{studioDrawObservationChart=()=>{redraws++;};updateWorkbenchLive();}finally{studioDrawObservationChart=draw;}
  assert(redraws===1,'Monitor telemetry triggers a chart repaint',{redraws});
@@ -511,10 +556,11 @@ async function verifyWorkspaces(){
  assert(activeSidebar?.dataset.studioRoute===studioRouteKey()&&sidebarAligned(),'The sidebar spring settles on the current route row');
  const sectionToggle=document.querySelector('[data-tree-key="models"] > .tree-line .tree-expander');
  const sectionRow=sectionToggle.closest('.tree-line');
- sectionToggle.click();await sleep(480);
- assert(sectionToggle.getAttribute('aria-expanded')==='false'&&Math.abs(sectionRow.getBoundingClientRect().top-sidebarMarker.getBoundingClientRect().top)<2,
+ const parentAligned=()=>sectionToggle.getAttribute('aria-expanded')==='false'&&Math.abs(sectionRow.getBoundingClientRect().top-sidebarMarker.getBoundingClientRect().top)<2;
+ sectionToggle.click();await waitFrames(parentAligned);
+ assert(parentAligned(),
   'Folding the selected branch keeps the marker behind the parent');
- sectionToggle.click();await sleep(480);
+ sectionToggle.click();await waitFrames(sidebarAligned);
  assert(sidebarAligned(),'Reopening the branch restores selection to the visible leaf');
  const layer=document.querySelector('.model-toolbar label:has(input[type=checkbox])'),layerInput=layer?.querySelector('input');
  assert(!!layerInput,'Model layer control is available for keyboard motion');

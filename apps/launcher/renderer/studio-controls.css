@@ -191,12 +191,13 @@
 .control-joint-table.workspace-table tbody th { position: static; background: transparent; }
 .control-joint-table.workspace-table tbody tr { background: transparent; }
 .control-joint-table.workspace-table tbody tr:hover { background: var(--hover); }
-.control-joint-table.workspace-table tbody tr.is-selected { background: var(--nav-active-bg); }
-.control-joint-table.workspace-table tbody tr.is-selected:hover { background: var(--nav-active-hover); }
 .control-joint-table.workspace-table tbody tr { cursor:pointer; }
-.control-joint-table.workspace-table tbody tr[data-studio-selection] { --row-base:transparent; --row-selected:var(--nav-active-bg); background:color-mix(in srgb,var(--row-selected) calc(var(--studio-selection,0) * 100%),var(--row-base)); }
-.control-joint-table.workspace-table tbody tr[data-studio-selection]:hover { --row-base:var(--hover); --row-selected:var(--nav-active-hover); }
-.control-joint-table.workspace-table tbody tr[data-studio-selection]:active:not(:has(input:active)) { --row-base:var(--selected); --row-selected:var(--nav-active-pressed); }
+.table-scroll:has(> .control-joint-table) > .studio-segment-indicator,
+.stage-parts > .studio-segment-indicator {
+  z-index:-1; border:0; background:var(--nav-active-bg); box-shadow:inset 2px 0 var(--brand-solid);
+}
+.control-joint-table.workspace-table tbody tr.is-selected,
+.model-tree .tree-section .tree-row.active { background:transparent; box-shadow:none; }
 .control-joint-table.workspace-table tbody tr:last-child > :is(th, td) { border-bottom: 0; }
 .control-joint-table.workspace-table .control-joint-select {
   justify-content: flex-start;
@@ -236,9 +237,6 @@
 }
 
 /* Tree selection is one surface; geometry and frame remain separate controls. */
-.model-tree .tree-row[data-studio-selection] { --row-base:transparent; --row-selected:var(--nav-active-bg); background:color-mix(in srgb,var(--row-selected) calc(var(--studio-selection,0) * 100%),var(--row-base)); box-shadow:inset 2px 0 color-mix(in srgb,var(--brand-solid) calc(var(--studio-selection,0) * 100%),transparent); }
-.model-tree .tree-row[data-studio-selection]:hover { --row-base:var(--hover); --row-selected:var(--nav-active-hover); }
-.model-tree .tree-row[data-studio-selection]:has(> .tree-item:active) { --row-base:var(--selected); --row-selected:var(--nav-active-pressed); }
 .model-tree .tree-row > .tree-item:is(:hover,:active) { background:transparent; box-shadow:none; }
 .model-tree .tree-row .tree-frame.on { background:transparent; }
 .model-tree .tree-row :is(.tree-frame,.tree-eye):hover { background:var(--hover); }

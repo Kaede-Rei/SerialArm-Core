@@ -197,7 +197,7 @@ const workbenchParameters = (() => {
         if(count) count.textContent=changes.filter(item=>belongs(key,item)).length || '';
         for (const strip of document.querySelectorAll('.dv-axis-strip')) {
             const rows=strip.nextElementSibling.tBodies[0].rows;
-            [...strip.children].forEach((button,i)=>{
+            strip.querySelectorAll(':scope > button[data-axis-name]').forEach((button,i)=>{
                 button.classList.toggle('dv-altered',!!rows[i].querySelector('.is-modified'));
                 button.classList.toggle('dv-error',!!rows[i].querySelector('.invalid'));
             });

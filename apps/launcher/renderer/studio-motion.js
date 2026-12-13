@@ -373,23 +373,23 @@
         event.preventDefault(); animateDisclosure(node,!node.open,node.getBoundingClientRect().height);
     });
     const segments = new Map();
-    // Joint tables can have the same joint names in multiple independent
-    // editors. Never share a channel across two tables or add marker cells.
-    const localRows = '.dv-sheet tbody,.dv-axis-strip,.dv-view-mode';
-    const localSegments = new WeakMap();
-    const segmentSelector = localRows + ',.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.model-tree .tree-section,.control-joint-table tbody,.parameter-groups,#railbody';
+    // Each scrollport owns one moving plate, even when several tables show
+    // the same joint. Keep it outside the table so cells and focus stay put.
+    const slidingGroups = '#wb-results,.ros-select-scroll,.dv-sheet,.dv-axis-strip,.dv-view-mode,.stage-parts,.table-scroll:has(> .control-joint-table),.wb-matrix-item > div,.studio-monitor-joints > .table-scroll';
+    const segmentSelector = slidingGroups + ',.segmented,.workspace-tabs,[data-studio-subpage-nav],.mode-buttons,.parameter-switch,.inertia-source-options,.graphics-mode-options,.mode-grid,.teach-trajectory-list,[data-studio-switch-group],.response-workspace-tabs,.onboarding-step-navigation nav,.studio-device-directory,.task-stage-navigation,.parameter-groups,#railbody';
     function selectionItems(group) {
-        if (group.matches('.dv-sheet tbody')) return [...group.rows].filter(row=>row.hasAttribute('data-parameter-joint'));
+        if (group.matches('.ros-select-scroll')) return [...group.querySelectorAll('[role=option]:not([hidden])')];
+        if (group.matches('.dv-sheet')) return [...group.querySelectorAll(':scope > table > tbody > [data-parameter-joint]')];
+        if (group.matches('.wb-matrix-item > div')) return [...group.querySelectorAll('th[data-matrix-axis]')];
+        if (group.matches('.table-scroll')) return [...group.querySelectorAll('tr[data-target-row],#monitor-joint-body > tr')];
         if (group.matches('#railbody')) return [...group.querySelectorAll('.nav-item')];
         if (group.matches('.parameter-groups')) return [...group.querySelectorAll('[data-profile-group],[data-profile-sheet]')];
         if (group.matches('.parameter-switch')) return [...group.querySelectorAll(':scope > .switch-value')];
-        if (group.matches('.model-tree .tree-section,.control-joint-table tbody')) return [...group.children].filter(node=>node.matches('.tree-row,[data-target-row]'));
+        if (group.matches('.stage-parts')) return [...group.querySelectorAll('.tree-row')];
         return [...group.children].filter(node=>node instanceof HTMLButtonElement || node.hasAttribute('data-studio-nav-item') || node.tagName==='LABEL'&&node.querySelector('input[type=radio]'));
     }
     function itemKey(node) {
         if (node.hasAttribute('data-studio-nav-item')) return node.dataset.studioNavItem;
-        if (node.matches('.tree-row')) return `model:${node.querySelector('[data-model-select]')?.dataset.modelSelect || ''}`;
-        if (node.matches('[data-target-row]')) return `joint:${node.dataset.targetRow}`;
         const input=node.querySelector('input[type=radio]');
         return input ? `${input.name}=${input.value}` : [...node.attributes].filter(attribute=>attribute.name.startsWith('data-')&&!attribute.name.startsWith('data-studio-')&&!attribute.name.startsWith('data-fixture-')).map(attribute=>`${attribute.name}=${attribute.value}`).join(',') || node.id || node.textContent.trim();
     }
@@ -404,6 +404,10 @@
         return `${profile}:${group.dataset.studioSubpageNav ? 'nav:'+group.dataset.studioSubpageNav : group.classList[0]}:${itemKey(items[0])}`;
     }
     function selectedItem(group, items) {
+        if (group.matches('.ros-select-scroll')) return items.find(item=>item===document.activeElement) || items.find(item=>item.matches('[aria-selected=true]'));
+        if (group.matches('.stage-parts')) return items.find(item=>item.matches('.active') && item.getClientRects().length);
+        if (group.matches('.dv-single .dv-multi')) return null;
+        if (group.matches('.studio-monitor-joints > .table-scroll')) return items.find(row=>row.cells[0].textContent===group.dataset.observedJoint);
         if (group.id === 'railbody') {
             // Keep the marker in the same scrollport as the selected leaf. A
             // folded path or compact rail shows its closest visible ancestor
@@ -430,8 +434,8 @@
     });
     function updateNavigation(group, items, active) {
         let state = navigationMotion.get(group);
-        if (group.id==='railbody' && state && !group.contains(state.indicator)) {
-            for (const node of state.observed) treeResize.unobserve(node);
+        if (state && !group.contains(state.indicator)) {
+            for (const node of state.observed) (group.id==='railbody'?treeResize:navigationResize).unobserve(node);
             for (const channel of Object.values(state.channels)) motions.delete(channel);
             navigationMotion.delete(group);
             observedNavigation.delete(group);
@@ -444,7 +448,9 @@
             indicator.setAttribute('aria-hidden','true');
             group.dataset.studioSegmented = 'true';
             group.append(indicator);
-            const observed = group.id==='railbody' ? [group,...group.querySelectorAll('.tree-children,nav')] : [group,...items];
+            // Monitor rows are replaced on every telemetry tick
+            const observed = group.id==='railbody' ? [group,...group.querySelectorAll('.tree-children,nav')]
+                : group.matches('.studio-monitor-joints > .table-scroll') ? [group,group.querySelector('table')] : [group,...items];
             state = {indicator, observed, channels:{}, values:{}, target:{}};
             navigationMotion.set(group,state);
             for (const node of observed) (group.id==='railbody'?treeResize:navigationResize).observe(node);
@@ -465,6 +471,13 @@
             y: row.top + (row.height - height) / 2 - bounds.top - group.clientTop + group.scrollTop,
             width,height,
         };
+        // The opening popover scales its descendants. Offsets stay in the
+        // scrollport's layout coordinates throughout the entrance animation.
+        if (group.matches('.ros-select-scroll,#wb-results') && active.offsetParent===group) {
+            target.x=active.offsetLeft; target.y=active.offsetTop;
+            target.width=active.offsetWidth; target.height=active.offsetHeight;
+        }
+        if (group.matches('.wb-matrix-item > div')) target.height = active.closest('table').getBoundingClientRect().height;
         const mode = group.closest('[data-layout-nav]')?.dataset.layoutNav;
         const reflow = state.width !== group.clientWidth || state.height !== group.clientHeight || state.mode !== mode;
         const changed = Object.keys(target).some(axis=>Math.abs(target[axis] - (state.target[axis] ?? Infinity)) > .1);
@@ -534,33 +547,17 @@
         }
         for (const group of document.querySelectorAll(segmentSelector)) {
             const items=selectionItems(group),active=selectedItem(group,items);
-            if (group.matches('.parameter-groups,#railbody,[data-studio-nav-axis="vertical"]')) {
+            if (group.matches(slidingGroups) || group.matches('.parameter-groups,#railbody,[data-studio-nav-axis="vertical"]')) {
                 if (group.getClientRects().length) updateNavigation(group,items,active);
                 continue;
             }
-            const local=group.matches(localRows);
-            const surfaceRows=local || group.matches('.model-tree .tree-section,.control-joint-table tbody');
-            if ((!active && !surfaceRows) || !items.length || (!surfaceRows && items.length<2) || !group.getClientRects().length) {
+            if (!active || items.length<2 || !group.getClientRects().length) {
                 if (measuredSegments.delete(group)) segmentResize.unobserve(group);
                 continue;
             }
-            const store=local?localSegments:segments, key=local?group:segmentKey(group,items);
-            let record=store.get(key);
-            if (!record) { record={channels:{},values:{},surfaces:new Map()};store.set(key,record); }
-            if (group.matches('.graphics-mode-options,.mode-grid') || surfaceRows) {
-                // Keep each surface inside its own row or card while retargeting.
-                for (const item of items) {
-                    const id=local?item:itemKey(item),target=item===active?1:0;
-                    let surface=record.surfaces.get(id);
-                    if (!surface) { surface={value:target,channel:{}};record.surfaces.set(id,surface); }
-                    if (local && surface.target===target && (surface.value===target || motions.has(surface.channel))) continue;
-                    surface.target=target;
-                    item.dataset.studioSelection='true';
-                    move(item,target,{channel:surface.channel,from:surface.value,response:quickResponse,min:0,max:1,staticValue:target,
-                        apply:value=>{surface.value=value;item.style.setProperty('--studio-selection',String(value));}});
-                }
-                continue;
-            }
+            const key=segmentKey(group,items);
+            let record=segments.get(key);
+            if (!record) { record={channels:{},values:{}};segments.set(key,record); }
             let state = measuredSegments.get(group);
             if (!state) {
                 let indicator = group.querySelector(':scope > .studio-segment-indicator');
@@ -630,8 +627,11 @@
         }
         if (records.some(record=>record.type==='attributes' ? record.target instanceof HTMLDetailsElement || record.target.closest(segmentSelector)
             : [...record.addedNodes].some(node=>node instanceof Element && (node.matches(`details,${segmentSelector}`) || node.querySelector(`details,${segmentSelector}`))))) refreshMotion();
-    }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','class','aria-pressed','aria-selected','aria-current','aria-checked','checked']});
+    }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['open','data-observed-joint','class','aria-pressed','aria-selected','aria-current','aria-checked','checked']});
     document.addEventListener('change',event=>{if(event.target.matches('input[type=radio],input[role=switch]'))refreshMotion();});
+    // Browsing the list moves focus without committing a new select value
+    document.addEventListener('focusin',event=>{if(event.target.matches('.ros-select-scroll [role=option]'))refreshMotion();});
+    document.addEventListener('input',event=>{if(event.target.matches('.studio-select-search'))refreshMotion();});
     window.addEventListener('resize',refreshMotion);
     document.fonts.ready.then(refreshMotion); enhanceInteractiveMotion();
     function animateDialog(node,open) {

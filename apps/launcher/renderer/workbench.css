@@ -193,7 +193,8 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #wb-results{max-height:50vh;min-height:70px;overflow:auto;padding:8px}
 :is(.wb-menu,#wb-results) button{width:100%;text-align:left;padding:10px;gap:12px;white-space:normal}
 :is(.wb-menu,#wb-results) :is(small,p){color:var(--muted);margin-left:auto;text-align:right;font-size:12px}
-#wb-results button.selected{color:var(--brand-foreground);background:var(--brand-surface)}
+#wb-results button.selected{color:var(--brand-foreground);background:transparent}
+#wb-results > .studio-segment-indicator{background:var(--brand-surface);border:0;box-shadow:none}
 @media(max-width:1120px){
  #bar #command span{display:none}
 }

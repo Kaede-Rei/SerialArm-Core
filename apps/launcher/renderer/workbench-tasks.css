@@ -57,16 +57,16 @@
 }
 .wb-matrix thead button:hover { color:var(--brand-foreground); background:var(--hover); }
 .wb-matrix thead button:focus-visible { outline-offset:-2px; }
-.wb-matrix [data-matrix-axis],
-.studio-monitor-workspace .workspace-table tbody td,
 .profile-review-table tbody tr {
     transition:background-color var(--motion-feedback) var(--motion-ease),color var(--motion-feedback) var(--motion-ease);
 }
-.wb-matrix table :is(th,td):is(.active,:has(button[aria-pressed="true"])),
-.studio-monitor-workspace .workspace-table tr.observed td {
-    color:var(--brand-foreground);
-    background:color-mix(in srgb,var(--brand-surface) 84%,transparent);
+.wb-matrix table .active { color:var(--brand-foreground); }
+.wb-matrix-item > div > .studio-segment-indicator,
+.studio-monitor-joints > .table-scroll > .studio-segment-indicator {
+    z-index:1; border:0; border-radius:0; box-shadow:inset 3px 0 var(--brand-solid);
+    background:color-mix(in srgb,var(--brand-solid) 13%,transparent);
 }
+.wb-matrix-item > div > .studio-segment-indicator { box-shadow:inset 0 2px var(--brand-solid); }
 
 /* The chart, its time cursor and the table use the full task width */
 #page .studio-workspace-task .studio-monitor-workspace {
@@ -101,8 +101,7 @@
 .studio-monitor-joints .workspace-table :is(th,td):not(:first-child) { text-align:end; }
 .studio-monitor-joints .workspace-table :is(th,td:first-child) { font-family:inherit; }
 #monitor-joint-body tr { cursor:pointer; }
-#monitor-joint-body tr.observed td:first-child { box-shadow:inset 2px 0 var(--brand-solid); }
-#monitor-joint-body tr:not(.observed):hover td { background:var(--hover); }
+#monitor-joint-body tr:hover td { background:var(--hover); }
 #page .studio-workspace-task .studio-monitor-workspace > .studio-monitor-state {
     display:flex; align-items:baseline; flex-wrap:wrap; gap:8px 14px;
     padding:14px 0 0; border:0; border-top:1px solid var(--divide); border-radius:0;

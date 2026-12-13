@@ -78,11 +78,23 @@ app.whenReady().then(async()=>{
  for(const name of ['nav','tree','inspector'])await pane(name);
  check(await js('modelView===layoutInitialView&&modelView.canvas===layoutInitialCanvas'),'model pane resizing preserves renderer and canvas');
  // Model selection spans the row; the frame toggle keeps its own action.
- await js(`document.querySelector('.model-tree .tree-row-link .tree-item').click();void 0`);await pause(350);
- await js(`document.querySelectorAll('.model-tree .tree-row-link .tree-item')[1].click();void 0`);
- await waitFor(()=>js(`(()=>{const v=parseFloat(document.querySelectorAll('.model-tree .tree-row-link')[1].style.getPropertyValue('--studio-selection'));return v>0&&v<.99;})()`),'model selection spring');
- const modelSpring=await js(`(()=>{const row=document.querySelectorAll('.model-tree .tree-row-link')[1];return {value:+row.style.getPropertyValue('--studio-selection'),selected:row.classList.contains('active'),name:state.modelSelection};})()`);
- check(modelSpring.selected&&modelSpring.value>0&&modelSpring.value<1,'model row selection animates through intermediate values',modelSpring);
+ await js(`const firstLink=document.querySelector('.model-tree .tree-row-link');if(!firstLink.matches('.active'))firstLink.querySelector('.tree-item').click();void 0`);await pause(350);
+ async function verifyRowTravel(rows,trigger,index){
+  const travel=await js(`(async()=>{
+   const target=document.querySelectorAll('${rows}')[${index}];
+   const group=target.closest('.stage-parts,.table-scroll'),plate=()=>group.querySelector(':scope > .studio-segment-indicator');
+   const marker=plate(),top=node=>node.getBoundingClientRect().top-group.getBoundingClientRect().top;
+   const start=top(marker),end=top(target),samples=[];
+   document.querySelector('${trigger}').click();
+   const deadline=performance.now()+2400;
+   do{await new Promise(requestAnimationFrame);samples.push(top(marker));}
+   while(Math.abs(samples.at(-1)-end)>.5&&performance.now()<deadline);
+   return {start,end,samples,same:marker===plate(),active:target.matches('.active,.is-selected')};
+  })()`);
+  const {start,end,samples,same,active}=travel;
+  check(same&&active&&samples.some(y=>y>start+.5&&y<end-.5)&&Math.abs(samples.at(-1)-end)<=.5,rows+' selection slides to the new row',travel);
+ }
+ await verifyRowTravel('.model-tree .tree-row-link','.model-tree .tree-row-link + .tree-row-link .tree-item',1);
  const modelToggle=await js(`(()=>{const b=document.querySelectorAll('.model-tree .tree-row-link')[1].querySelector('.tree-frame'),before=b.getAttribute('aria-pressed'),selection=state.modelSelection;b.click();return {before,after:b.getAttribute('aria-pressed'),selection,afterSelection:state.modelSelection};})()`);
  check(modelToggle.before!==modelToggle.after&&modelToggle.selection===modelToggle.afterSelection,'frame action remains independent of row selection',modelToggle);
  // Layer chips use the whole label as the hit target, with distinct interaction states.
@@ -119,7 +131,8 @@ app.whenReady().then(async()=>{
  await mouse('mouseMove',targetPoint);await mouse('mouseDown',targetPoint,{button:'left',clickCount:1});await mouse('mouseUp',targetPoint,{button:'left',clickCount:1});
  check(await js('state.workbenchFineJoint===1'),'clicking a joint row outside its input selects that joint');
  check(await js(`document.querySelector('[data-ref-axis="1"]')?.getAttribute('aria-pressed')==='true'`),'reference highlights the joint selected in the task');
- check(await js(`(()=>{document.querySelector('[data-ref-axis="3"]').click();return state.workbenchFineJoint===3;})()`),'reference selection updates fine adjustment without a target change');
+ await verifyRowTravel('[data-target-row]','[data-ref-axis="3"]',3);
+ check(await js('state.workbenchFineJoint===3'),'reference selection updates fine adjustment without a target change');
  const inputSelection=await js(`(()=>{const before=state.workbenchFineJoint;document.querySelector('[data-target-row="2"] input').dispatchEvent(new MouseEvent('click',{bubbles:true}));return {before,after:state.workbenchFineJoint};})()`);
  check(inputSelection.before===inputSelection.after,'interacting with a target field does not select another row',inputSelection);
  check(await js(`!document.querySelector('.control-fine-control #workbench-speed')&&!!document.querySelector('.control-execution-panel #workbench-speed')`),'global speed belongs to the execution panel, outside single-joint fine control');

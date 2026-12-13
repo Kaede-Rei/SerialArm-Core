@@ -31,7 +31,7 @@ button {
 }
 button, input, select, textarea, summary, a[href],
 :where([role=tab],[role=button],[role=option],[role=menuitem],[role=radio],[role=switch],
-       [aria-pressed] > b, [aria-selected] > b, label:has(> input:is([type=radio],[type=checkbox])),
+       [aria-pressed]:not(.dv-axis-name,[data-ref-axis]) > b, [aria-selected] > b, label:has(> input:is([type=radio],[type=checkbox])),
        .dv-axis-name span,.tree-row,.parameter-group,.profile-review-row,.studio-record-row) {
   transition: background-color var(--motion-feedback) var(--motion-ease),
     border-color var(--motion-feedback) var(--motion-ease),
@@ -184,12 +184,12 @@ textarea { font-family: inherit; }
 :is(input:not([type=checkbox],[type=radio],[type=range]),textarea):disabled { opacity:.65; cursor:not-allowed; }
 .ros-select-trigger:not(:disabled):hover { background:var(--hover); }
 summary:hover { color: var(--accent-text); }
-:where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):not(:where(.primary,.danger,.title-button.close,[data-studio-selection])):hover { background-color:var(--hover); }
+:where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):not(:where(.primary,.danger,.title-button.close)):hover { background-color:var(--hover); }
 :where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):active { transition-duration:0s; }
 :where(a[href]):hover { color:var(--accent-text); text-decoration:underline; text-underline-offset:3px; }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):hover { background-color:var(--hover); border-radius:6px; }
 label:has(> input:is([type=checkbox],[type=radio]):not(.parameter-switch input):enabled):active { background-color:var(--selected); }
-:where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):not(:where(.primary,.danger,.title-button.close,[data-studio-selection])):active { background-color:var(--selected); }
+:where(button,[role="button"]):not(:disabled):not([aria-disabled="true"]):not(:where(.primary,.danger,.title-button.close)):active { background-color:var(--selected); }
 summary {
   max-inline-size:100%; padding:7px 10px; border-radius:8px; overflow-wrap:anywhere;
   transition:color var(--motion-feedback) var(--motion-ease),background-color var(--motion-feedback) var(--motion-ease);
@@ -226,9 +226,10 @@ summary:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px
 .parameter-switch[data-studio-segmented] .switch-value,
 .inertia-source-options[data-studio-segmented] > label:has(input:checked) { background:transparent; box-shadow:none; }
 input[role="switch"][data-studio-switch] { box-shadow:0 0 0 2px color-mix(in srgb,var(--primary) calc(var(--studio-switch-progress) * 18%),transparent); }
-.mode-card[data-studio-selection],.mode-card[data-studio-selection]:hover { --studio-card-base:var(--card); --studio-card-selected:var(--tint); background:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--studio-card-base)); border-color:color-mix(in srgb,var(--brand-solid) calc(var(--studio-selection) * 100%),var(--line)); transition:box-shadow var(--motion-feedback) var(--motion-ease); }
-.mode-card[data-studio-selection]:hover { --studio-card-base:var(--hover); --studio-card-selected:var(--nav-active-hover); }
-.mode-card[data-studio-selection]:active { --studio-card-base:var(--selected); --studio-card-selected:var(--nav-active-pressed); }
+:is(.mode-grid,.graphics-mode-options,.teach-trajectory-list)[data-studio-segmented] > .studio-segment-indicator {
+  z-index:2; background:color-mix(in srgb,var(--brand-solid) 10%,transparent);
+  border:1px solid var(--brand-solid); border-radius:8px; box-shadow:none;
+}
 :is([data-studio-segmented],.segmented) > button:not(:disabled):not([aria-disabled="true"]):hover { background-color:var(--segment-hover,var(--hover)); }
 :is([data-studio-segmented],.segmented) > button:not(:disabled):not([aria-disabled="true"]):active { background-color:var(--segment-pressed,var(--selected)); }
 :is(.segmented,.workspace-tabs) > button:not(:disabled,[aria-disabled="true"],.active,[aria-pressed="true"]):hover { color:var(--text); }
@@ -448,7 +449,8 @@ select.studio-native-select { position: absolute; width: 1px !important; height:
 .ros-select-group { margin-block-start:6px; padding-block-start:4px; border-block-start:1px solid var(--line); }
 .ros-select-group-label { padding:5px 10px; color:var(--nav-section-fg); font-size:12px; font-weight:600; }
 :is(.ros-select-scroll,.ros-select-group) > button { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 10px; min-height: 34px; border: 0; border-radius: 6px; background: none; color: var(--text); text-align: left; }
-:is(.ros-select-scroll,.ros-select-group) > button:is(:hover,:focus-visible,[aria-selected=true]) { background: var(--tint); }
+.ros-select-scroll > .studio-segment-indicator { z-index:-1; background:var(--tint); border:0; box-shadow:none; }
+:is(.ros-select-scroll,.ros-select-group) > button:hover { background: var(--hover); }
 .ros-select-options strong { font-size:12px; font-weight: 450; overflow-wrap: anywhere; }
 :is(.ros-select-scroll,.ros-select-group) > button > span:last-child { color: var(--accent-text); min-width: 12px; }
 .studio-select-search { flex:none; width: 100%; height: 32px; padding: 6px 10px; margin-bottom: 5px; border: .5px solid var(--line); background: var(--subtle); color: var(--text); }
@@ -630,16 +632,7 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .graphics-mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .graphics-mode-option { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border: .5px solid var(--line); border-radius: 8px; background:var(--input); color:var(--text); text-align:left; }
 .graphics-mode-option:not(:disabled):hover { background: var(--hover); }
-.graphics-mode-option.active { border-color:var(--primary); background:var(--primary); color:var(--primary-on); }
-.graphics-mode-option.active .graphics-mode-description,
-.graphics-mode-option.active .graphics-mode-check { color:var(--primary-on); }
-.graphics-mode-option.active:not(:disabled):hover { background:var(--primary-hover); border-color:var(--primary-hover); }
-.graphics-mode-option.active:not(:disabled):active { background:var(--primary-active); border-color:var(--primary-active); }
-.graphics-mode-option[data-studio-selection],.graphics-mode-option[data-studio-selection]:not(:disabled):hover { --studio-card-base:var(--input); --studio-card-selected:var(--primary); background:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--studio-card-base)); border-color:color-mix(in srgb,var(--studio-card-selected) calc(var(--studio-selection) * 100%),var(--line)); color:color-mix(in srgb,var(--primary-on) calc(var(--studio-selection) * 100%),var(--text)); transition:box-shadow var(--motion-feedback) var(--motion-ease); }
-.graphics-mode-option[data-studio-selection]:not(:disabled):hover { --studio-card-base:var(--hover); --studio-card-selected:var(--primary-hover); }
-.graphics-mode-option[data-studio-selection]:not(:disabled):active { --studio-card-base:var(--selected); --studio-card-selected:var(--primary-active); }
-.graphics-mode-option[data-studio-selection] .graphics-mode-description,
-.graphics-mode-option[data-studio-selection] .graphics-mode-check { color:color-mix(in srgb,var(--primary-on) calc(var(--studio-selection) * 100%),var(--muted)); }
+.graphics-mode-option.active .graphics-mode-check { color:var(--brand-foreground); }
 .graphics-mode-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-size:12px; }
 .graphics-mode-title strong { font-weight: 550; }
 .graphics-mode-check { display: inline-flex; color: var(--accent-text); visibility: hidden; }

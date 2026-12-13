@@ -56,19 +56,22 @@
 }
 .profile-center .dv-view-mode button { min-width:51px; padding:4px 10px; }
 .profile-center :is(.dv-view-mode,.dv-axis-strip,.dv-sheet) button:hover { background:var(--hover,var(--bg-hover)); }
-.profile-center .dv-view-mode button[aria-pressed=true] { color:var(--axis-accent); font-weight:600; background:var(--surface,var(--card)); box-shadow:inset 0 0 0 1px var(--brand-solid); }
+#page .profile-center :is(.dv-view-mode,.dv-axis-strip) button[aria-pressed=true] {
+  background:transparent; box-shadow:none; color:var(--axis-accent); font-weight:600;
+}
+#page .profile-center :is(.dv-view-mode,.dv-axis-strip) > .studio-segment-indicator {
+  background:var(--axis-picked); border:1px solid var(--brand-solid); box-shadow:none;
+}
 .profile-center .dv-axis-strip { display:none; }
 .profile-center .dv-axis-name { width:100%; justify-content:flex-start; gap:8px; overflow:hidden; padding:0; }
 .profile-center .dv-axis-name b { display:inline-grid; place-items:center; flex:none; min-width:32px; min-height:24px; border-radius:6px; font:600 13px var(--axis-type); }
 .profile-center .dv-axis-name span { font:12px var(--axis-type); color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.profile-center .dv-current .dv-axis-name b,
-#page .profile-center .dv-axis-strip button[aria-pressed=true] {
+.profile-center .dv-current .dv-axis-name b {
   color:var(--solid-foreground); background:var(--brand-solid); font-weight:600;
 }
 .profile-center .dv-current .dv-axis-name span { font-weight:600; color:var(--text); }
 #page .profile-center .dv-sheet + .profile-table-notes { margin-top:12px; }
 #page .profile-center :is(.dv-axis-name,.dv-axis-strip button):focus-visible { outline-offset:-3px; }
-#page .profile-center .dv-axis-strip button[aria-pressed=true]:focus-visible { outline-color:var(--solid-foreground); }
 .profile-center .dv-sheet { max-width:100%; min-width:0; }
 #page .profile-center .dv-sheet.dv-sticky { overflow:visible; }
 #page .profile-center .dv-sticky .profile-control-table thead {
@@ -89,30 +92,11 @@
   border-width:1px; border-radius:6px;
 }
 #page .profile-center .dv-sheet input[type=number]::-webkit-inner-spin-button { appearance:none; }
-#page .profile-center .dv-sheet .profile-control-table tr.dv-current { background:var(--axis-picked); box-shadow:inset 4px 0 var(--brand-solid), inset 0 1px var(--brand-border), inset 0 -1px var(--brand-border); }
-/* One spring per row keeps the marker, badge and input surfaces aligned.
-   Do not translate editable text or interpolate a focus outline. */
-.profile-center :is([data-parameter-joint],.dv-axis-strip button,.dv-view-mode button)[data-studio-selection] {
-  --axis-weight:calc(100% * var(--studio-selection));
-  --axis-rail:color-mix(in srgb,var(--brand-solid) var(--axis-weight),transparent);
-  --axis-line:color-mix(in srgb,var(--brand-border) var(--axis-weight),transparent);
+#page .profile-center .dv-sheet > .studio-segment-indicator {
+  z-index:-1; background:var(--axis-picked); border:0; border-radius:0;
+  box-shadow:inset 4px 0 var(--brand-solid), inset 0 1px var(--brand-border), inset 0 -1px var(--brand-border);
 }
-#page .profile-center .dv-sheet .profile-control-table tr[data-studio-selection] {
-  background:color-mix(in srgb,var(--axis-picked) var(--axis-weight),transparent);
-  box-shadow:inset calc(4px * var(--studio-selection)) 0 var(--axis-rail),inset 0 1px var(--axis-line),inset 0 -1px var(--axis-line);
-}
-#page .profile-center tr[data-studio-selection] .dv-axis-name b,
-#page .profile-center .dv-axis-strip button[data-studio-selection] {
-  background-color:color-mix(in srgb,var(--brand-solid) var(--axis-weight),var(--axis-rest,transparent));
-  color:color-mix(in srgb,var(--solid-foreground) var(--axis-weight),var(--second));
-  transition:none;
-}
-#page .profile-center :is(.dv-view-mode,.dv-axis-strip) button[data-studio-selection]:hover { --axis-rest:var(--hover) }
-#page .profile-center .dv-view-mode button[data-studio-selection] {
-  background-color:color-mix(in srgb,var(--surface) var(--axis-weight),var(--axis-rest,transparent));
-  box-shadow:inset 0 0 0 1px var(--axis-rail);
-  transition-property:color;
-}
+#page .profile-center .dv-sheet .profile-control-table tr.dv-current { background:transparent; box-shadow:none; }
 #page .profile-center .dv-sheet tr:not(:hover,.dv-current) .parameter-field:not(.is-modified,.invalid) input:not(:focus,:disabled,[type=checkbox]) {
   border-color:transparent; background:transparent; box-shadow:none;
 }
@@ -173,12 +157,3 @@
 #page .profile-center .profile-motor-table :is(th,td):last-child { min-width:140px }
 #page .profile-center .profile-motor-table td:last-child .parameter-field { min-width:120px }
 #page .profile-center .profile-motor-table td:last-child .ros-select-trigger { white-space:nowrap }
-
-@media (prefers-reduced-motion:no-preference) {
-  .profile-center .dv-multi :is(.dv-axis-strip,tr[data-parameter-joint]) {
-    transition:opacity 210ms var(--motion-ease);
-  }
-  @starting-style {
-    .profile-center .dv-multi :is(.dv-axis-strip,tr[data-parameter-joint]) { opacity:.56 }
-  }
-}

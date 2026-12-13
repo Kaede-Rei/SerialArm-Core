@@ -213,7 +213,8 @@ function studioDrawObservationChart(){
     }
     pause.disabled=!paused&&!values.length;
     $('studio-chart-export').disabled=!values.length;
-    for(const row of $('monitor-joint-body')?.rows||[])row.classList.toggle('observed',row.cells[0]?.textContent===name);
+    const jointTable=$('monitor-joint-body')?.closest('.table-scroll');
+    if(jointTable && jointTable.dataset.observedJoint!==name)jointTable.dataset.observedJoint=name;
     if(!values.length){
         canvas.studioHistory=null;
         studioObservationFrame(canvas,null);
