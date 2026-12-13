@@ -1,29 +1,29 @@
-/* SerialArm Studio Workbench, using the original template type, palette and tree */
+/* Rose actions, apricot work surfaces and separate chart / hardware semantics. */
 html:root[data-theme]:is(.dark,.light){
- --rose:#e8a9c251;--amber:#eec39054;--canvas:#f5efed;
+ --rose:#e8a9c251;--amber:#f2ad7724;--canvas:#fff8f3;
  --brand-solid:#965a70;--brand-foreground:#874660;--brand-surface:#f2e5ea;
  --brand-border:#d6adbd;--focus-ring:#bd7891;--solid-foreground:#fff;
- --brand-hover:#81455e;--page-bg:#faf7f3;--surface:#fffdf9;
- --soft:#f2ede7;--sidebar:#f8f5f0;--ink:#292b31;
- --second:#514a4b;--muted:#665e59;--line:#66515132;
- --divide:#6447431d;--rail:#e7dfda;--hover:#efe7e4;
- --float:#fffdf9f5;--sky:#f8f9f9;--success:#277253;
+ --brand-hover:#81455e;--page-bg:#fff9f3;--surface:#fffdf9;
+ --soft:#fff5ec;--tune:#fff0e6;--sidebar:#fff7ef;--ink:#38232f;
+ --second:#654437;--muted:#76523e;--line:#90554438;
+ --divide:#944e3724;--rail:#f4dccd;--hover:#f8e7de;
+ --float:#fffdf9f5;--sky:var(--viz-canvas);--success:#236e4a;
  --danger:#b33930;--shadow:0 1px 2px #4c303108,0 4px 12px #35233108;--pop-shadow:0 2px 4px #4122210b,0 13px 42px #21172024;
  --out:var(--motion-ease);--spring:linear(0,.34 9%,.8 18%,1.07 27%,1.13 36%,1.08 45%,1.018 57%,.986 70%,.995 85%,1);--window-gap:13px;
- --paper:color-mix(in srgb,var(--surface) 57%,transparent);--horizon:#e9eaea;--edge:#60434c17;
+ --paper:color-mix(in srgb,var(--surface) 57%,transparent);--horizon:#faeadd;--edge:#974e3828;
  --card-shadow:0 0 0 .7px #57333c12,inset 0 0 0 1px #ffffff69,0 2px 7px #432c3206;--brand-active:#71364e;
 }
 html:root.dark[data-theme=dark]{
- --rose:#77405d59;--amber:#73553644;--canvas:#211f22;
- --brand-solid:#deaaba;--brand-foreground:#efbdcd;--brand-surface:#503943;
- --brand-border:#895f73;--focus-ring:#e0aabf;--solid-foreground:#252128;
- --brand-hover:#e6b8c8;--page-bg:#1c1b1f;--surface:#292729;
- --soft:#343235;--sidebar:#212220;--ink:#f1edec;
- --second:#d7d1d1;--muted:#beb6b6;--line:#f7e7df32;
- --divide:#fff4ef1a;--rail:#464944;--hover:#ffffff10;
- --float:#302e30fa;--sky:#2c3034;--success:#83d0ac;
+ --rose:#77405d59;--amber:#ad694922;--canvas:#2a1d23;
+ --brand-solid:#e6abbf;--brand-foreground:#f1bed0;--brand-surface:#503041;
+ --brand-border:#895f73;--focus-ring:#e0aabf;--solid-foreground:#371625;
+ --brand-hover:#e6b8c8;--page-bg:#24191f;--surface:#312127;
+ --soft:#33242a;--tune:#3b2929;--sidebar:#2a1c22;--ink:#fff4ec;
+ --second:#f4d5c0;--muted:#ecc4a4;--line:#edb2944a;
+ --divide:#f6c1a127;--rail:#5d3b38;--hover:#523336;
+ --float:#312127fa;--sky:var(--viz-canvas);--success:#8adbb5;
  --danger:#ff9383;--shadow:0 2px 6px #0c0a0e16;--pop-shadow:0 16px 50px #0006;
- --horizon:#41464b;--edge:#fff3e917;--paper:#312d307a;
+ --horizon:#402929;--edge:#efb48e38;--paper:#40283299;
  --card-shadow:0 0 0 .6px #efd8e31c,inset 0 0 0 .6px #ffffff0d;--brand-active:#f5cdda;
 }
 body::before{background:
@@ -68,7 +68,7 @@ html:root[data-theme]:is(.dark,.light){
  --body:var(--studio-ui-font);--mono:var(--studio-mono-font);
  --text-primary:var(--ink);--text-secondary:var(--second);--text-muted:var(--muted);--text-dim:var(--muted);--text:var(--ink);
  --border-default:var(--line);--border-strong:color-mix(in srgb,var(--ink) 24%,transparent);--border-subtle:var(--edge);--control-border:var(--line);
- --bg-subtle:var(--soft);--bg-active:var(--brand-surface);--bg-elevated:var(--surface);--bg-hover:color-mix(in srgb,var(--ink) 5%,transparent);
+ --bg-subtle:var(--soft);--bg-active:var(--brand-surface);--bg-elevated:var(--surface);--bg-hover:var(--hover);
  --input-bg:color-mix(in srgb,var(--surface) 45%,transparent);--input:var(--input-bg);--card-bg:var(--paper);--card:var(--paper);
  --titlebar-bg:var(--page-bg);--sidebar-bg:var(--sidebar);--choice-fill:var(--surface);--control-border-hover:var(--brand-foreground);--accent-text:var(--brand-foreground);
  --primary-on:var(--solid-foreground);--primary:var(--brand-solid);--nav-active-bg:var(--brand-surface);--nav-active-text:var(--brand-foreground);--nav-active-fg:var(--brand-foreground);
@@ -78,6 +78,9 @@ html:root[data-theme]:is(.dark,.light){
  --regular:14px;--small:12px;--medium:500;--bold:600;font:14px/1.5 var(--body);font-variant-numeric:tabular-nums
 }
 html[data-theme]{background:var(--page-bg)}
+/* Both narrow and docked response panels use the same tuning surface. */
+#page .response-workflow .response-draft-strip,.response-stage-settings > .response-draft-strip{--subtle:var(--tune);background:var(--tune)}
+#page .response-workflow .response-draft-strip{padding:14px;border:1px solid var(--line);border-radius:10px}
 body{isolation:isolate}
 body::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:-1}
 html[data-theme] :is(body,#app,.shell.app,.shell .body,.shell .content,.content-wrap,.studio-page,.studio-page-body,.onboarding-body){background:transparent}
@@ -483,3 +486,20 @@ html[data-theme] #profile-picker {background:var(--surface);color:var(--ink)}
 }
 html[data-reduce-motion=true] .operation-spinner {animation:none}
 @media(prefers-reduced-motion:reduce){.operation-spinner {animation:none}}
+
+/* Keep the live parking controls distinct from the ordinary blocking indicator. */
+#operation-overlay:has(> dialog[open]) > .operation-progress {display:none}
+#operation-safety-actions {width:min(500px,calc(100vw - 40px));padding:clamp(16px,3vw,24px);scrollbar-gutter:auto;box-shadow:var(--pop-shadow);cursor:default}
+#operation-safety-actions::backdrop {background:transparent}
+#operation-safety-actions header {display:flex;align-items:center;gap:12px}
+#operation-safety-actions h3 {margin:0;font-size:17px;overflow-wrap:anywhere;text-wrap:balance}
+#operation-safety-actions .operation-spinner {display:block;width:20px;height:20px}
+#operation-parking-stage {margin:10px 0 20px;color:var(--second);overflow-wrap:anywhere}
+#operation-parking-stage:has(+ [hidden]) {margin-bottom:0}
+#operation-safety-actions .parking-interrupt {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#operation-safety-actions footer {margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:12px}
+#operation-safety-actions .hint {margin:0;color:var(--muted);overflow-wrap:anywhere}
+#operation-safety-actions .button {min-height:38px;height:auto;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:470px) {
+    #operation-safety-actions .parking-interrupt,#operation-safety-actions footer {display:grid;grid-template-columns:minmax(0,1fr)}
+}

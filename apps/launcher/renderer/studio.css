@@ -1,4 +1,4 @@
-/* SerialArm: Proof neutral surfaces, WeChat-green actions and real Maple CN Italic. */
+/* SerialArm Studio typography and interaction. */
 /* Alias the real Italic faces as the application's face, including controls and logs.
    The glyphs are native Maple Italic; no synthetic slant is requested. */
 @font-face { font-family:"SerialArm Maple Italic"; src:url("fonts/maple-mono-cn-italic.woff2") format("woff2"); font-weight:100 449; font-style:normal; font-display:swap; }
@@ -136,6 +136,21 @@ input, select, textarea { font-size:14px; border-radius: 6px; line-height: 1.5; 
 :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]),textarea) { min-width:0; padding:6px 10px; border:1px solid var(--control-border); border-radius:var(--control-radius); background:var(--input); color:var(--text); font-family:inherit; font-size:14px; line-height:1.5; }
 :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden])) { height: 34px; }
 .field input, .field select, .profile-edit-table input { height:36px; border-radius:var(--control-radius); border-color:var(--control-border); font-size:14px; }
+/* The two model sliders already draw their own zero-centred ranges. */
+@media (forced-colors:none) {
+  :where(input[type=range]:not(#refRange,.model-joint-slider input)) {
+    appearance:none; height:20px; padding:0; background:transparent; overflow:clip; cursor:pointer;
+  }
+  :where(input[type=range]:not(#refRange,.model-joint-slider input))::-webkit-slider-runnable-track {
+    height:4px; background:var(--rail); border-radius:4px;
+  }
+  :where(input[type=range]:not(#refRange,.model-joint-slider input))::-webkit-slider-thumb {
+    appearance:none; width:14px; height:14px; margin-top:-5px; border-radius:50%; background:var(--brand-solid);
+    /* Clip the leading fill at the input edge so pointer and script updates need no JS sync. */
+    border-image:linear-gradient(to right,var(--brand-solid) 50%,transparent 0) 0 1 / 5px 100vw / 0 100vw;
+  }
+  :where(input[type=range]:not(#refRange,.model-joint-slider input)):disabled { opacity:.55; cursor:not-allowed; }
+}
 /* Native semantics and events, explicit rendering; switches keep their own track. */
 input:is([type=checkbox],[type=radio]):not(.parameter-switch input) {
   appearance:none; -webkit-appearance:none; display:inline-grid; place-content:center;
@@ -631,8 +646,14 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 .graphics-current-mode strong { font-weight: 550; color: var(--text); }
 .graphics-mode-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .graphics-mode-option { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px; border: .5px solid var(--line); border-radius: 8px; background:var(--input); color:var(--text); text-align:left; }
-.graphics-mode-option:not(:disabled):hover { background: var(--hover); }
-.graphics-mode-option.active .graphics-mode-check { color:var(--brand-foreground); }
+.graphics-mode-option:not(:disabled):hover { background:var(--segment-hover,var(--hover)); }
+.graphics-mode-option.active {
+  --segment-hover:var(--brand-hover);
+  --segment-pressed:var(--brand-active);
+  background:var(--brand-solid); color:var(--solid-foreground); border-color:transparent;
+}
+.graphics-mode-option.active :is(.graphics-mode-check,.graphics-mode-description) { color:inherit; }
+.graphics-mode-options[data-studio-segmented] > .studio-segment-indicator { background:transparent; }
 .graphics-mode-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; font-size:12px; }
 .graphics-mode-title strong { font-weight: 550; }
 .graphics-mode-check { display: inline-flex; color: var(--accent-text); visibility: hidden; }

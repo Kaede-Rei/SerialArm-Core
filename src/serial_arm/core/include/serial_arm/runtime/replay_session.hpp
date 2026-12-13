@@ -100,6 +100,7 @@ public:
     std::size_t completed{};
     Frame requested;
     bool sent{};
+    const char* timing_interruption{};
     bool active() const {return substate!="completed" && substate!="failed" && substate!="cancelled";}
     void fail(std::string why){substate="failed";reason=std::move(why);}
     void cancel(){substate="cancelled";reason="operator_cancelled";}
@@ -169,6 +170,11 @@ public:
         }
         if(overdue_)substate="cycle_overrun_hold";
         const bool hold=at_boundary_ || soft_paused_ || overdue_;
+        // Latch deviations from the recorded clock separately from planned holds.
+        if(!timing_interruption && plan->timing_policy=="recorded") {
+            if(overdue_)timing_interruption="cycle_overrun_hold";
+            else if(soft_paused_ || ramp_.changing() || ramp_.target==0)timing_interruption="tracking_recovery";
+        }
         replay_scaled_state(requested.state,hold?0:ramp_.alpha(ramp_.elapsed),hold?0:ramp_.rate(ramp_.elapsed),
                             hold?0:ramp_.acceleration(ramp_.elapsed));
         sent=true;

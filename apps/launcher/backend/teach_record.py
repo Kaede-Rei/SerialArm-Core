@@ -57,6 +57,27 @@ def checked_events(events, count):
     return sorted(events, key=lambda e: (e['first'],e['visit']))
 
 
+def composition_events(visits, algorithm, axes):
+    """One ordered visit per waypoint, even for repeated poses."""
+    if algorithm not in ('stop', 'smooth') or not isinstance(visits, list) or not 2 <= len(visits) <= MAX_ROWS:
+        raise ValueError('请选择组合算法并加入至少两个姿态')
+    events = []
+    for i, item in enumerate(visits):
+        if not isinstance(item, dict):
+            raise ValueError(f'姿态 {i+1} 数据无效')
+        name, q = item.get('name'), item.get('q')
+        stop, dwell = item.get('stop', False), item.get('dwell_s', 0)
+        if (not isinstance(name, str) or not name.strip() or not isinstance(q, list) or len(q) != axes
+                or not all(type(x) in (float, int) and math.isfinite(x) for x in q)
+                or type(stop) is not bool or type(dwell) not in (float, int) or not math.isfinite(dwell) or dwell < 0):
+            raise ValueError(f'姿态 {i+1} 名称、关节值或驻留时间无效')
+        kind = 'dwell' if dwell else 'stop' if stop else 'waypoint'
+        events.append(dict(id=item.get('id'), visit=i+1, first=i, last=i, type=kind, duration_s=dwell))
+    if all(item['q'] == visits[0]['q'] for item in visits):
+        raise ValueError('请加入至少两个不同的姿态')
+    return checked_events(events, len(visits))
+
+
 def digest(path):
     result=hashlib.sha256()
     with Path(path).open('rb') as f:
@@ -186,9 +207,20 @@ def update_summary(folder,meta, *, check_hashes=False, detect=False):
     if meta.get('format_version')==2:
         meta['sha256']=hashes
         identity=[hashes,meta['input_type'],meta['units'],meta.get('pause_policy'),meta.get('events',[]),meta.get('pause_detection')]
+        if 'visits' in meta:
+            visits = meta['visits']
+            if meta['input_type'] != 'waypoints' or meta.get('kind','general') != 'general':
+                raise ValueError('姿态组合只能用于普通路点轨迹')
+            events = composition_events(visits, meta.get('algorithm'), len(meta['units']))
+            if [item['q'] for item in visits] != q or events != meta.get('events'):
+                raise ValueError('姿态组合与路点文件或驻留设置不一致')
+            identity.extend([meta['algorithm'], visits])
         meta['content_revision']=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
 def summary(meta):
+    edits = any(e.get('type') == 'remove_pause' or
+                (e.get('type') == 'dwell' and e.get('origin') != 'pause_candidate' and e.get('last') != e.get('first'))
+                for e in meta.get('events', []) if isinstance(e, dict))
     return {**{k:v for k,v in meta.items() if k not in ('events','timing','sha256','pause_detection')},
-            'event_count':len(meta.get('events',[])), 'time_source':meta.get('time_source','nominal')}
+            'timing_edited':edits, 'event_count':len(meta.get('events',[])), 'time_source':meta.get('time_source','nominal')}

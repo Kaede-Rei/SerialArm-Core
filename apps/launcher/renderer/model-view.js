@@ -1,4 +1,7 @@
 import * as THREE from './vendor/three/build/three.module.js';
+import {Line2} from './vendor/three/jsm/lines/Line2.js';
+import {LineGeometry} from './vendor/three/jsm/lines/LineGeometry.js';
+import {LineMaterial} from './vendor/three/jsm/lines/LineMaterial.js';
 import {OrbitControls} from './vendor/three/jsm/controls/OrbitControls.js';
 import {GLTFLoader} from './vendor/three/jsm/loaders/GLTFLoader.js';
 import {SmoothModelZoom} from './model-camera-zoom.mjs';
@@ -306,12 +309,16 @@ export class SerialArmModelView {
     if (this.disposed || !this.renderer) return;
     const style=getComputedStyle(document.documentElement);
     const token=(name,fallback)=>style.getPropertyValue(name).trim()||fallback;
-    const colors={canvas:token('--viz-canvas','#f8f6ef'),grid:token('--viz-grid','rgba(23,63,52,.065)'),
-      label:token('--card-bg','#fffdf7'),ink:token('--text-primary','#17372f'),
+    const colors={canvas:token('--viz-canvas','#fffbf7'),grid:token('--viz-grid','rgba(145,79,53,.11)'),
+      label:token('--card-bg','#fffdf9'),ink:token('--text-primary','#38232f'),
       reference:token('--viz-reference','#6254a5'),estimated:token('--viz-estimated','#14756d')};
     const signature=JSON.stringify(colors);
     if(signature===this.themeSignature)return;
     this.themeColors=colors;this.themeSignature=signature;
+    if (this.teachTrace) {
+      const data=this.teachTrace.data;
+      this.setTeachTrace(null); this.setTeachTrace(data);
+    }
     this.renderer.setClearColor(colors.canvas,this.referenceDisplay?0:1);
     // CSS grid tokens include alpha; keep it on the existing material rather
     // than letting Three discard the alpha while parsing a Color.
@@ -589,10 +596,10 @@ export class SerialArmModelView {
     let arrow=null;
     if(movable){
       const axis=new THREE.Vector3(...(joint.axis||[1,0,0])).normalize().transformDirection(transform);
-      arrow=new THREE.ArrowHelper(axis,position,joint.controlled?0.16:0.11,joint.controlled?0xff9f1a:0x8b93a3,0.045,0.025);
+      arrow=new THREE.ArrowHelper(axis,position,joint.controlled?0.16:0.11,joint.controlled?0xff9f1a:0xb1755e,0.045,0.025);
       arrow.userData.layer='jointAxes'; arrow.userData.ownerKind='joints'; arrow.userData.ownerName=joint.name; this.root.add(arrow);
     }
-    const color=joint.controlled?0xff9f1a:(movable?0x8b93a3:0xb0b6c2);
+    const color=joint.controlled?0xff9f1a:(movable?0xb1755e:0xd3a48b);
     const origin=new THREE.Mesh(new THREE.SphereGeometry(movable?0.008:0.006,14,10),new THREE.MeshBasicMaterial({color,depthTest:false})); origin.position.copy(position); origin.userData.layer='jointAxes'; origin.userData.ownerKind='joints'; origin.userData.ownerName=joint.name; this.root.add(origin);
     const label=this.makeLabel(joint.name,[0,0,0]); label.userData.ownerKind='joints'; label.userData.ownerName=joint.name; label.position.copy(position).add(new THREE.Vector3(0.025,0.025,0.025)); this.root.add(label); this.jointAxes.push({joint,arrow,origin,label});
   }
@@ -664,8 +671,127 @@ export class SerialArmModelView {
     return true;
   }
 
+  // Geometry is created once per reviewed plan. The cursor shares the exact
+  // tool frame used by the ghost, including the optional tool and station mount.
+  setTeachTrace(trace) {
+    if (this.teachTrace?.data === trace) return;
+    if (this.teachTrace) {
+      const {group} = this.teachTrace;
+      group.removeFromParent();
+      disposeObject(group);
+      this.teachTrace = null;
+      this.requestRender();
+    }
+    if (!trace || this.disposed || !this.modelLoaded || !trace.points.length) return;
+    const group = new THREE.Group();
+    group.name = 'teach-tcp-path';
+    if (this.payload?.activeMount) group.applyMatrix4(originMatrix(this.payload.activeMount));
+    const color = this.themeColors.reference;
+    const positions = [];
+    for (const [,x,y,z] of trace.points) {
+      const i = positions.length;
+      if (!i || x!==positions[i-3] || y!==positions[i-2] || z!==positions[i-1]) positions.push(x,y,z);
+    }
+    if (positions.length >= 6) {
+      const geometry = new LineGeometry().setPositions(positions);
+      const pen = new LineMaterial({color,linewidth:2,dashed:true,transparent:true,depthTest:false,depthWrite:false});
+      const path = new Line2(geometry,pen);
+      path.computeLineDistances();
+      geometry.computeBoundingSphere();
+      const unit = THREE.MathUtils.clamp(geometry.boundingSphere.radius/105,.00015,.01);
+      pen.dashSize=6*unit; pen.gapSize=4*unit;
+      path.renderOrder=30;
+      group.add(path);
+    }
+    const bead = new THREE.SphereGeometry(.0045,12,10);
+    const fill = new THREE.MeshBasicMaterial({color,transparent:true,depthTest:false,depthWrite:false});
+    const cursor = new THREE.Mesh(bead,fill);
+    cursor.name='teach-tcp-cursor'; cursor.renderOrder=33; cursor.visible=false;
+    group.add(cursor);
+    const markers = new Map();
+    let index=0;
+    for (const visit of trace.visits || []) {
+      // The trace serializes fewer digits than the plan. Both lists run in
+      // playback order, including reverse passes and repeated visits.
+      const time=visit.time_s, epsilon=1e-11*Math.max(1,time);
+      while (index<trace.points.length && trace.points[index][0]<time-epsilon) ++index;
+      if (index===trace.points.length || Math.abs(trace.points[index][0]-time)>epsilon) continue;
+      const xyz=trace.points[index].slice(1);
+      const key=xyz.map(n=>Math.round(n*1e5)).join(',');
+      if (!markers.has(key)) markers.set(key,{xyz,labels:[]});
+      const i=visit.source_index;
+      markers.get(key).labels.push(i<26?String.fromCharCode(65+i):String(i+1));
+    }
+    for (const {xyz,labels} of markers.values()) {
+      const mark = new THREE.Mesh(bead,fill);
+      mark.scale.setScalar(.63); mark.position.set(...xyz); mark.renderOrder=31;
+      group.add(mark);
+      // Bound texture allocation for large imported sequences.
+      if (markers.size>64) continue;
+      const canvas=document.createElement('canvas');
+      const label=labels.length>4 ? labels.slice(0,3).join('·')+'…' : labels.join('·');
+      canvas.width=24+label.length*23; canvas.height=54;
+      const ctx=canvas.getContext('2d');
+      ctx.fillStyle=color; ctx.beginPath(); ctx.roundRect(0,0,canvas.width,54,15); ctx.fill();
+      ctx.font='bold 32px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+      ctx.fillStyle=this.themeColors.canvas; ctx.fillText(label,canvas.width/2,28);
+      const map=new THREE.CanvasTexture(canvas);
+      map.colorSpace=THREE.SRGBColorSpace;
+      const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map,depthTest:false,depthWrite:false,sizeAttenuation:false}));
+      sprite.position.set(...xyz); sprite.center.set(.5,-.28);
+      sprite.scale.set(.029*canvas.width/54,.029,1); sprite.renderOrder=32;
+      group.add(sprite);
+    }
+    this.teachTrace={data:trace,group,cursor};
+    this.scene.add(group);
+    this.updateTeachCursor(this.ghostToolFrames);
+    this.requestRender();
+  }
+
+  updateTeachCursor(frames) {
+    if (!this.teachTrace) return;
+    const {cursor,data}=this.teachTrace;
+    const tool=frames?.get(data.tool_frame);
+    cursor.visible=!!tool;
+    if (tool) cursor.position.fromArray(data.offset_m).applyMatrix4(frameMatrix(tool));
+  }
+
+  // Keep recent measured segments separate from the immutable planned curve.
+  // No segment is inferred through a gap in the feedback stream.
+  appendMeasuredTcp(frames, time) {
+    const trace=this.teachTrace;
+    if (!trace?.data.session || !Number.isFinite(time)) return;
+    const tool=frames?.find(frame=>frame.name===trace.data.tool_frame);
+    if (!tool?.position?.every(Number.isFinite) || tool.position.length!==3) {
+      trace.last=null; return;
+    }
+    if (trace.last && time<=trace.last.time) return;
+    const p=new THREE.Vector3().fromArray(trace.data.offset_m).applyMatrix4(frameMatrix(tool));
+    const last=trace.last;
+    trace.last={time,p};
+    if (!last || time-last.time>.5 || last.p.distanceToSquared(p)<1e-14) return;
+    if (!trace.measured) {
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(8192*6),3).setUsage(THREE.DynamicDrawUsage));
+      const pen=new THREE.LineBasicMaterial({color:this.themeColors.estimated,transparent:true,depthTest:false,depthWrite:false});
+      const line=new THREE.LineSegments(geometry,pen);
+      line.frustumCulled=false; line.renderOrder=29;
+      trace.group.add(line);
+      trace.measured=geometry; trace.written=0;
+    }
+    const coords=trace.measured.attributes.position;
+    const start=trace.written%coords.count;
+    last.p.toArray(coords.array,start*3);
+    p.toArray(coords.array,start*3+3);
+    coords.addUpdateRange(start*3,6); coords.needsUpdate=true;
+    trace.written+=2;
+    trace.measured.setDrawRange(0,Math.min(trace.written,coords.count));
+    this.requestRender();
+  }
+
   // Independent reference pose overlay; never changes the measured robot pose
   clearGhostPose() {
+    this.ghostToolFrames=null; this.updateTeachCursor(null);
     this.ghostLinkGroups.clear();
     if(!this.ghostRoot)return;
     this.scene.remove(this.ghostRoot);
@@ -756,6 +882,7 @@ export class SerialArmModelView {
       if(frame){group.matrix.copy(frameMatrix(frame));if(placement)group.matrix.premultiply(placement);visible++;}
     }
     this.ghostRoot.visible=visible>0;
+    this.ghostToolFrames=frames; this.updateTeachCursor(frames);
     this.refreshVisibility();
   }
 
@@ -988,7 +1115,7 @@ export class SerialArmModelView {
         }
       });
     }
-    for(const entry of this.jointAxes){const selected=entry.joint.name===name;if(entry.arrow){entry.arrow.setColor(new THREE.Color(selected?0xffd166:(entry.joint.controlled?0xff9f1a:0x8b93a3)));entry.arrow.setLength(selected?0.21:(entry.joint.controlled?0.16:0.11),selected?0.055:0.045,selected?0.032:0.025);}entry.origin.scale.setScalar(selected?1.6:1);}
+    for(const entry of this.jointAxes){const selected=entry.joint.name===name;if(entry.arrow){entry.arrow.setColor(new THREE.Color(selected?0xffd166:(entry.joint.controlled?0xff9f1a:0xb1755e)));entry.arrow.setLength(selected?0.21:(entry.joint.controlled?0.16:0.11),selected?0.055:0.045,selected?0.032:0.025);}entry.origin.scale.setScalar(selected?1.6:1);}
     this.refreshVisibility();
   }
 
@@ -1216,7 +1343,7 @@ export class SerialArmModelView {
     this.referenceDisplay?.detach();
     this.modelGeneration++;
     this.poseFrames=null;this.totalComVisual=null;this.interferenceLinks=null;
-    this.clearGhostPose();
+    this.setTeachTrace(null); this.clearGhostPose();
     this.disposeGeometryPreparation();
     disposeObject(this.root);
     this.scene.remove(this.root); this.root=new THREE.Group(); this.scene.add(this.root); this.linkGroups.clear(); this.frameHelpers.clear(); this.jointAxes=[]; this.effectiveGroups=[]; this.labels=[]; this.comparisonGroups=[]; this.objectVisibility={links:new Map(),linkFrames:new Map(),joints:new Map()}; this.comGroup=new THREE.Group(); this.root.add(this.comGroup);
@@ -1233,7 +1360,7 @@ export class SerialArmModelView {
     this.controls?.dispose(); this.cameraTools?.remove(); this.cameraHint?.remove();
     this.canvas?.removeEventListener('webglcontextcreationerror', this.onCreationError);
     this.canvas?.removeEventListener('webglcontextlost', this.onContextLost);
-    this.clearGhostPose(); this.disposeGeometryPreparation(); disposeObject(this.scene); this.scene?.clear();
+    this.setTeachTrace(null); this.clearGhostPose(); this.disposeGeometryPreparation(); disposeObject(this.scene); this.scene?.clear();
     this.root?.clear(); this.linkGroups?.clear(); this.frameHelpers?.clear();
     this.jointAxes = []; this.effectiveGroups = []; this.labels = []; this.comparisonGroups = [];
     this.modelLoaded = false; this.modelStatus = 'empty'; this.modelErrors = []; this.modelError = null; this.payload = null;

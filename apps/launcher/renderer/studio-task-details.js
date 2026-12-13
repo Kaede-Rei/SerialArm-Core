@@ -138,45 +138,28 @@ function studioRememberTaskScroll(root=$('page')) {
     });
 }
 function bindStudioTeachDetails(root) {
-    const panel=root.querySelector('.teach-replay-panel');if(!panel||panel.dataset.taskDetailsReady)return;
+    const panel=root.querySelector('.teach-replay-panel');
+    if (!panel || panel.dataset.taskDetailsReady) return;
     panel.dataset.taskDetailsReady='true';
-    const sections=[...panel.querySelectorAll(':scope > .workspace-section')];if(sections.length!==3)return;
-    const [recording,library,playback]=sections, selected=activeTrajectoryRecord();
-    const heading=document.createElement('div');heading.className='task-record-heading';
-    const back=document.createElement('button');back.type='button';back.className='button';back.textContent=busyText('返回轨迹列表','Back to trajectories');
-    const title=document.createElement('h3');title.textContent=selected?.name||busyText('记录详情','Record details');heading.append(back,title);
-    const detail=document.createElement('section');detail.className='teach-record-detail';
-    const list=library.querySelector('.teach-trajectory-list'), timeline=library.querySelector('.teach-timeline');
-    const selectedPath=selected?.directory && timeline?.previousElementSibling?.matches('.teach-storage-location')?timeline.previousElementSibling:null;
-    const detailActions=document.createElement('div');detailActions.className='workspace-actions';
-    for(const id of ['teach-export','teach-rename','teach-delete']){const action=library.querySelector(`#${id}`);if(action)detailActions.append(action);}
-    detail.append(heading);if(selectedPath)detail.append(selectedPath);detail.append(detailActions);detail.append(playback);panel.append(detail);
-    const preview=document.createElement('section');preview.className='teach-record-preview';
-    const previewTitle=document.createElement('h3');previewTitle.textContent=selected?.name||busyText('轨迹预览','Trajectory preview');preview.append(previewTitle);
-    const previewInfo=document.createElement('p');previewInfo.className='hint';previewInfo.textContent=selected?`${Number(selected.duration_s).toFixed(1)} s · ${selected.samples} ${busyText('点','samples')}`:busyText('选择轨迹可离线预览，连接工作台后可载入回放','Select a trajectory to preview it offline, then connect the workspace to load it for playback');preview.append(previewInfo);
-    if(selected || list.querySelector('[data-teach-select]')){
-        const split=document.createElement('div');split.className='teach-record-browser';list.before(split);split.append(list,preview);
-    }
-    const identity=studioTaskViewKey('teach-detail'), selectionKey=identity+':selected';
-    if(selected&&studioTaskViewState.get(selectionKey)!==selected.id)studioTaskViewState.set(identity,false);
-    studioTaskViewState.set(selectionKey,selected?.id||'');
-    const showDetail=show=>{
-        const key=identity+':'+(show?selected?.id:'list');
+    const preview=panel.querySelector('.teach-record-preview'),detail=panel.querySelector('.teach-record-detail');
+    const card=panel.querySelector('.teach-plan-card'),open=panel.querySelector('#teach-open-detail'),back=panel.querySelector('#teach-close-detail');
+    const selected=activeTrajectoryRecord(),identity=studioTaskViewKey('teach-detail');
+    function showDetail(show) {
+        const key=identity+':'+(show?selected.id:'list');
         window.serialArmStudio?.prepareContentChange(panel,key);
-        library.hidden=show;
+        preview.hidden=show;
         detail.hidden=!show;
-        recording.hidden=show;
-        if(timeline)(show?detail:preview).insertBefore(timeline,show?playback:preview.querySelector('button'));
-        studioTaskViewState.set(identity,show);
+        if(open)open.hidden=show;
+        if(show)detail.append(card);
+        else preview.append(card);
+        studioTaskViewState.set(identity,show?selected.id:null);
         window.serialArmStudio?.finishContentChange(panel,key);
-    };
-    back.onclick=()=>{showDetail(false);list?.querySelector('.selected')?.focus({preventScroll:true});};
-    if(selected){
-        const open=document.createElement('button');open.type='button';open.className='button';open.textContent=busyText('打开所选记录详情','Open selected record');open.onclick=()=>showDetail(true);preview.append(open);
     }
-    root.querySelectorAll('[data-teach-select]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
-    showDetail(!!selected&&(studioTaskViewState.get(identity)??false));
-    if(selected&&timeline)refreshTeachTimeline();
+    back.onclick=()=>{showDetail(false);open?.focus({preventScroll:true});};
+    if(open)open.onclick=()=>{showDetail(true);back.focus({preventScroll:true});};
+    root.querySelectorAll('[data-teach-select]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.delete(identity)));
+    showDetail(!!open && studioTaskViewState.get(identity)===selected.id);
+    if(selected)refreshTeachTimeline();
 }
 function studioCalibrationCaptureHtml(selected) {
     const trajectory = selected?.trajectory;

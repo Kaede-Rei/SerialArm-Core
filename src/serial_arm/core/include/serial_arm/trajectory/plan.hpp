@@ -20,10 +20,21 @@ struct Boundary {
     double required_dwell_s{};
 };
 
+struct PlanVisit {
+    std::size_t source_index{};
+    double time_s{}, dwell_s{};
+    bool stop{};
+};
+
 struct ReplayPlan {
     struct Data;
     std::shared_ptr<const Data> data;
-    std::string id, source, tool_frame;
+    std::string id, source, tool_frame, timing_policy, algorithm, time_source;
+    double rate{1}, base_motion_s{};
+    Eigen::Isometry3d tool_offset{Eigen::Isometry3d::Identity()};
+    // Absolute timestamps in first-pass order, including holds and both endpoints.
+    std::vector<double> trace_knots;
+    std::vector<PlanVisit> visits;
     double duration_s{}, motion_s{}, dwell_s{}, effort_ratio{}, tcp_speed_m_s{}, normal_acc_m_s2{};
     bool strict{}, reserve_known{}, friction_applied{};
     GeometryReport geometry;

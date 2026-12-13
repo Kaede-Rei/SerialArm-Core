@@ -4,12 +4,22 @@ import math
 from pathlib import Path
 import select
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
 
 from profiles import file_versions
 from teach_record import members
+
+
+def validate_rate(options, kind):
+    if not isinstance(options, dict):
+        raise ValueError('回放参数必须是对象')
+    rate = options.get('rate', 1)
+    lo, hi = (.05, 1.) if kind == 'contact_first' else (.2, 2.)
+    if type(rate) not in (int, float) or not math.isfinite(rate) or not lo <= rate <= hi:
+        raise ValueError(f'回放倍率必须在 {lo:.2f}× 至 {hi:.2f}× 之间')
 
 
 class TeachPreview:
@@ -46,15 +56,25 @@ class TeachPreview:
             raise ValueError(result.get('error') or '轨迹生成失败')
         return result
 
-    def prepare(self, inspector, library, native, config, record_id, options, session, root):
+    def prepare(self, inspector, library, native, config, record_id, options, session, root, draft=None):
         self.close()
         info = inspector.inspect(config)
         scope = library.scope(info, root)
+        if draft is not None:
+            validate_rate(options, 'general')
+            if record_id != 'pose-draft' or not isinstance(draft, dict) or draft.get('algorithm') != options.get('algorithm'):
+                raise ValueError('组合草稿和生成选项不一致')
+            # The probe retains the immutable plan in memory after preparation.
+            with tempfile.TemporaryDirectory(prefix='serialarm-poses-') as tmp:
+                meta = library.write_waypoints(Path(tmp), scope, '', draft)
+                return self._prepare(inspector, native, info, Path(tmp), meta, record_id, options, session, offline=True)
         directory, meta = library.ensure(scope, record_id)
-        if not isinstance(options, dict):
-            raise ValueError('轨迹预览参数无效')
+        validate_rate(options, 'general')
+        return self._prepare(inspector, native, info, directory, meta, record_id, options, session, offline=not session)
+
+    def _prepare(self, inspector, native, info, directory, meta, record_id, options, session, *, offline):
         try:
-            if session:
+            if not offline:
                 result = native.request('teach_replay_prepare', {'options': options, 'directory': str(directory)},
                                         timeout=60, expected_session=session)
             else:
@@ -73,23 +93,25 @@ class TeachPreview:
                 raise ValueError('Core 未返回有效的轨迹计划和时长')
             self.plan_id, self.session, self.record_id = result['plan_id'], session, record_id
             return {**result, 'id': record_id, 'joint_names': meta['scope']['joints'],
-                    'preview_context': 'native' if session else 'offline'}
+                    'preview_context': 'offline' if offline else 'native'}
         except Exception:
             self.close()
             raise
 
-    def sample(self, native, record_id, plan_id, time_s, session, *, executing=False):
+    def sample(self, native, record_id, plan_id, time_s, session, *, executing=False, trace=False):
         if not executing and (not self.plan_id or (record_id, plan_id, session) != (self.record_id, self.plan_id, self.session)):
             raise ValueError('轨迹计划或设备连接已经改变，请重新生成预览')
-        if isinstance(time_s, bool) or not isinstance(time_s, (int, float)) or not math.isfinite(time_s) or time_s < 0:
+        if not trace and (type(time_s) not in (int, float) or not math.isfinite(time_s) or time_s < 0):
             raise ValueError('轨迹预览时间无效')
-        if session:
-            result = native.request('teach_replay_sample', {'plan_id': plan_id, 'time_s': time_s}, timeout=5, expected_session=session)
+        timeout = 15 if trace else 5
+        if executing or self.process is None:
+            query = {'trace': True} if trace else {'time_s': time_s}
+            result = native.request('teach_replay_sample', {'plan_id': plan_id, **query}, timeout=timeout, expected_session=session)
         else:
             try:
-                self.process.stdin.write(format(float(time_s), '.17g') + '\n')
+                self.process.stdin.write('trace\n' if trace else format(float(time_s), '.17g') + '\n')
                 self.process.stdin.flush()
-                result = self._read(5)
+                result = self._read(timeout)
             except Exception:
                 self.close()
                 raise
@@ -116,8 +138,7 @@ class ReplaySource:
 
 
 def replay_options(kind, options):
-    if not isinstance(options, dict):
-        raise ValueError('回放参数必须是对象')
+    validate_rate(options, kind)
     options = dict(options)
     if kind == 'contact_first':
         action = options.pop('kind', None)

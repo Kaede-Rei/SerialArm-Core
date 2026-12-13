@@ -4,6 +4,7 @@
 #include "serial_arm/runtime/joint_motion.hpp"
 #include "polynomial.hpp"
 #include "feed_law.hpp"
+#include "minimum_jerk.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -53,6 +54,7 @@ struct Cell {
 struct Block {
     std::vector<Cell> cells;
     std::shared_ptr<const Geometry> geometry;
+    std::vector<double> sample_times;
     std::size_t first{}, last{};
     double duration() const { return cells.back().end; }
     Frame at(double t) const {
@@ -66,6 +68,10 @@ struct Block {
         out.state = it->at(u, dt);
         out.source_index =
             geometry ? geometry->source_index(polynomial::eval(it->station, u)) : (u >= 1 ? it->last : it->first);
+        if (!sample_times.empty()) {
+            auto sample = std::upper_bound(sample_times.begin(), sample_times.end(), t);
+            out.source_index = first + (sample == sample_times.begin() ? 0 : std::size_t(sample - sample_times.begin() - 1));
+        }
         if (t <= 0)
             out.source_index = first;
         if (t >= duration())
@@ -302,8 +308,8 @@ Block timed_block(const Record &r, std::size_t first, std::size_t last) {
                 if (r.accelerations.empty())
                     cell.q.push_back({a, a + va / 3, z - vz / 3, z});
                 else
-                    cell.q.push_back({a, a + va / 5, a + 2 * va / 5 + r.accelerations[i][j] * dt * dt / 20,
-                                      z - 2 * vz / 5 + r.accelerations[i + 1][j] * dt * dt / 20, z - vz / 5, z});
+                    cell.q.push_back(feed_detail::quintic(a, z, r.velocities[i][j], r.accelerations[i][j],
+                                                          r.velocities[i + 1][j], r.accelerations[i + 1][j], dt).station);
             }
         }
         b.cells.push_back(std::move(cell));
@@ -311,13 +317,197 @@ Block timed_block(const Record &r, std::size_t first, std::size_t last) {
     return b;
 }
 
+// Fit time, not station. All boundaries and marked visits retain the original
+// timestamps. An omitted sample is allowed only inside the same-time envelope.
+Block spline_block(const teach_record::Rows &rows, const std::vector<double> &t,
+                   const std::vector<std::size_t> &indices, std::size_t first) {
+    Record knots;
+    for (auto i : indices) {
+        knots.positions.push_back(rows[i]);
+        knots.times_s.push_back(t[i]);
+    }
+    minimum_jerk(knots);
+    auto block = timed_block(knots, 0, indices.size() - 1);
+    block.first = first;
+    block.last = first + rows.size() - 1;
+    for (std::size_t i = 0; i < block.cells.size(); ++i) {
+        block.cells[i].first = first + indices[i];
+        block.cells[i].last = first + indices[i + 1];
+    }
+    return block;
+}
+
+Block recorded_block(const teach_record::Rows &rows, const std::vector<double> &time,
+                     std::vector<std::size_t> knots, std::size_t first, Dynamics &model,
+                     const GeometryOptions &geo, GeometryReport &report) {
+    const auto &info = model.get_info();
+    const auto n = rows.front().size();
+    const JointVector zero(n);
+    double reach = info.fixed_base_tool_reach_m.value_or(0) + geo.tool_offset.translation().norm();
+    require(!geo.tcp_tolerance_m || info.fixed_base_tool_reach_m, "missing reach bound for recorded TCP tolerance");
+    for (std::size_t j = 0; j < n; ++j)
+        if (info.joint_types[j] == "prismatic") {
+            double travel = 0;
+            for (const auto &row : rows)
+                travel = std::max(travel, std::abs(row[j]));
+            reach += travel + geo.tolerance[j];
+        }
+    const auto pose = [&](const JointVector &q) -> Eigen::Isometry3d {
+        require(bool(model.update_state({q, zero, zero}, zero)), "recorded trajectory FK failed");
+        return model.get_tool_pose() * geo.tool_offset;
+    };
+    if (knots.empty() || knots.front() != 0)
+        knots.insert(knots.begin(), 0);
+    if (knots.back() != rows.size() - 1)
+        knots.push_back(rows.size() - 1);
+    auto fitted = rows;
+    std::size_t worst = 0;
+    double worst_ratio = 0;
+    // Insert at most one worst sample per failed interval and solve together.
+    // Bound the work on bad data; never turn an error into a timing change.
+    for (int iteration = 0; iteration < 32; ++iteration) {
+        auto block = spline_block(fitted, time, knots, first);
+        bool restored = false;
+        report = {};
+        report.position_certified = info.fixed_base_tool_reach_m.has_value();
+        std::vector<std::size_t> next{0};
+        worst_ratio = 0;
+        for (std::size_t k = 0; k < block.cells.size(); ++k) {
+            const auto &cell = block.cells[k];
+            const auto begin = knots[k], end = knots[k + 1];
+            const double dt = time[end] - time[begin];
+            double peak = 1 + 1e-10;
+            auto split = begin;
+            for (std::size_t i = begin; i < end; ++i) {
+                const double lo = (time[i] - time[begin]) / dt, hi = (time[i + 1] - time[begin]) / dt;
+                double ratio = 0, position = 0, angle = 0, left = 0, right = 0;
+                for (std::size_t j = 0; j < n; ++j) {
+                    auto error = polynomial::restrict_to(cell.q[j], lo, hi);
+                    // Elevating the measured linear chord to degree five is
+                    // exact, so subdivision bounds all times, not just knots.
+                    for (std::size_t a = 0; a < error.size(); ++a)
+                        error[a] -= rows[i][j] + (rows[i + 1][j] - rows[i][j]) * (a / 5.);
+                    const auto bounds = polynomial::bounds(error);
+                    const double e = std::max(std::abs(bounds.first), std::abs(bounds.second));
+                    ratio = std::max(ratio, e / geo.tolerance[j]);
+                    left = std::max(left, std::abs(error.front()) / geo.tolerance[j]);
+                    right = std::max(right, std::abs(error.back()) / geo.tolerance[j]);
+                    if (info.joint_types[j] == "prismatic")
+                        position += e;
+                    else {
+                        position += reach * e;
+                        angle += e;
+                    }
+                }
+                report.joint_ratio = std::max(report.joint_ratio, ratio);
+                report.position_bound_m = std::max(report.position_bound_m, position);
+                report.orientation_bound_rad = std::max(report.orientation_bound_rad, angle);
+                if (geo.tcp_tolerance_m)
+                    ratio = std::max(ratio, position / *geo.tcp_tolerance_m);
+                if (geo.orientation_tolerance_rad)
+                    ratio = std::max(ratio, angle / *geo.orientation_tolerance_rad);
+                if (ratio > worst_ratio) {
+                    worst = i;
+                    worst_ratio = ratio;
+                }
+                if (ratio > peak && end == begin + 1) {
+                    for (auto a : {begin, end})
+                        if (fitted[a] != rows[a]) {
+                            fitted[a] = rows[a];
+                            restored = true;
+                        }
+                }
+                if (ratio > peak && end > begin + 1) {
+                    peak = ratio;
+                    split = std::clamp(left > right ? i : i + 1, begin + 1, end - 1);
+                }
+            }
+            if (split != begin) {
+                // The worst residual often selects an isolated encoder spike.
+                // Only added knots receive a bounded, time-centred estimate.
+                // Preserve marked visits exactly and certify against raw data.
+                const double u = (time[split] - time[split - 1]) / (time[split + 1] - time[split - 1]);
+                for (std::size_t j = 0; j < n; ++j) {
+                    const double chord = rows[split - 1][j] + u * (rows[split + 1][j] - rows[split - 1][j]);
+                    const double delta = .5 * (chord - rows[split][j]);
+                    const double bound = .5 * geo.tolerance[j];
+                    fitted[split][j] += std::clamp(delta, -bound, bound);
+                }
+                next.push_back(split);
+            }
+            next.push_back(end);
+        }
+        if (worst_ratio <= 1 + 1e-10) {
+            block.sample_times = time;
+            for (std::size_t i = 0; i < rows.size(); ++i) {
+                const auto actual = pose(block.at(time[i]).state.q), expected = pose(rows[i]);
+                const double d = (actual.translation() - expected.translation()).norm();
+                const double a = Eigen::AngleAxisd(actual.linear().transpose() * expected.linear()).angle();
+                if (d > report.position_m) {
+                    report.position_m = d;
+                    report.worst_position_source = first + i;
+                }
+                if (a > report.orientation_rad) {
+                    report.orientation_rad = a;
+                    report.worst_orientation_source = first + i;
+                }
+            }
+            return block;
+        }
+        if (!restored && next.size() == knots.size())
+            break;
+        knots.swap(next);
+    }
+    throw std::runtime_error("recorded time-fit tolerance exceeded at source " + std::to_string(first + worst) +
+                             ".." + std::to_string(first + worst + 1) + ", error ratio " + std::to_string(worst_ratio));
+}
+
+Block waypoint_block(const teach_record::Rows &rows, std::size_t first, const Constraint &c, bool smooth) {
+    std::vector<double> times{0};
+    std::vector<std::size_t> knots{0};
+    for (std::size_t i = 1; i < rows.size(); ++i) {
+        double h = 0;
+        for (std::size_t j = 0; j < c.vel.size(); ++j) {
+            const double d = std::abs(rows[i][j] - rows[i - 1][j]);
+            h = std::max({h, 1.875 * d / c.vel[j], std::sqrt(10 * d / (std::sqrt(3.) * c.acc[j]))});
+            if (!c.jerk.empty())
+                h = std::max(h, std::cbrt(60 * d / c.jerk[j]));
+        }
+        require(h > 0 && std::isfinite(h), "invalid waypoints interval at source " + std::to_string(first + i));
+        times.push_back(times.back() + h);
+        knots.push_back(i);
+    }
+    // A two-knot spline is exactly 10u^3 - 15u^4 + 6u^5. In stop mode
+    // the caller cuts at every visit, so every segment has this shape.
+    auto block = spline_block(rows, times, knots, first);
+    if (smooth)
+        for (const auto &cell : block.cells) {
+            double travel = 0;
+            Coeff progress(6);
+            for (std::size_t j = 0; j < c.vel.size(); ++j) {
+                const auto &q = cell.q[j];
+                const double delta = (q.back() - q.front()) / c.geo.tolerance[j];
+                travel += delta * delta;
+                for (std::size_t k = 0; k < progress.size(); ++k)
+                    progress[k] += (q[k] - q.front()) / c.geo.tolerance[j] * delta;
+            }
+            require(polynomial::bounds(polynomial::derivative(progress, 1), 10).first >= -1e-8 * travel,
+                    "smooth path reverses between visits " + std::to_string(cell.first) + ".." +
+                    std::to_string(cell.last) + ", use stop mode");
+        }
+    return block;
+}
+
 struct Measures {
     JointVector v, a, j;
     double effort{}, speed{}, normal{};
+    std::size_t effort_joint{};
 };
 void stretch(Block &b, double scale) {
     for (auto &cell : b.cells)
         cell.end *= scale;
+    for (auto &t : b.sample_times)
+        t *= scale;
 }
 Measures measure(const Block &b, const Constraint &c) {
     const auto n = c.vel.size();
@@ -386,8 +576,13 @@ void sample_model(Measures &m, const State &st, Dynamics &model, const RobotCfg 
                 blend * ((pos ? friction.positive_coulomb : friction.negative_coulomb).at(j) +
                          std::abs(st.v[j]) * (pos ? friction.positive_viscous : friction.negative_viscous).at(j));
         }
-        m.effort = std::max(m.effort, std::abs(torque) / (cfg.safety.limits.max_effort.at(j) -
-                                                          (c.reserve.empty() ? 0 : c.reserve[j])));
+        const double ratio = std::abs(torque) / (cfg.safety.limits.max_effort.at(j) -
+                                                 (c.reserve.empty() ? 0 : c.reserve[j]));
+        require(std::isfinite(ratio), "nonfinite trajectory effort");
+        if (ratio > m.effort) {
+            m.effort = ratio;
+            m.effort_joint = j;
+        }
     }
     if (!c.tcp_speed && !c.normal_acc)
         return;
@@ -417,18 +612,48 @@ void aggregate(JointVector &target, const JointVector &src) {
         for (std::size_t i = 0; i < src.size(); ++i)
             target[i] = std::max(target[i], src[i]);
 }
-void verify(Block &b, Dynamics &model, const RobotCfg &cfg, const Constraint &c, ReplayPlan &plan, double rate,
-            bool forward, bool reverse, bool continuity, bool fixed_feed = false) {
-    const auto initial = measure(b, c);
-    const double stretch_needed = time_scale(initial, c);
-    const bool fixed_time = plan.strict || fixed_feed;
-    if (fixed_time)
-        require(stretch_needed <= 1 + 1e-7, "specified motion exceeds a joint derivative limit at source " +
-                                                std::to_string(b.first) + ", required time scale " +
-                                                std::to_string(stretch_needed));
-    else
-        stretch(b, stretch_needed / rate);
-    if (plan.strict) {
+class ReplayLimit : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
+
+void require_derivative_limits(const Measures &m, const Constraint &c, const RobotCfg &cfg,
+                               const Block &block) {
+    for (std::size_t j = 0; j < c.vel.size(); ++j) {
+        auto check = [&](const char *kind, double peak, double limit, unsigned order) {
+            if (peak <= limit * (1 + 1e-7))
+                return;
+            double begin = 0;
+            for (const auto &cell : block.cells) {
+                auto coeff = cell.q[j];
+                for (unsigned k = 0; k < order; ++k)
+                    coeff = polynomial::derivative(coeff, cell.end - begin);
+                const auto bound = polynomial::bounds(coeff);
+                if (std::max(std::abs(bound.first), std::abs(bound.second)) == peak) {
+                    const auto a = block.geometry ? block.first : cell.first;
+                    const auto b = block.geometry ? block.last : cell.last;
+                    throw ReplayLimit("source " + std::to_string(a) + ".." + std::to_string(b) +
+                                      " " + cfg.joint_names[j] + " " + kind + " peak=" +
+                                      std::to_string(peak) + " limit=" + std::to_string(limit));
+                }
+                begin = cell.end;
+            }
+            throw ReplayLimit("trajectory derivative limit exceeded");
+        };
+        check("velocity", m.v[j], c.vel[j], 1);
+        check("acceleration", m.a[j], c.acc[j], 2);
+        if (!c.jerk.empty())
+            check("jerk", m.j[j], c.jerk[j], 3);
+    }
+}
+
+// Baseline generation may lengthen an untimed block. Once a rate has been
+// applied the result must be checked again without any local timing changes.
+void verify(Block &b, Dynamics &model, const RobotCfg &cfg, const Constraint &c, ReplayPlan &plan,
+            bool forward, bool reverse, bool continuity, bool baseline = false) {
+    if (baseline)
+        stretch(b, time_scale(measure(b, c), c));
+    if (!baseline && (plan.strict || continuity)) {
         double begin = 0;
         State prev;
         for (const auto &cell : b.cells) {
@@ -445,6 +670,7 @@ void verify(Block &b, Dynamics &model, const RobotCfg &cfg, const Constraint &c,
     }
     for (int attempt = 0; attempt < 7; ++attempt) {
         auto m = measure(b, c);
+        require_derivative_limits(m, c, cfg, b);
         double begin = 0;
         for (const auto &cell : b.cells) {
             const double dt = cell.end - begin;
@@ -470,6 +696,8 @@ void verify(Block &b, Dynamics &model, const RobotCfg &cfg, const Constraint &c,
         if (m.effort > 1 + 1e-7)
             factor = std::max(1.25, factor);
         if (factor <= 1 + 1e-7) {
+            if (baseline)
+                return;
             aggregate(plan.peak_velocity, m.v);
             aggregate(plan.peak_acceleration, m.a);
             aggregate(plan.peak_jerk, m.j);
@@ -478,12 +706,14 @@ void verify(Block &b, Dynamics &model, const RobotCfg &cfg, const Constraint &c,
             plan.normal_acc_m_s2 = std::max(plan.normal_acc_m_s2, m.normal);
             return;
         }
-        const std::string reason =
-            m.effort > 1 ? "effort"
-                         : (c.tcp_speed && m.speed > c.tcp_speed ? "TCP speed" : "TCP normal acceleration");
-        require(!fixed_time && attempt < 6, reason + " exceeds budget at source " + std::to_string(b.first) + ".." +
-                                                std::to_string(b.last) + ", required adjustment " +
-                                                std::to_string(factor));
+        if (!baseline || attempt == 6) {
+            const bool effort = m.effort > 1 + 1e-7, speed = c.tcp_speed && m.speed > c.tcp_speed;
+            const auto reason = effort ? cfg.joint_names[m.effort_joint] + " effort ratio"
+                                       : (speed ? "TCP speed" : "TCP normal acceleration");
+            throw ReplayLimit("source " + std::to_string(b.first) + ".." + std::to_string(b.last) + " " + reason +
+                              " peak=" + std::to_string(effort ? m.effort : speed ? m.speed : m.normal) +
+                              " limit=" + std::to_string(effort ? 1. : speed ? c.tcp_speed : c.normal_acc));
+        }
         stretch(b, 1.001 * factor);
     }
 }
@@ -504,7 +734,8 @@ void update_report(GeometryReport &dst, const GeometryReport &src) {
 
 // Accumulate tool-local twist about the declared cutter z axis in source order.
 // Limiting angular travel per increment also resolves visits containing full turns.
-double roll_error(const Geometry &g, const std::vector<JointVector> &rows, Dynamics &model,
+template <class Sample>
+double roll_error(const Sample &sample, const std::vector<JointVector> &rows, Dynamics &model,
                   const GeometryOptions &opt) {
     const JointVector z(rows.front().size());
     auto pose = [&](const JointVector &q) {
@@ -530,8 +761,7 @@ double roll_error(const Geometry &g, const std::vector<JointVector> &rows, Dynam
             for (std::size_t j = 0; j < q.size(); ++j)
                 q[j] += u * (rows[i][j] - q[j]);
             const auto next_raw = pose(q);
-            const auto next_fit =
-                pose(g.at(g.source_station[i - 1] + u * (g.source_station[i] - g.source_station[i - 1])).q);
+            const auto next_fit = pose(sample(i, u));
             difference += twist(fit, next_fit) - twist(raw, next_raw);
             peak = std::max(peak, std::abs(difference));
             fit = next_fit;
@@ -622,7 +852,7 @@ Frame ReplayPlan::at(double t) const {
     return out;
 }
 
-std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg &snapshot, const YAML::Node &o) {
+static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, const RobotCfg &snapshot, const YAML::Node &o) {
     RobotCfg cfg = snapshot;
     auto plan = std::make_shared<ReplayPlan>();
     auto data = std::make_shared<ReplayPlan::Data>();
@@ -634,17 +864,50 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     auto c = constraints(cfg, model, o);
     const auto direction = o["direction"].as<std::string>("forward");
     const int cycles = o["cycles"].as<int>(1);
-    const double rate = o["rate"].as<double>(1), legacy = o["endpoint_dwell_s"].as<double>(0);
+    const double rate = o["rate"] ? o["rate"].as<double>() : 1.;
+    const double legacy = o["endpoint_dwell_s"].as<double>(0);
     require(direction == "forward" || direction == "reverse" || direction == "return" || direction == "cycle" ||
                 direction == "contact_cycle",
             "unknown replay direction");
-    require(cycles >= 1 && cycles <= 100 && rate >= .05 && rate <= 1 && legacy >= 0 && legacy <= 30,
+    const bool contact = o["source_kind"].as<std::string>("general") == "contact_first" || direction == "contact_cycle";
+    require(cycles >= 1 && cycles <= 100 && std::isfinite(rate) &&
+                (contact ? (rate >= .05 && rate <= 1) : (rate >= .20 && rate <= 2)) && legacy >= 0 && legacy <= 30,
             "invalid replay timing options");
+    const bool teaching = input.input_type == "teaching";
+    const bool strict = input.input_type == "timed" && !o["retime"].as<bool>(false);
+    const std::string policy = strict ? "specified" : teaching && !contact && !o["feed"] ? "recorded" : "elastic";
+    const bool recorded = policy == "recorded";
+    require(o["timing_policy"].as<std::string>(policy) == policy, "timing policy does not match trajectory source");
+    const auto algorithm = o["algorithm"].as<std::string>(input.algorithm);
+    require(input.algorithm.empty() || !algorithm.empty(), "missing waypoint algorithm");
+    const bool composed = !algorithm.empty();
+    require(!composed || (input.input_type == "waypoints" && (algorithm == "stop" || algorithm == "smooth") &&
+                          !o["feed"] && !contact), "invalid waypoint algorithm or source");
+    plan->strict = strict;
+    plan->timing_policy = policy;
+    plan->time_source = input.time_source;
+    plan->algorithm = algorithm;
+    plan->rate = rate;
+    plan->tool_offset = c.geo.tool_offset;
+    if (recorded) {
+        const bool observed = input.time_source == "observed";
+        require((observed || input.time_source == "nominal") && input.times_s.size() == count &&
+                    (!observed || input.timing.size() == count), "recorded timing unavailable");
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto t = input.times_s[i];
+            require(std::isfinite(t) && (i ? t > input.times_s[i - 1] : t == 0),
+                    "invalid recording time at sample " + std::to_string(i));
+            if (observed) {
+                const auto &row = input.timing[i];
+                require(row.valid.size() == n && std::all_of(row.valid.begin(), row.valid.end(),
+                            [](auto valid) { return valid != 0; }), "missing feedback at sample " + std::to_string(i));
+            }
+        }
+    }
     const auto passes = teach_replay_plan(direction, cycles);
     const bool forward = passes.total_passes > 1 || !passes.first_reverse,
                reverse = passes.total_passes > 1 || passes.first_reverse;
     plan->source = input.input_type;
-    plan->strict = input.input_type == "timed" && !o["retime"].as<bool>(false);
     plan->tool_frame = cfg.dynamics.tool_frame;
     plan->tcp_offset_applied = bool(o["tcp_offset_m"]) || bool(o["tcp_quaternion_xyzw"]);
     plan->max_vel = c.vel;
@@ -658,11 +921,12 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     plan->max_jerk = c.jerk;
     plan->reserve_known = !c.reserve.empty();
     plan->friction_applied = cfg.capability.admittance.calibration.friction.enabled;
-    for (const auto &row : input.positions) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto &row = input.positions[i];
         require(row.size() == n, "trajectory joint dimension mismatch");
         for (std::size_t j = 0; j < n; ++j)
             require(std::isfinite(row[j]) && row[j] >= c.geo.lower[j] && row[j] <= c.geo.upper[j],
-                    "source outside joint command range: " + cfg.joint_names[j]);
+                    "source outside joint command range: " + cfg.joint_names[j] + " at sample " + std::to_string(i));
     }
     const auto &types = model.get_info().joint_types;
     plan->operator_position = bool(o["position_tolerance"]);
@@ -710,6 +974,21 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     std::set<std::size_t> required;
     std::map<std::size_t, std::size_t> skip;
     auto events = input.events;
+    if (recorded) {
+        // A detected pause is a candidate, not permission to replace motion.
+        // Keep all measured samples unless a single held pose is valid.
+        events.erase(std::remove_if(events.begin(), events.end(), [&](const Event &e) {
+            teach_record::validate_event(e, count);
+            if (e.type != "dwell" || e.origin != "pause_candidate")
+                return false;
+            if (e.first == e.last)
+                return true;
+            for (std::size_t i = e.first; i <= e.last; ++i)
+                if (q[i] != q[e.first])
+                    return true;
+            return false;
+        }), events.end());
+    }
     std::set<std::size_t> specified_holds;
     if (input.input_type == "timed") {
         std::set<std::size_t> occupied;
@@ -753,7 +1032,7 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
             data->waypoint.emplace(e.first, e.id);
             continue;
         }
-        if (e.type != "remove_pause") {
+        if (e.type != "remove_pause" || recorded) {
             cuts.insert(e.first);
             cuts.insert(e.last);
         }
@@ -796,6 +1075,16 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     if (!plan->strict)
         for (auto i : full_reversals(motion_rows, c.geo.tolerance))
             cuts.insert(i);
+    if (composed) {
+        require(std::any_of(q.begin(), q.end(), [&](const auto &row) { return row != q.front(); }),
+                "waypoint sequence has no motion");
+        for (std::size_t i = 1; i < count; ++i) {
+            if (algorithm == "stop" || q[i] == q[i - 1] || (i + 1 < count && q[i - 1] == q[i + 1]))
+                cuts.insert(i);
+            if (q[i] == q[i - 1])
+                cuts.insert(i - 1);
+        }
+    }
     // A retained hold can contain operator point marks. Keep their source visit
     // order while subdividing the existing stationary time, including on return.
     std::map<std::size_t, std::vector<Event>> hold_marks;
@@ -850,12 +1139,14 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
             double dwell = event.duration_s;
             if (plan->strict && event.last > first)
                 dwell = input.times_s.at(event.last) - input.times_s.at(first);
+            if (recorded && event.type == "dwell" && event.origin == "pause_candidate")
+                dwell = (input.times_s.at(event.last) - input.times_s.at(first)) / rate;
             parts.push_back({{}, event, first, dwell});
         }
         if (std::next(it) == cuts.end())
             break;
         const auto last = *std::next(it);
-        if (skip.count(first) && !removed.count(first))
+        if (skip.count(first) && (recorded || !removed.count(first)))
             continue;
         auto block = std::make_shared<Block>();
         bool process = false;
@@ -865,29 +1156,54 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
             std::vector<JointVector> rows(motion_rows.begin() + first, motion_rows.begin() + last + 1);
             if (departure.count(first))
                 rows.front() = departure.at(first);
-            if (std::all_of(rows.begin(), rows.end(), [&](const JointVector &x) { return x == rows.front(); }))
+            const bool stationary = std::all_of(rows.begin(), rows.end(), [&](const auto &x) { return x == rows.front(); });
+            if (!recorded && stationary)
                 continue;
             std::vector<std::size_t> anchors;
             for (auto k = required.lower_bound(first); k != required.end() && *k <= last; ++k)
                 anchors.push_back(*k - first);
-            auto g = std::make_shared<Geometry>(build_geometry(rows, first, anchors, c.geo, model));
-            update_report(plan->geometry, g->report);
+            std::vector<double> times;
+            if (recorded) {
+                for (auto i = first; i <= last; ++i)
+                    times.push_back(input.times_s[i] - input.times_s[first]);
+                GeometryReport report;
+                *block = recorded_block(rows, times, anchors, first, model, c.geo, report);
+                update_report(plan->geometry, report);
+            } else if (composed) {
+                *block = waypoint_block(rows, first, c, algorithm == "smooth");
+                times.push_back(0);
+                for (const auto &cell : block->cells)
+                    times.push_back(cell.end);
+            } else {
+                auto g = std::make_shared<Geometry>(build_geometry(rows, first, anchors, c.geo, model));
+                update_report(plan->geometry, g->report);
+                if (feed && feed["first"].as<std::size_t>() >= first && feed["last"].as<std::size_t>() <= last) {
+                    *block = retime(g, c, process_law(*g, model, c, feed));
+                    process = true;
+                    feed_used = true;
+                } else
+                    *block = retime(g, c, time_law(*g, c));
+            }
             if (o["tool_roll_tolerance_rad"]) {
                 const double limit = o["tool_roll_tolerance_rad"].as<double>();
                 plan->roll_checked = true;
-                plan->roll_error_rad = std::max(plan->roll_error_rad, roll_error(*g, rows, model, c.geo));
+                const auto sample = [&](std::size_t i, double u) {
+                    const auto &s = block->geometry ? block->geometry->source_station : times;
+                    const auto x = s[i - 1] + u * (s[i] - s[i - 1]);
+                    return block->geometry ? block->geometry->at(x).q : block->at(x).state.q;
+                };
+                plan->roll_error_rad = std::max(plan->roll_error_rad, roll_error(sample, rows, model, c.geo));
                 require(std::isfinite(limit) && limit > 0 && plan->roll_error_rad <= limit,
                         "tool roll tolerance exceeded at source " + std::to_string(first));
             }
-            if (feed && feed["first"].as<std::size_t>() >= first && feed["last"].as<std::size_t>() <= last) {
-                *block = retime(g, c, process_law(*g, model, c, feed));
-                process = true;
-                feed_used = true;
-            } else
-                *block = retime(g, c, time_law(*g, c));
         }
-        verify(*block, model, cfg, c, *plan, rate, forward, reverse,
-               plan->strict && (!c.jerk.empty() || o["require_c2"].as<bool>(false)), process);
+        if (!recorded && !plan->strict && !process)
+            verify(*block, model, cfg, c, *plan, forward, reverse, false, true);
+        // For an untimed composition, leave room for the entire rate range:
+        // its fastest validated reference is 2x, and 1x takes twice as long.
+        stretch(*block, (composed ? 2. : 1.) / rate);
+        verify(*block, model, cfg, c, *plan, forward, reverse,
+               recorded || composed || (plan->strict && (!c.jerk.empty() || o["require_c2"].as<bool>(false))));
         if (plan->strict)
             for (const auto &boundary : {std::make_pair(first, 0.), std::make_pair(last, block->duration())}) {
                 if (!stops.count(boundary.first) && !departure.count(boundary.first))
@@ -956,15 +1272,21 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
                 plan->motion_s += d;
                 plan->duration_s += d;
             } else {
-                // At a pass junction departure is the very same source visit.
-                if (pass && k == 0)
-                    continue;
+                // Only the turning visit is shared by the two passes. A
+                // repeated pose can omit motion spans between distinct visits.
                 const auto &event = *part.event;
-                const bool gate = !plan->strict || !specified_holds.count(part.index);
+                const bool natural = recorded && event.type == "dwell" && event.origin == "pause_candidate";
+                const auto start_index = rev ? count - 1 : 0;
+                if (pass && k == 0 && !natural && (!composed || part.index == start_index))
+                    continue;
+                const bool gate = !natural && (!plan->strict || !specified_holds.count(part.index));
                 const auto append = [&](std::size_t index, const Event &label, double duration, double required) {
-                    plan->boundaries.push_back({plan->duration_s, duration, label.id,
-                                                static_cast<std::size_t>(pass), index, gate || label.type == "stop",
-                                                false, false, required});
+                    // Natural holds are already on the recording clock. Adding
+                    // an arrival barrier here would silently extend each pause.
+                    if (!natural || label.type == "stop")
+                        plan->boundaries.push_back({plan->duration_s, natural ? 0. : duration, label.id,
+                                                    static_cast<std::size_t>(pass), index, gate || label.type == "stop",
+                                                    false, false, required});
                     hold(index, part.index, duration, label.id, pass);
                 };
                 std::size_t index = rev ? event.last : part.index;
@@ -998,7 +1320,7 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
         const bool ends_here = !bounds.empty() && bounds.back().pass == static_cast<std::size_t>(pass) &&
                                std::abs(bounds.back().time_s + bounds.back().dwell_s - plan->duration_s) < 1e-10;
         const double endpoint_hold = (direction == "contact_cycle" ? rev : !rev) ? legacy : 0;
-        if (ends_here) {
+        if (ends_here && !((recorded || composed) && endpoint_hold > 0 && bounds.back().dwell_s > 0)) {
             bounds.back().pass_end = true;
             if (bounds.back().dwell_s == 0 && endpoint_hold > 0) {
                 bounds.back().dwell_s = bounds.back().required_dwell_s = endpoint_hold;
@@ -1021,8 +1343,53 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     require(!data->spans.empty() && plan->duration_s > 0, "plan has zero duration");
     if (plan->peak_velocity.empty())
         plan->peak_velocity = plan->peak_acceleration = plan->peak_jerk = JointVector(n);
+    // Trace and label only the first pass. Later passes retrace the same path.
+    plan->trace_knots.push_back(0.);
+    if (composed) {
+        plan->visits.resize(count);
+        for (std::size_t i = 0; i < count; ++i) {
+            const std::size_t index = passes.first_reverse ? count - 1 - i : i;
+            plan->visits[i] = {index, -1., 0., cuts.count(index) != 0};
+        }
+    }
+    auto visit = [&](std::size_t index, double t, double dwell = 0.) {
+        if (!composed)
+            return;
+        auto &v = plan->visits[passes.first_reverse ? count - 1 - index : index];
+        if (v.time_s < 0)
+            v.time_s = t;
+        v.dwell_s += dwell;
+    };
+    for (const auto &span : data->spans) {
+        if (span.pass)
+            break;
+        if (span.block) {
+            const auto &cells = span.block->cells;
+            for (std::size_t k = 0; k < cells.size(); ++k) {
+                const auto i = span.reverse ? cells.size() - 1 - k : k;
+                const auto &cell = cells[i];
+                const double end = span.reverse ? span.end - (i ? cells[i - 1].end : 0.) : span.begin + cell.end;
+                visit(span.reverse ? cell.last : cell.first, plan->trace_knots.back());
+                visit(span.reverse ? cell.first : cell.last, end);
+                plan->trace_knots.push_back(end);
+            }
+        } else {
+            visit(span.index, span.begin, span.end - span.begin);
+            plan->trace_knots.push_back(span.end);
+        }
+    }
+    double previous = 0.;
+    for (auto &v : plan->visits) {
+        // Consecutive copies of a pose have no intervening motion.
+        if (v.time_s < 0)
+            v.time_s = previous;
+        previous = v.time_s + v.dwell_s;
+    }
+    plan->base_motion_s = plan->motion_s * rate;
     Fingerprint hash;
-    hash.str("taught-c2-bernstein-v1");
+    hash.str("rhythm-quintic-v2");
+    hash.str(plan->timing_policy);
+    hash.str(plan->algorithm);
     if (o["execution_identity"])
         hash.str(o["execution_identity"].as<std::string>());
     hash.str(input.input_type);
@@ -1039,6 +1406,7 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
     for (const auto &e : input.events) {
         hash.str(e.id);
         hash.str(e.type);
+        hash.str(e.origin);
         hash.vector({double(e.first), double(e.last), double(e.visit), e.duration_s});
     }
     for (const auto &name : cfg.joint_names)
@@ -1075,6 +1443,33 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
             "required tool limits are missing");
     plan->id = hash.id();
     return plan;
+}
+
+std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg &cfg, const YAML::Node &o) {
+    try {
+        return build_plan_impl(input, cfg, o);
+    } catch (const ReplayLimit &failure) {
+        const double rate = o["rate"].as<double>(1.);
+        if (rate <= .2 || o["feed"] || o["source_kind"].as<std::string>("general") == "contact_first" ||
+            o["direction"].as<std::string>("forward") == "contact_cycle" ||
+            (input.input_type == "timed" && !o["retime"].as<bool>(false)))
+            throw;
+        // Retry at most once, without preparing or authorizing another execution.
+        const double slower = std::max(.2, std::floor(rate * 50 + 1e-9) / 100);
+        auto options = YAML::Clone(o);
+        options["rate"] = slower;
+        bool verified = false;
+        try {
+            verified = bool(build_plan_impl(input, cfg, options));
+        } catch (const std::exception &) {
+            // Preserve the original failure when reducing speed does not help.
+        }
+        if (!verified)
+            throw;
+        std::ostringstream message;
+        message << failure.what() << " [verified_rate=" << std::fixed << std::setprecision(2) << slower << "]";
+        throw ReplayLimit(message.str());
+    }
 }
 
 RobotCfg preview_config(const std::string &file) {
@@ -1158,9 +1553,19 @@ std::string summary_json(const ReplayPlan &p) {
     out << std::setprecision(17) << std::boolalpha;
     out << "{\"ok\":true,\"plan_id\":" << quoted(p.id) << ",\"duration_s\":" << p.duration_s
         << ",\"motion_s\":" << p.motion_s << ",\"dwell_s\":" << p.dwell_s << ",\"source\":" << quoted(p.source)
-        << ",\"strict\":" << p.strict << ",\"diagnostics\":{"
+        << ",\"rate\":" << p.rate << ",\"base_motion_s\":" << p.base_motion_s
+        << ",\"time_source\":" << quoted(p.time_source) << ",\"timing_policy\":" << quoted(p.timing_policy)
+        << ",\"algorithm\":" << quoted(p.algorithm) << ",\"visits\":[";
+    for (std::size_t i = 0; i < p.visits.size(); ++i) {
+        const auto &v = p.visits[i];
+        if (i)
+            out << ',';
+        out << "{\"source_index\":" << v.source_index << ",\"time_s\":" << v.time_s
+            << ",\"stop\":" << v.stop << ",\"dwell_s\":" << v.dwell_s << "}";
+    }
+    out << "]" << ",\"strict\":" << p.strict << ",\"diagnostics\":{"
         << "\"tool_frame\":" << quoted(p.tool_frame) << ",\"tcp_offset_applied\":" << p.tcp_offset_applied
-        << ",\"geometric_error_evaluated\":" << !p.strict << ",\"roll_checked\":" << p.roll_checked
+        << ",\"geometric_error_evaluated\":" << (!p.strict && p.algorithm.empty()) << ",\"roll_checked\":" << p.roll_checked
         << ",\"sampled_roll_error_rad\":" << p.roll_error_rad << ","
         << "\"joint_max_error_ratio\":" << p.geometry.joint_ratio
         << ",\"tcp_error_observed_m\":" << p.geometry.position_m

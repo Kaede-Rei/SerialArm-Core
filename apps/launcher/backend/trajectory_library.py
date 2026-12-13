@@ -98,7 +98,7 @@ class TrajectoryLibrary:
         mapping_hash = hashlib.sha256(json.dumps(mapping, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
         root = Path(repository_root).resolve() if repository_root is not None else Path(__file__).resolve().parents[3]
         joint_types={j.get('name'):j.get('type') for j in ElementTree.parse(urdf).getroot().findall('joint')}
-        return dict(_joint_units=['m' if joint_types.get(name)=='prismatic' else 'rad' for name in model['joint_names']],profile=info['profile'], joints=model['joint_names'],
+        return dict(_urdf=str(urdf), _joint_units=['m' if joint_types.get(name)=='prismatic' else 'rad' for name in model['joint_names']],profile=info['profile'], joints=model['joint_names'],
                     urdf_sha256=hashlib.sha256(urdf.read_bytes()).hexdigest(),
                     mapping_sha256=mapping_hash,
                     base_frame=model['base_frame'], tool_frame=model['tool_frame'],
@@ -250,6 +250,8 @@ class TrajectoryLibrary:
 
     def edit_events(self, scope, record_id, params):
         folder,meta=self.ensure(scope,record_id)
+        if 'visits' in meta:
+            raise ValueError('请在姿态组合中修改各点的停稳与驻留时间')
         if meta.get('content_revision')!=params.get('content_revision'):raise ValueError('轨迹版本已变化，请重新选择轨迹')
         if meta.get('format_version',1)==1:
             units=scope.get('_joint_units')
@@ -276,6 +278,33 @@ class TrajectoryLibrary:
         record.update_summary(folder,meta,check_hashes=True,detect=True)
         self._write_meta(folder,meta)
         return {**record.summary(meta),'directory':str(folder)}
+
+    def write_waypoints(self, folder, scope, name, draft):
+        from model_calibration_source import matches_recorded_fingerprint
+        if (not isinstance(draft, dict) or draft.get('joint_names') != scope['joints']
+                or draft.get('base_frame') != scope['base_frame']
+                or draft.get('tool_frame') != scope['tool_frame']
+                or not matches_recorded_fingerprint(scope['_urdf'], draft.get('urdf_fingerprint'))):
+            raise ValueError('组合姿态的模型、工具或关节顺序已变化，请重新选择')
+        visits, algorithm = draft.get('visits'), draft.get('algorithm')
+        events = record.composition_events(visits, algorithm, len(scope['joints']))
+        meta = dict(format_version=2, input_type='waypoints', time_source='untimed', data_file='waypoints.csv',
+                    units=scope['_joint_units'], time_unit='s', kind='general', scope=self._identity(scope),
+                    id=uuid.uuid4().hex, name=name, created_at=datetime.now().isoformat(timespec='seconds'),
+                    algorithm=algorithm, visits=visits, events=events)
+        with (folder/'waypoints.csv').open('w', encoding='utf-8', newline='') as stream:
+            writer = csv.writer(stream, lineterminator='\n')
+            writer.writerow(scope['joints'])
+            writer.writerows(v['q'] for v in visits)
+        record.update_summary(folder, meta)
+        self._write_meta(folder, meta)
+        return meta
+
+    def save_waypoints(self, scope, name, draft):
+        name = self.validate_name(name)
+        with self._staging(self.folder(scope), name) as (folder, final):
+            meta = self.write_waypoints(folder, scope, name, draft)
+        return {**record.summary(meta), **self.compatibility(scope, meta), 'directory': str(final)}
 
     def save(self, scope, name, native, kind='general'):
         name=self.validate_name(name)

@@ -51,7 +51,9 @@ app.whenReady().then(async () => {
         const expanded = await geometry(); check(expanded.tools.every((tool, i) => Math.abs(tool.left - initial.tools[i].left) < 1 && Math.abs(tool.top - initial.tools[i].top) < 1), 'Expanding help keeps all summary entries stable ' + [width, theme, language]);
         check(await js(`[...document.querySelectorAll('.profile-disclosure-trigger')].every(n=>n.getAttribute('aria-expanded')==='true')`), 'Visible triggers report actual expanded state ' + [width, theme, language]);
         if (width === 1300) await shot(`parameters-expanded-${theme}-${language}`);
-        await set('parameters-mapping', theme, language); check(await js(`document.querySelector('.profile-control-table thead [data-parameter-unit]')&&!document.querySelector('.profile-control-table tbody [data-parameter-unit]')`), 'Common units move to table header ' + [width, theme, language]);
+        await set('parameters-offsets', theme, language);
+        check(await js(`document.querySelector('.profile-control-table thead [data-parameter-unit]')&&!document.querySelector('.profile-control-table tbody [data-parameter-unit]')`), 'Common units move to table header ' + [width, theme, language]);
+        await set('parameters-mapping', theme, language);
         const motorLayout=await js(`(()=>{
           const buttons=[...document.querySelectorAll('.profile-motor-table .ros-select-trigger')].filter(button=>button.getClientRects().length);
           const edge=document.querySelector('.profile-center').getBoundingClientRect().right;
@@ -72,12 +74,12 @@ app.whenReady().then(async () => {
     check(await js(`document.querySelector('.profile-guide-count').textContent.includes('待处理')&&document.querySelector('[data-setup-target]')`), 'Invalid filled values are pending items with field navigation'); await shot('parameters-pending-light');
     await set('parameters-model');
     const input = '.setup-main input:not(:disabled):not([type=checkbox])'; await locate(input); await resetPointer(); const normal = await style(input); await move(input, false); const hover = await style(input);
-    check(normal.border === 'rgba(102, 81, 81, 0.196)' && hover.border === 'rgb(135, 70, 96)', 'Input border takes the accent on hover');
+    check(normal.border === 'rgba(144, 85, 68, 0.22)' && hover.border === 'rgb(135, 70, 96)', 'Input border takes the accent on hover');
     report.controls.push({ component: 'input', normal, hover }); await shot('input-hover-light');
     await js(`document.querySelector(${JSON.stringify(input)}).setAttribute('aria-invalid','true')`); await pause(180); check((await style(input)).border !== 'rgb(135, 70, 96)', 'Invalid border survives hover');
     await set('settings');
     const checkbox = '#font-ligatures', label = '.compact-checkbox'; await locate(checkbox); await resetPointer();
-    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1 / (bitmapScale ** 2); } return { rect, white: counts['255,255,255'] || 0, darkInk: counts['37,33,40'] || 0, accent: counts['150,90,112'] || 0, hover: counts['129,69,94'] || 0, pressed: counts['113,54,78'] || 0 }; };
+    const bitmap = async selector => { const { rect } = await style(selector), capture = await win.webContents.capturePage({ x: Math.floor(rect.x), y: Math.floor(rect.y), width: Math.ceil(rect.width), height: Math.ceil(rect.height) }), pixels = capture.toBitmap(), counts = {}; for (let i = 0; i < pixels.length; i += 4) { const key = [pixels[i + 2], pixels[i + 1], pixels[i]].join(','); counts[key] = (counts[key] || 0) + 1 / (bitmapScale ** 2); } return { rect, white: counts['255,255,255'] || 0, darkInk: counts['55,22,37'] || 0, accent: counts['150,90,112'] || 0, hover: counts['129,69,94'] || 0, pressed: counts['113,54,78'] || 0 }; };
     for (const checked of [false, true]) {
         await js(`document.querySelector('${checkbox}').checked=${checked}`); await resetPointer();
         const normal = await style(checkbox), pixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-default`);
@@ -85,7 +87,7 @@ app.whenReady().then(async () => {
         win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(170);
         const pressed = await style(checkbox), pressedPixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-pressed`); await release(point);
         check(normal.background === (checked ? 'rgb(150, 90, 112)' : 'rgb(255, 253, 249)'), 'Checkbox default fill ' + checked);
-        check(hover.background === (checked ? 'rgb(129, 69, 94)' : 'rgb(239, 231, 228)'), 'Label hover reaches checkbox interior ' + checked);
+        check(hover.background === (checked ? 'rgb(129, 69, 94)' : 'rgb(248, 231, 222)'), 'Label hover reaches checkbox interior ' + checked);
         check(pressed.background === (checked ? 'rgb(113, 54, 78)' : 'rgb(242, 229, 234)'), 'Label pressed reaches checkbox interior ' + checked);
         if (checked) check(pixels.white >= 5 && pixels.accent >= 50 && hoverPixels.white >= 5 && hoverPixels.hover >= 50 && pressedPixels.white >= 5 && pressedPixels.pressed >= 50, 'Rendered checkbox has white tick with the three exact rose fills');
         report.controls.push({ component: 'checkbox', checked, normal, hover, pressed, pixels, hoverPixels, pressedPixels });

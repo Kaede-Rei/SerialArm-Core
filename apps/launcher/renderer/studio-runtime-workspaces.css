@@ -90,35 +90,63 @@
   #page .studio-workspace-task .control-workspace .control-settings { grid-column:1/-1; margin:0; }
 }
 
-/* Recording and the saved trajectory library are independent tasks. */
-#page .teach-replay-panel { display:grid; gap:16px 22px; align-items:start; }
-#page .studio-workspace-task .workbench-task-content > .teach-replay-panel > .workspace-section.studio-teach-recording {
-  display:grid; gap:10px; min-width:0; padding:14px; border:1px solid var(--line); border-radius:10px;
-  background:color-mix(in srgb,var(--brand-surface) 32%,var(--card));
+/* Keep the selected trajectory and its preview together at every dock width. */
+#page .teach-replay-panel { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start; font-variant-numeric:tabular-nums; }
+#page .teach-replay-panel :is(.teach-flex,.workspace-actions,.teach-plan-options,.teach-rate-presets) {
+  display:flex; gap:8px 12px; align-items:center; flex-wrap:wrap; min-width:0; margin:0;
 }
-#page .studio-workspace-task .workbench-task-content > .teach-replay-panel > .workspace-section.studio-teach-library { min-width:0; padding:0; border:0; }
-#page .teach-replay-panel .studio-teach-recording > :is(.workspace-section-head,.workspace-actions,.hint) { margin:0; }
-#page .teach-replay-panel .studio-teach-recording > .hint:empty { display:none; }
-#page .teach-replay-panel .studio-teach-recording .workspace-section-head { flex-wrap:wrap; gap:6px 12px; }
-#page .teach-replay-panel .studio-teach-recording > .workspace-actions { justify-content:flex-start; }
-#page .teach-replay-panel .studio-teach-library > .workspace-section-head { flex-wrap:wrap; gap:8px 12px; align-items:center; }
+#page .teach-replay-panel .teach-flex { justify-content:space-between; }
+#page .teach-replay-panel .teach-toolbar { justify-content:flex-start; }
+#page .teach-replay-panel .teach-toolbar .result-badge { margin-inline-start:auto; }
+#page .teach-replay-panel .teach-choices { max-width:100%; }
+#page .teach-replay-panel .teach-choices button { min-width:0; white-space:normal; }
+#page .teach-replay-panel :is(.teach-record-preview,.teach-record-detail,.studio-teach-playback,.studio-teach-library) {
+  min-width:0; padding:clamp(12px,1.4vw,20px); border:1px solid var(--line); border-radius:var(--panel-radius); background:var(--card);
+}
+#page .teach-replay-panel :is(.teach-record-preview,.teach-plan-card,.teach-composition,.teach-timeline) { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin:0; }
+#page .teach-replay-panel :is(p,h3,h4,.chip-row,.teach-arrival-settings) { margin:0; }
+#page .teach-replay-panel :is(.hint:empty,output:empty,.workspace-error:empty,.teach-visits:empty,.teach-metrics:has(strong:empty),.teach-record-links:has(> [hidden]:only-child)) { display:none; }
+#page .teach-replay-panel :is(h3,p,output,.teach-trajectory-item b) { min-width:0; overflow-wrap:anywhere; }
+#page .teach-replay-panel .teach-record-head { gap:12px 16px; }
+#page .teach-replay-panel .teach-record-head > div:first-child { min-width:0; }
+#page .teach-replay-panel .teach-record-head .hint { margin-top:4px; }
+#page .teach-replay-panel :is(.teach-plan-card,.teach-composition) { padding-top:14px; border-top:1px solid var(--line); }
+#page .teach-replay-panel :is(.teach-plan-options label,.teach-pose-picker label,.teach-visits label,.teach-rate-editor) { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+#page .teach-plan-options .studio-select { width:auto; min-width:106px; max-width:100%; }
+#page .teach-replay-panel :is(#teach-rate,#teach-repeats,[data-visit-dwell]) { width:84px; }
+#page .teach-replay-panel .teach-rate-editor { flex:1 1 300px; }
+#page .teach-replay-panel .teach-rate-editor > span { white-space:nowrap; }
+#page .teach-replay-panel input[type=range] { accent-color:var(--primary); min-width:0; }
+#page .teach-replay-panel #teach-rate-slider { flex:1 1 84px; }
+#page .teach-replay-panel :is(.teach-rate-presets,.teach-library-actions) { justify-content:flex-end; gap:6px; }
+#page .teach-replay-panel .teach-rate-presets .button { font-size:12px; padding:4px 10px; min-height:28px; }
+#page .teach-replay-panel .teach-rate-presets button.active { color:var(--accent-text); border-color:var(--brand-border); }
+#page .teach-replay-panel .teach-metrics { padding:10px 14px; background:var(--subtle); border-radius:8px; }
+#page .teach-replay-panel .teach-metrics strong { color:var(--accent-text); font-size:17px; }
+#page .teach-replay-panel :is(.teach-metrics span,#teach-visit-timing) { color:var(--muted); font-size:13px; }
+#page .teach-replay-panel :is(.teach-record-links,.teach-saved-visits) { justify-content:flex-end; }
+#page .teach-replay-panel .teach-pose-picker { justify-content:flex-start; }
+#page .teach-replay-panel .teach-pose-picker label { flex:0 1 310px; }
+#page .teach-replay-panel .teach-pose-picker .studio-select { flex:1 1 150px; min-width:0; }
+#page .teach-replay-panel .teach-visits { display:grid; gap:2px; margin:0; padding:0; list-style:none; }
+#page .teach-replay-panel .teach-visits li {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding-block:8px; border-bottom:1px solid var(--line);
+  translate:0 var(--visit-shift,0px);
+}
+#page .teach-replay-panel .teach-visits strong { flex:1 1 124px; overflow-wrap:anywhere; }
+#page .teach-replay-panel .teach-visits .workspace-actions { gap:6px; }
+#page .teach-replay-panel .teach-visits button { padding:4px 8px; font-size:12px; min-height:30px; }
+#page .teach-replay-panel :is(.studio-teach-library,.studio-teach-playback) > summary { font-size:15px; font-weight:600; cursor:pointer; }
+#page .teach-replay-panel :is(.studio-teach-library,.studio-teach-playback)[open] > :not(summary) { margin-block-start:12px; }
 #page .teach-replay-panel .teach-storage-location { margin-block:8px; padding:8px 10px; border:1px solid var(--line); background:var(--card); }
 #page .teach-replay-panel .teach-trajectory-list { min-width:0; margin:0; }
 #page .teach-replay-panel .teach-library-empty { margin:0; padding:10px 12px; border:1px dashed var(--line-strong); border-radius:8px; font-size:12px; }
-#page .teach-replay-panel .teach-record-browser { grid-template-columns:minmax(0,1fr); gap:14px; margin-block-start:10px; }
-#page .teach-replay-panel .teach-record-preview { padding:12px; border:1px solid var(--line); border-radius:8px; }
 #page .teach-replay-panel .studio-teach-playback .row { display:flex; flex-wrap:wrap; gap:10px 14px; }
 #page .teach-replay-panel .studio-teach-playback .row > * { min-width:0; max-width:100%; }
-@container runtime-task (700px <= width < 940px) {
-  #page .teach-replay-panel .studio-teach-recording { grid-template-columns:minmax(0,1fr) auto; }
-  #page .teach-replay-panel .studio-teach-recording > .hint { grid-column:1 / -1; }
-}
-@container runtime-task (min-width:940px) {
-  #page .teach-replay-panel { grid-template-columns:minmax(290px,34%) minmax(0,1fr); }
-  #page .teach-replay-panel > .teach-record-detail { grid-column:1 / -1; }
-}
-@container runtime-task (min-width:1170px) {
-  #page .teach-replay-panel .teach-record-browser { grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); }
+@container runtime-task (max-width:560px) {
+  #page .teach-replay-panel .teach-rate-editor { flex-basis:100%; }
+  #page .teach-replay-panel .teach-visits .workspace-actions { flex-basis:100%; justify-content:flex-end; }
+  #page .teach-replay-panel .teach-rate-presets { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 
 /* Observe timing and robot state together when the task panel has room. */
@@ -322,9 +350,6 @@
   #page .teach-replay-panel .teach-arrival-settings .row { grid-template-columns:minmax(0,1fr); }
 }
 #page .teach-arrival-settings[open] > .hint { overflow-wrap:anywhere; }
-@container runtime-task (700px <= width < 940px) {
-  #page .teach-replay-panel .studio-teach-recording { grid-template-columns:minmax(0,1fr); }
-}
 .studio-dialog:has(.teach-event-fields) .teach-event-fields {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:14px 16px;
 }

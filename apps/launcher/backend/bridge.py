@@ -799,12 +799,14 @@ def main():
                     if not params.get('plan_id'):
                         raise ValueError('缺少待撤销的计划编号')
                     result = {'cancelled': revoke_review(params['plan_id'], notify=True)}
-                elif method in ('trajectory_plan_prepare', 'trajectory_plan_sample'):
+                elif method in ('trajectory_plan_prepare', 'trajectory_plan_sample', 'trajectory_plan_trace'):
                     session_status = native.status()
                     session = session_status.get('session_id') if active_workbench_config and session_status.get('state') == 'running' else None
                     config = active_workbench_config or config_values(params.get('config', {}))
                     record_id = params.get('id', '')
                     if method == 'trajectory_plan_prepare' and params.get('execution') is not None:
+                        if params.get('draft') is not None:
+                            raise ValueError('组合草稿只能预览，请先保存并载入')
                         kind = params['execution']
                         check_source(record_id, kind)
                         info = check_profile(config, params.get('config', {}), active_workbench_fingerprint)
@@ -816,15 +818,15 @@ def main():
                         joints = trajectories.scope(info, ROOT)['joints']
                         action = lambda current=review, joints=joints: current.prepare(native, joints)
                     elif method == 'trajectory_plan_prepare':
-                        action = lambda config=config, rid=record_id, opt=params.get('options', {}), sid=session: teach_preview.prepare(
-                            inspector, trajectories, native, config, rid, opt, sid, ROOT)
+                        action = lambda config=config, rid=record_id, opt=params.get('options', {}), sid=session, draft=params.get('draft'): teach_preview.prepare(
+                            inspector, trajectories, native, config, rid, opt, sid, ROOT, draft)
                     else:
                         plan_id = params.get('plan_id')
                         executing = bool(review and review.plan_id and plan_id == review.plan_id)
                         if executing:
                             check_source(record_id, review.params['source_kind'])
-                        action = lambda rid=record_id, pid=plan_id, at=params.get('time_s'), sid=session, bound=executing: teach_preview.sample(
-                            native, rid, pid, at, sid, executing=bound)
+                        action = lambda rid=record_id, pid=plan_id, at=params.get('time_s'), sid=session, bound=executing, trace=method=='trajectory_plan_trace': teach_preview.sample(
+                            native, rid, pid, at, sid, executing=bound, trace=trace)
                     preview_worker.submit(preview_result, request, action)
                     continue
                 elif method == 'calibration_trajectory_preview':
@@ -840,15 +842,17 @@ def main():
                         return trajectories.preview(scope, rid, fraction, sample_limit=sample_limit)
                     preview_worker.submit(preview_result, request, sample_record)
                     continue
-                elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
+                elif method in ('trajectory_events','trajectory_edit_events','trajectory_list','trajectory_select','trajectory_save','trajectory_waypoints_save','trajectory_load','trajectory_rename','trajectory_remove','trajectory_export','trajectory_import'):
                     config = active_workbench_config or config_values(params.get('config', {}))
-                    if active_workbench_config and method in ('trajectory_load', 'trajectory_save', 'trajectory_rename'):
+                    if active_workbench_config and method in ('trajectory_load', 'trajectory_save', 'trajectory_waypoints_save', 'trajectory_rename'):
                         info = check_profile(config, params.get('config', {}), active_workbench_fingerprint)
                     else:
                         info = inspector.inspect(config)
                     scope = trajectories.scope(info, ROOT)
                     record_id = params.get('id', '')
                     if method == 'trajectory_list': result = {'items': trajectories.list(scope), 'directory': str(trajectories.folder(scope))}
+                    elif method == 'trajectory_waypoints_save':
+                        result = trajectories.save_waypoints(scope, params.get('name'), params.get('draft'))
                     elif method == 'trajectory_events':
                         result=trajectories.events(scope,record_id,params.get('first',0),params.get('limit',100))
                     elif method == 'trajectory_edit_events':

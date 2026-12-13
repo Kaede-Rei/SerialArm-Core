@@ -42,7 +42,7 @@
 #include "serial_arm/runtime/replay_session.hpp"
 #include "serial_arm/trajectory/teach_replay_log.hpp"
 #include "serial_arm/trajectory/teach_record.hpp"
-#include "serial_arm/trajectory/plan.hpp"
+#include "teach_trace.hpp"
 
 #include <yaml-cpp/yaml.h>
 #include <Eigen/Cholesky>
@@ -1363,7 +1363,16 @@ public:
                         if(reviewed && reviewed->session->plan->id==plan_id)preview=reviewed->session->plan;
                         if(!preview || preview->id!=plan_id)
                             throw std::runtime_error("prepared trajectory has changed");
-                        emit_reply(id,serial_arm::trajectory::sample_json(*preview,params["time_s"].as<double>()));
+                        if(params["trace"].as<bool>(false)) {
+                            if(preview_task.valid() && preview_task.wait_for(std::chrono::seconds(0))!=std::future_status::ready)
+                                throw std::runtime_error("trajectory preview is busy");
+                            RobotCfg cfg;
+                            {std::lock_guard<std::mutex> guard(mutex_);cfg=robot_.get_config();}
+                            preview_task=std::async(std::launch::async,[&emit_reply,id,preview,cfg=std::move(cfg)]() {
+                                try {emit_reply(id,serial_arm::trajectory::trace_json(*preview,cfg));}
+                                catch(const std::exception& e){emit_reply(id,"null",e.what());}
+                            });
+                        } else emit_reply(id,serial_arm::trajectory::sample_json(*preview,params["time_s"].as<double>()));
                     }
                     else if(method == "teach_replay_record_begin") { machine_teach_record_begin(params); emit_reply(id, machine_teach_replay_json()); }
                     else if(method == "teach_replay_record_stop") { machine_teach_record_stop(); emit_reply(id, machine_teach_replay_json()); }
@@ -2502,6 +2511,8 @@ private:
            <<",\"source_index\":"<<r.requested.source_index<<",\"event_id\":";machine_json_string(out,r.requested.event_id);
         std::size_t good=0,missing=0;for(const auto& p:r.reviews){good+=p.samples;missing+=p.missing;}
         out<<",\"review\":{\"samples\":"<<good<<",\"missing_frames\":"<<missing
+           <<",\"timing_interrupted\":"<<(r.timing_interruption?"true":"false")
+           <<",\"timing_interruption\":\""<<(r.timing_interruption?r.timing_interruption:"")<<"\""
            <<",\"dropped_frames\":"<<log.dropped<<",\"coverage\":"<<(good+missing?double(good)/(good+missing):0)
            <<",\"reference_end_s\":";nullable(r.reference_end);
         out<<",\"arrived_s\":";nullable(r.arrived);out<<",\"dwell_end_s\":";nullable(r.dwell_end);
@@ -2831,9 +2842,11 @@ private:
         // A repeated preparation of identical points still needs a fresh confirmation
         const auto key=request["request_id"].as<std::string>()+"-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
         return std::async(std::launch::async,[params=YAML::Clone(params),source,config=std::move(config),
-                types=std::move(types),direction,replay_mode,cycles,control_path,initial_mode,key]() mutable -> PreparedReplay {
+                types=std::move(types),direction,replay_mode,cycles,control_path,initial_mode,key,kind=teach_source_kind_]() mutable -> PreparedReplay {
             const auto options=YAML::Dump(params);
             params["execution_identity"]=key;
+            params["source_kind"]=kind;
+            if(kind=="contact_first")params["timing_policy"]="elastic";
             auto plan=trajectory::build_plan(*source,config,params);
             for(const auto& event:source->events) if(event.type=="dwell" && event.origin!="pause_candidate" &&
                 (!plan->operator_position || !plan->operator_velocity || !plan->operator_settle || !plan->operator_timeout))

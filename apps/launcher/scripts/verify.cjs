@@ -10,6 +10,9 @@ for (const name of ['studio-shell.css', 'studio-inspector.css', 'studio-workspac
 for (const name of ['maple-mono-cn-italic.woff2', 'maple-mono-cn-medium-italic.woff2', 'maple-mono-cn-semibold-italic.woff2', 'OFL.txt', 'workbench-notices.txt']) {
   if (!fs.statSync(path.join(root, 'renderer/fonts', name)).isFile()) throw new Error('Missing bundled font resource: ' + name);
 }
+for (const name of ['Line2', 'LineGeometry', 'LineMaterial']) {
+  if (!fs.statSync(path.join(root, 'renderer/vendor/three/jsm/lines', name + '.js')).isFile()) throw new Error('Missing TCP path module: ' + name)
+}
 // The file:// model view owns this local module worker; no CDN or alternate
 // geometry implementation is required to prepare a truthful target preview.
 const modelViewSource=fs.readFileSync(path.join(root,'renderer/model-view.js'),'utf8');

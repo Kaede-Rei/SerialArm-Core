@@ -1,5 +1,5 @@
 #include "serial_arm/config/config.hpp"
-#include "serial_arm/trajectory/plan.hpp"
+#include "teach_trace.hpp"
 #include "serial_arm/dynamics/dynamics.hpp"
 #include "serial_arm/dynamics/gravity_calibration.hpp"
 #include "serial_arm/dynamics/adaptive_gain_tuning.hpp"
@@ -429,11 +429,12 @@ int main(int argc, char** argv) {
         if(config_path.empty()) throw std::runtime_error("--config is required");
         if(!teach_directory.empty()) {
             using namespace serial_arm::trajectory;
-            const auto p=prepare_directory(teach_directory,preview_config(config_path),YAML::Load(teach_options));
+            const auto cfg=preview_config(config_path);
+            const auto p=prepare_directory(teach_directory,cfg,YAML::Load(teach_options));
             std::cout<<summary_json(*p)<<'\n'<<std::flush;
             std::string line;
             while(std::getline(std::cin,line)&&line!="quit") {
-                try {std::cout<<sample_json(*p,serial_arm::teach_record::number(line,"preview time"))<<'\n'<<std::flush;}
+                try {std::cout<<(line=="trace" ? trace_json(*p,cfg) : sample_json(*p,serial_arm::teach_record::number(line,"preview time")))<<'\n'<<std::flush;}
                 catch(const std::exception& e){print_error(e.what());}
             }
             return 0;

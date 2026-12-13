@@ -35,6 +35,7 @@ struct Record {
     std::vector<Event> events;
     std::vector<Timing> timing;
     double sample_dt{0.02};
+    std::string algorithm;
 };
 inline constexpr std::size_t max_samples = 300000;
 inline void require(bool condition, const std::string& message) {
@@ -161,6 +162,10 @@ inline Record read_record(const std::filesystem::path& csv_path,const std::files
         meta=YAML::LoadFile(manifest_path.string());
         require(meta["format_version"].as<int>()==2,"unsupported trajectory version");
         r.input_type=meta["input_type"].as<std::string>();
+        if(r.input_type=="waypoints" && meta["visits"]) {
+            r.algorithm=meta["algorithm"].as<std::string>("");
+            require(r.algorithm=="stop" || r.algorithm=="smooth","invalid saved waypoint algorithm");
+        }
         const auto filename=r.input_type=="teaching"?"trajectory.csv":r.input_type=="waypoints"?"waypoints.csv":r.input_type=="timed"?"timed.csv":"";
         require(*filename && meta["data_file"].as<std::string>()==filename && csv_path.filename()==filename,"trajectory manifest type/file mismatch");
         require(meta["scope"]["joints"].as<std::vector<std::string>>()==joint_names,"trajectory joint order mismatch");
