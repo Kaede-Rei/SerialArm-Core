@@ -2,6 +2,7 @@
  * DISPLAY=:1 node_modules/.bin/electron --no-sandbox --use-gl=angle \
  * --use-angle=swiftshader --enable-unsafe-swiftshader scripts/verify-model-lifecycle.cjs
  * --workbench-model selects the offline zero-pose editor and model tool checks only
+ * --soft tests the built-in Seeed single-chain entry via the same station scope as the library
  * For headless runs add --ozone-platform=headless --ozone-override-screen-size=1600,980 before the script
  * --collision-geometry uses the same URDF's actual collision STL for visual rendering.
  */
@@ -9,15 +10,37 @@ const {app,BrowserWindow,ipcMain}=require('electron');
 const fs=require('node:fs'),path=require('node:path'),{spawnSync}=require('node:child_process');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const launcher=path.resolve(__dirname,'..'),repo=path.resolve(launcher,'../..');
-const workbenchModelOnly=process.argv.includes('--workbench-model');
+const soft=process.argv.includes('--soft'),workbenchModelOnly=soft||process.argv.includes('--workbench-model');
 const defaultOutput=workbenchModelOnly?'/tmp/serialarm-workbench-model-zero':'/tmp/serialarm-model-lifecycle';
 const arg=process.argv.indexOf('--out'),output=path.resolve(arg<0?defaultOutput:process.argv[arg+1]);
 if(!output.startsWith('/tmp/'))throw Error('Fixture output must be inside /tmp');
-const fixture=buildFixture(path.join(output,'fixture'),{model:true});
+const fixture=buildFixture(path.join(output,'fixture'),{model:!soft});
 const dataPath=path.join(fixture.directory,'data.json'),data=JSON.parse(fs.readFileSync(dataPath,'utf8'));
-data.library=[{id:'first',profile:data.editor.profile,source:'builtin'},{id:'copy',profile:'fixture_model_copy',source:'builtin'},
- {id:'scoped',profile:'fixture_scoped',source:'builtin',chains:[{id:'main',name:'Main'}]}];
 const {developmentBackend}=require('../desktop/native-runtime.cjs'),backend=developmentBackend(repo);
+if(soft){
+ const sample=spawnSync(backend.python,['-B','-c',`
+import json, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+sys.path.insert(0, str(root/'apps/launcher/backend'))
+from profiles import Inspector
+from model_runtime import ModelRuntime
+from profile_library import ProfileLibrary
+inspector = Inspector(root)
+config = {'profile':'Seeed-B601-DM-Soft'}
+runtime = ModelRuntime()
+try:
+    print(json.dumps(dict(info=inspector.inspect(config),model=runtime.model(inspector,config),
+                          editor=ProfileLibrary(Path(sys.argv[2]),inspector).profile_editor_load(config))))
+finally:
+    runtime.close()
+`,repo,output],{env:backend.env,encoding:'utf8',timeout:20000,maxBuffer:4*1024*1024});
+ if(sample.status!==0)throw Error(sample.stderr);
+ Object.assign(data,JSON.parse(sample.stdout));
+}
+data.library=[{id:'first',profile:data.editor.profile,source:'builtin',
+ ...(soft?{chains:data.info.chains,legacy_profile:data.info.legacy_profile}:{})},{id:'copy',profile:'fixture_model_copy',source:'builtin'},
+ {id:'scoped',profile:'fixture_scoped',source:'builtin',chains:[{id:'main',name:'Main'}]}];
 const manifest=JSON.parse(fs.readFileSync(path.join(repo,'.install/manifest.json'),'utf8'));
 const positions=data.editor.joint_names.map(()=>.1);
 const native=spawnSync(path.join(manifest.install_prefix,'bin/serial_arm_model_probe'),['--config',data.editor.core_path,'--positions',positions.join(',')],{env:backend.env,encoding:'utf8',timeout:10000});
@@ -51,8 +74,12 @@ function fixtureApi(){
      groups:arg.groups.map(({id,model})=>({id,model,write_enabled:false,joints:data.model.model.joints.filter(joint=>joint.controlled)}))};
     return scene;
    }
-   if(name==='scene_sample')return {current:{frames:scene.models.flatMap(({id})=>
-    data.model.native.state.frames.map(frame=>({...frame,name:id+':'+frame.name}))),contacts:[],unavailable:[],missing:[],checked:true}};
+   if(name==='scene_sample'){
+    const q=arg.groups[scene.groups[0].id]?.positions;
+    const pose=data.library[0].chains&&q?await ipcRenderer.invoke('fixture-model-preview',q):data.model.native;
+    return {current:{frames:scene.models.flatMap(({id})=>pose.state.frames.map(frame=>({...frame,name:id+':'+frame.name}))),
+      contacts:[],unavailable:[],missing:[],checked:true}};
+   }
    if(name==='hardware_inspect')return {plugin:'serial_arm_hardware_damiao',drivers:[]};
    return fail(name);
   },
@@ -282,6 +309,10 @@ async function verifyLifecycle(workbenchModelOnly=false){
   };
   const grid=find('.model-workspace'),stage=find('.stage-surface');
   const coords=[...stage.querySelectorAll('.stage-coordinates output')];
+  if(studioUiData.library[0].chains)check(activeStation()?.standalone&&!!stationSelection&&
+   !!find('[data-stage=tcp]')&&find('.stage-point').classList.contains('is-draggable'),
+   'The Soft library entry exposes TCP dragging inside its standalone scene',
+   {standalone:activeStation()?.standalone,tool:!!find('[data-stage=tcp]'),marker:find('.stage-point').className});
   check(stage.contains(firstCanvas)&&find('.stage-point:not([hidden])')&&coords.length===3&&
    coords.every(node=>node.value!==''&&Number.isFinite(Number(node.value))),
    'The prepared canvas displays the TCP marker and numeric coordinates');
@@ -370,10 +401,16 @@ async function verifyLifecycle(workbenchModelOnly=false){
    'Joint step updates the editor and blocks a stale thumbnail while the preview is pending');
   await wait(previewReady,'joint edit');
   click('.stage-poses button');await wait(previewReady,'zero pose recall');
-  // Chromium snaps range values to a step relative to the URDF lower limit, which can be fractional
+  // The nearest step relative to a fractional URDF minimum may lie beyond
+  // a zero upper limit. In that case Chromium uses the preceding valid step.
+  function nearestZero(slider){
+   const lo=Number(slider.min),hi=Number(slider.max),step=Number(slider.step);
+   const index=Math.min(Math.round(-lo/step),Math.floor((hi-lo)/step+1e-9));
+   return lo+Math.max(0,index)*step;
+  }
   const fields=[...grid.querySelectorAll('[data-model-number]')],sliders=[...grid.querySelectorAll('[data-model-joint]')];
   check(state.modelPositions.every(q=>q===0)&&fields.length===config.joint_names.length&&fields.every(node=>node.valueAsNumber===0)&&
-   sliders.length===fields.length&&sliders.every(node=>Math.abs(node.valueAsNumber)<=Number(node.step)/2+1e-8),
+   sliders.length===fields.length&&sliders.every(node=>Math.abs(node.valueAsNumber-nearestZero(node))<1e-8),
    'Recalling the offline zero pose resets every joint and returns sliders to their nearest step',
    {positions:state.modelPositions,fields:fields.map(n=>n.valueAsNumber),sliders:sliders.map(n=>n.valueAsNumber)});
   modelView.setCameraView('isometric',null,{immediate:true});await settle();

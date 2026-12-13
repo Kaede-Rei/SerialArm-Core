@@ -3,6 +3,9 @@
 // The model page works exclusively with the current URDF and offline preview
 window.workbenchModel = (() => {
     const text = (zh, en) => busyText(zh, en);
+    // A library profile with a default chain also has a station scope.
+    // Only a standalone device shares the probe's base and camera coordinates.
+    const standalone = () => !stationSelection || activeStation()?.standalone === true;
     const tool = (action, glyph, label, content = '') =>
         `<button type="button" data-stage="${action}" aria-label="${esc(label)}" title="${esc(label)}">${glyph ? wbIcon(glyph) : ''}${content}</button>`;
     const views = () => ({
@@ -161,7 +164,7 @@ window.workbenchModel = (() => {
                 <div class="stage-edit stage-float">
                     ${tool('rotate','rotate-3d',text('旋转视角','Orbit'))}
                     ${tool('pan','hand',text('平移视图','Pan'))}
-                    ${spec&&!stationSelection?tool('tcp','',text('拖动画布调整 TCP，仅预览','Drag anywhere to adjust TCP in preview'),'TCP'):''}
+                    ${spec&&standalone()?tool('tcp','',text('拖动画布调整 TCP，仅预览','Drag anywhere to adjust TCP in preview'),'TCP'):''}
                     ${spec?tool('joints','sliders-horizontal',text('调整关节角度','Adjust joints')):''}
                     ${tool('fit','scan',text('适应视图','Fit model'))}
                     ${tool('camera','camera',text('导出模型图片','Save model image'))}
@@ -183,14 +186,16 @@ window.workbenchModel = (() => {
             </section>
             <aside class="model-inspector" aria-label="${text('检视器','Inspector')}">
                 ${tool('dismiss','x',text('关闭检视器','Close inspector'))}
-                <header><strong>${text('模型结构','Model structure')}</strong>
-                    <button id="model-show-all" title="${t('showAllObjects')}">${wbIcon('eye')}${text('全部显示','Show all')}</button>
-                    <button id="model-hide-all" title="${t('hideAllObjects')}" aria-label="${t('hideAllObjects')}">${wbIcon('eye-off')}</button></header>
-                <div class="stage-body">
-                    <div class="stage-tree-slot"></div>
-                    <div class="stage-object">${objectInfo()}</div>
-                    <div class="stage-inspector-slot">${layers()}</div>
-                    <div class="stage-reload">${action}</div>
+                <div class="stage-structure">
+                    <header><strong>${text('模型结构','Model structure')}</strong>
+                        <button id="model-show-all" title="${t('showAllObjects')}">${wbIcon('eye')}${text('全部显示','Show all')}</button>
+                        <button id="model-hide-all" title="${t('hideAllObjects')}" aria-label="${t('hideAllObjects')}">${wbIcon('eye-off')}</button></header>
+                    <div class="stage-body">
+                        <div class="stage-tree-slot"></div>
+                        <div class="stage-object">${objectInfo()}</div>
+                        <div class="stage-inspector-slot">${layers()}</div>
+                        <div class="stage-reload">${action}</div>
+                    </div>
                 </div>
                 <details class="joint-preview model-pose-controls" id="model-pose-preview">
                     <summary class="joint-preview-head">${wbIcon('sliders-horizontal')}<b>${text('调整关节','Adjust joints')}</b></summary>
@@ -282,13 +287,13 @@ window.workbenchModel = (() => {
         const axes=[...root.querySelectorAll('.stage-axis g')];
         const controls=view.controls, camera=view.camera;
         const controller=new AbortController(), {signal}=controller;
-        const names=cfg.joint_names;
+        const names=cfg.joint_names, selection=stationSelection, allowTcp=standalone();
         const tcpDrag=window.serialArmReference.bindTcpDrag({
             view,host,marker,names,tool:cfg.tool_frame,signal,notice:query('.ref-warning'),
             joints:names.map(name=>data.model.joints.find(j=>j.name===name)),
             read:()=>data.native,
             // The viewer only submits to model_preview, independently of any live session
-            enabled:()=>!stationSelection&&state.page==='model'&&
+            enabled:()=>allowTcp&&stationSelection===selection&&state.page==='model'&&
                 state.modelData===data&&modelView===view&&view.container===host&&host.isConnected,
             busy:()=>previewInFlight||previewDirty||!!previewFrame,
             submit:positions=>{
@@ -424,7 +429,7 @@ window.workbenchModel = (() => {
         if(grid.hasAttribute('data-focus'))grid.querySelector('[data-stage=focus]').click();
         if(grid.dataset.layoutInspector==='false')grid.querySelector('[data-layout-action=inspector]')?.click();
         $('model-pose-preview').open=true;
-        $('model-pose-preview').scrollTop=0;
+        $('model-pose-preview').querySelector('.model-pose-body').scrollTop=0;
         $('model-joint-number-0')?.focus({preventScroll:true});
     }
     return {html,layout,objectInfo,bind,attach,poses,editPose,previewPending,applyPreviewPositions};

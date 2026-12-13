@@ -4055,28 +4055,33 @@ async function mountModelView() {
     }, () => reference?.native);
 }
 async function previewModel() {
-    const payload = state.modelData, epoch = state.workbenchEpoch;
+    const payload = state.modelData, epoch = state.workbenchEpoch, selection = stationSelection;
     const positions = state.modelPositions.slice(), host = $('model-viewport');
+    const current = () => state.page === 'model' && state.modelData === payload && state.workbenchEpoch === epoch &&
+        stationSelection === selection && $('model-viewport') === host && !previewDirty;
     const native = await api.request('model_preview', { config: state.config, positions });
-    if (state.page !== 'model' || state.modelData !== payload || state.workbenchEpoch !== epoch ||
-        $('model-viewport') !== host || previewDirty) return;
+    if (!current()) return;
     if(native.config?.urdf_fingerprint!==payload.native.config.urdf_fingerprint ||
        native.config?.tool_frame!==payload.native.config.tool_frame ||
        JSON.stringify(native.config?.joint_names)!==JSON.stringify(payload.native.config.joint_names))
         throw Error(busyText('模型已更改，请重新加载','Model changed, reload it'));
-    payload.native = native;
-    if (stationSelection) {
+    let display = payload, pose = native;
+    if (selection) {
         const reference = stationPreview.record?.viewer;
         if (!reference?.payload || reference.source !== payload) return;
         const input = stationReferenceInput(reference, positions);
         const result = await api.request('scene_sample', input);
-        if ($('model-viewport') !== host || stationPreview.record?.viewer !== reference || state.modelData !== payload || state.workbenchEpoch !== epoch) return;
+        if (!current() || stationPreview.record?.viewer !== reference) return;
         reference.inputKey = JSON.stringify(input);
         reference.frames = result.current.frames;
         reference.native = stationReferenceNative(native, reference.frames, reference.modelId);
-        if (modelView?.container === host && modelView.payload === reference.payload) modelView.updatePose(reference.native);
-    } else if (modelView?.container === host && modelView.payload === payload) {
-        modelView.updatePose(native);
+        display = reference.payload;
+        pose = reference.native;
+    }
+    // Resume the drag only after both the probe and the displayed scene agree
+    payload.native = native;
+    if (modelView?.container === host && modelView.payload === display) {
+        modelView.updatePose(pose);
         modelView.referenceDisplay?.tcpDrag?.step();
     }
 }
@@ -10336,7 +10341,7 @@ function queuePreview(continuingDrag=false) {
         catch (error) {
             if (state.page === 'model' && state.modelData === payload && host && $('model-viewport') === host && !previewDirty) {
                 modelView?.referenceDisplay?.tcpDrag?.cancel();
-                if (!stationSelection && $('model-pose-preview')) workbenchModel.applyPreviewPositions(payload.native.state.positions);
+                if ($('model-pose-preview')) workbenchModel.applyPreviewPositions(payload.native.state.positions);
                 toast(error, true);
             }
         }

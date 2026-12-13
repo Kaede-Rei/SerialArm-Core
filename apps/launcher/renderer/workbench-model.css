@@ -22,13 +22,13 @@
 #page .model-review [data-layout-model][data-focus] > .model-center { grid-column:1 }
 #page .model-review .model-workspace[data-layout-model][data-focus] > :not(.model-center) { display:none }
 .model-review .stage-float { display:flex; align-items:center; gap:2px; position:absolute; border-radius:10px; border:1px solid var(--line); box-shadow:var(--shadow); background:var(--float); color:var(--ink); padding:4px; }
-.model-review .stage-float :is(button,summary), .model-inspector > header button {
+.model-review .stage-float :is(button,summary), .stage-structure > header button {
     display:flex; align-items:center; justify-content:center; gap:5px; min-width:31px; min-height:31px;
     border:0; border-radius:7px; background:none; box-shadow:none; color:var(--ink); font-size:12px;
     line-height:1.4; padding:4px 6px; cursor:pointer; white-space:nowrap;
 }
 .model-review :is(.stage-float,.model-inspector) svg { width:16px; height:16px; flex:none }
-#page .model-review .stage-float :is(button,summary):hover, .model-inspector > header button:hover { background:var(--hover); color:var(--brand-foreground) }
+#page .model-review .stage-float :is(button,summary):hover, .stage-structure > header button:hover { background:var(--hover); color:var(--brand-foreground) }
 #page .model-review .stage-float :is(button[aria-pressed=true],details[open] > summary) { background:var(--brand-surface); color:var(--brand-foreground) }
 .model-review .stage-identity {
     position:absolute; inset:20px auto auto 21px; display:grid; grid-template-columns:minmax(0,auto) auto;
@@ -83,12 +83,21 @@
 .stage-point::before { content:''; position:absolute; inset:auto auto 13px 14px; width:29px; height:1px; rotate:-45deg; transform-origin:left; background:var(--brand-solid) }
 .stage-point.flip::before { inset-inline:auto 14px; rotate:45deg; transform-origin:right }
 #page .model-review .model-workspace[data-layout-inspector=true] > .model-inspector {
-    display:flex; flex-direction:column; padding:0; min-height:0; overflow:hidden; scrollbar-gutter:auto;
+    --pose-page:0; --pose-switch:68px;
+    display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) var(--pose-switch);
+    padding:0; min-height:0; overflow:clip; scrollbar-gutter:auto;
+}
+#page .model-review .model-workspace[data-layout-inspector=true] > .model-inspector:has(#model-pose-preview[open]) {
+    --pose-page:1;
+}
+.model-inspector > .stage-structure {
+    grid-area:1 / 1; display:flex; flex-direction:column; min-height:0; min-width:0;
+    translate:0 calc(-100% * var(--pose-page));
 }
 #page .model-review [data-layout-compact=true] > :is(.model-inspector,.model-tree) { background:var(--surface); box-shadow:var(--pop-shadow) }
 #page .model-review .model-inspector::before, .model-review .stage-tree-slot::before { display:none }
-.model-inspector > header { padding:15px 14px 8px 20px; display:flex; align-items:center; gap:2px; flex-wrap:wrap }
-.model-inspector > header strong { flex:auto; font-size:16px; font-weight:600 }
+.stage-structure > header { padding:15px 14px 8px 20px; display:flex; align-items:center; gap:2px; flex-wrap:wrap }
+.stage-structure > header strong { flex:auto; font-size:16px; font-weight:600 }
 .model-review .stage-body { flex:1; padding:6px 16px 16px 20px; overflow:auto; overscroll-behavior:contain; scrollbar-gutter:stable }
 #page .model-inspector .stage-tree-slot { padding:0; min-height:0; max-height:none; border:0; background:none; overflow:visible; scrollbar-gutter:auto }
 .stage-tree-slot:empty { display:none }
@@ -117,13 +126,23 @@
 }
 #page .model-review .model-toolbar input[type=checkbox]:checked { background:var(--brand-solid) }
 #page .model-review .model-toolbar input[type=checkbox]:checked::before { translate:15px 0 }
-#page .model-review #model-pose-preview { display:flex; flex-direction:column; flex:none; margin:0; padding:12px 18px 16px; min-height:0; border:0; border-radius:0; border-top:1px solid var(--divide); background:none }
-#page #model-pose-preview > summary { display:flex; justify-content:center; gap:6px; color:var(--primary-on); background:var(--brand-solid); padding:8px 12px; min-height:38px; border-radius:8px; border:0 }
+/* The switch travels from the footer to the header. Each page scrolls
+   independently, so neither a wheel nor a long joint list changes pages. */
+#page .model-review #model-pose-preview {
+    grid-area:1 / 1 / 3 / 2; display:flex; flex-direction:column;
+    translate:0 calc((100% - var(--pose-switch)) * (1 - var(--pose-page)));
+    min-height:0; margin:0; padding:0; border:0; border-radius:0; background:none; overflow:clip;
+    box-shadow:inset 0 1px var(--divide);
+}
+#page #model-pose-preview > summary {
+    display:flex; justify-content:center; gap:6px; flex:none; margin:14px 18px;
+    min-height:calc(var(--pose-switch) - 28px); padding:6px 10px; border-radius:8px; border:0;
+    color:var(--primary-on); background:var(--brand-solid);
+}
 #page #model-pose-preview > summary::before { display:none }
 #page #model-pose-preview > summary:hover { background:var(--brand-hover) }
-#page .model-inspector:has(#model-pose-preview[open]) > :is(.stage-body,header) { display:none }
-#page .model-review #model-pose-preview[open] { flex:1; min-height:0; overflow:auto; border:0; padding-top:16px }
-#page .model-review .model-pose-body { padding:10px 0 0 }
+#page #model-pose-preview::details-content { display:flex; flex-direction:column; flex:1; min-height:0 }
+#page .model-review .model-pose-body { overflow:auto; overscroll-behavior:contain; min-height:0; padding:0 18px 16px }
 #page .model-review .model-pose-actions { justify-content:flex-start }
 #page .model-review .model-pose-joints { grid-template-columns:1fr; gap:6px }
 #page .model-review .model-joint-row { grid-template-columns:minmax(0,1fr) auto; gap:6px; padding:10px 0 }
@@ -180,10 +199,10 @@
 .stage-poses small { font-size:12px }
 .stage-poses img { width:56px; height:54px; object-fit:contain; grid-column:2; grid-row:1 / 3 }
 #page .model-review [data-layout-compact=true] .model-inspector [data-stage=dismiss] {
-    display:grid; place-items:center; width:30px; height:30px; background:none; color:var(--ink); position:absolute; right:8px; top:12px;
+    display:grid; place-items:center; width:30px; height:30px; background:none; color:var(--ink); position:absolute; right:8px; top:18px; z-index:1;
 }
-#page .model-review [data-layout-compact=true] .model-inspector > header { padding-right:40px }
-#page .model-review [data-layout-compact=true] #model-pose-preview[open] { margin-top:39px }
+#page .model-review [data-layout-compact=true] .stage-structure > header { padding-right:40px }
+#page .model-review [data-layout-compact=true] #model-pose-preview > summary { margin-inline-end:44px }
 #page .model-review .model-joint-heading { grid-row:1; grid-column:1; align-self:center }
 #page .model-review .model-joint-bounds { flex-wrap:wrap }
 #page .model-review .model-toolbar label:has(input:checked):not(:hover) { background:none; color:var(--ink) }

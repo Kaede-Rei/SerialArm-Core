@@ -277,13 +277,26 @@
             const trigger=node.id && document.querySelector(`[data-studio-disclosure-target="${CSS.escape(node.id)}"]`);
             (trigger || summary).focus({preventScroll:true});
         }
-        // The pose editor replaces the inspector and fills its flex column.
-        // A height spring would expose both bodies at once on the way back.
         if (node.matches(poseDisclosure)) {
-            const inspector=node.parentElement;
-            prepareContentChange(inspector,open,record.open);
-            record.open=open;node.open=open;
-            finishContentChange(inspector,open);
+            // Both inspector pages share one moving edge. Retarget the same
+            // spring on reversal, keeping the summary accessible in transit.
+            const inspector=node.parentElement, structure=inspector.querySelector('.stage-structure');
+            if (open && structure.contains(document.activeElement)) summary.focus({preventScroll:true});
+            structure.inert=open;
+            if (open) restoreDisclosureChildren(record);
+            else lockDisclosureChildren(node,record);
+            record.open=open;
+            node.dataset.studioDisclosureAnimating='pose';
+            node.open=open;
+            move(node,open?1:0,{channel:record.progressChannel,from:record.progress,response:panelResponse,min:0,max:1,
+                apply:value=>{
+                    record.progress=value;
+                    inspector.style.setProperty('--pose-page',String(value));
+                },
+                settled:()=>{
+                    inspector.style.removeProperty('--pose-page');
+                    clearDisclosure(node,record);
+                }});
             return;
         }
         const from = motions.get(node)?.value ?? currentHeight ?? record.height;

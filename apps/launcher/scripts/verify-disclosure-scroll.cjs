@@ -136,16 +136,39 @@ function disclosureChecks(){
   views.firstElementChild.click();
   check(views.open&&!animating(views)&&Number(getComputedStyle(views.lastElementChild).opacity)===1,'reduced motion opens a floating menu synchronously');
   views.firstElementChild.click();delete document.documentElement.dataset.reduceMotion;
-  const pose=document.querySelector('.model-inspector > #model-pose-preview'),body=pose.parentElement.querySelector('.stage-body');
-  pose.firstElementChild.click();await frame();
-  check(pose.open&&pose.hasAttribute('data-studio-content-enter')&&!animating(pose),'pose editor fills and fades the inspector without clipping its controls');
-  pose.firstElementChild.click();await frame();
-  check(!pose.open&&body.hasAttribute('data-studio-content-enter')&&!animating(pose),'returning to the model fades the whole inspector body');
-  await pause(400);pose.open=true;await frame();
-  check(pose.hasAttribute('data-studio-content-enter')&&!animating(pose),'programmatic pose editing uses the same inspector transition');
-  document.documentElement.dataset.reduceMotion='true';await frame();
-  check(!pose.hasAttribute('data-studio-content-enter')&&!body.hasAttribute('data-studio-content-enter'),'reduced motion clears the inspector presentation');
-  pose.open=false;await frame();delete document.documentElement.dataset.reduceMotion;
+  {
+   if(document.querySelector(".model-workspace").dataset.layoutInspector!=="true"){
+    document.querySelector(".model-workspace [data-layout-action=inspector]").click();await pause(650);
+   }
+   const pose=document.querySelector('.model-inspector > #model-pose-preview'),inspector=pose.parentElement;
+   const switcher=pose.firstElementChild,structure=inspector.querySelector('.stage-structure'),joints=pose.querySelector('.model-pose-body');
+   const y=node=>node.getBoundingClientRect().top-inspector.getBoundingClientRect().top,start=y(switcher),travel=structure.getBoundingClientRect().height;
+   const moving=async from=>{
+    await frame();
+    for(let n=0;n<15&&Math.abs(y(switcher)-from)<1;n++)await frame();
+    check(animating(pose)&&!pose.hasAttribute('data-studio-content-enter')&&Math.abs(y(switcher)-from)>1&&
+     Math.abs(y(switcher)-start-y(structure))<1&&y(switcher)>start-travel&&y(switcher)<start,
+     'both inspector pages move vertically together without fading',{from,start,travel,pos:y(switcher),other:y(structure)});
+   };
+   switcher.click();await moving(start);
+   check(pose.open&&structure.inert,'the structure stops accepting input while the joint page opens');
+   const poseMid=y(switcher);switcher.click();
+   check(!pose.open&&Math.abs(y(switcher)-poseMid)<1&&joints.inert,'reversal keeps the current position and locks the exiting page');
+   await settle(pose);
+   check(!structure.inert&&Math.abs(y(switcher)-start)<1,'the model structure returns to its original position');
+   pose.open=true;await moving(start);await settle(pose);
+   const atTop=y(switcher);
+   joints.scrollTop=joints.scrollHeight;await frame();
+   check(joints.clientHeight>0&&Math.abs(atTop-start+travel)<1&&Math.abs(y(switcher)-atTop)<1&&pose.open&&
+    joints.scrollTop+joints.clientHeight>=joints.scrollHeight-1,'only the joint list scrolls and the return button stays visible',
+    {atTop,start,travel,scroll:joints.scrollTop,client:joints.clientHeight,total:joints.scrollHeight});
+   switcher.click();await moving(atTop);await settle(pose);
+   check(!pose.open&&Math.abs(y(switcher)-start)<1,'the return button slides back down to the structure page');
+   switcher.click();await moving(start);
+   document.documentElement.dataset.reduceMotion='true';await frame();
+   check(!animating(pose)&&Math.abs(y(switcher)-atTop)<1&&!joints.inert,'reduced motion settles the inspector immediately');
+   switcher.click();await frame();delete document.documentElement.dataset.reduceMotion;
+  }
   for(const scene of ['parameters-motion','parameters-csp']){
    window.disclosureScrollScene(scene,'light');await document.fonts.ready;await pause(350);
    const detail=document.querySelector('.setup-main details.calibration-locks');
