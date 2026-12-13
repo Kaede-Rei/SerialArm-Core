@@ -37,7 +37,11 @@ const workbenchNavigation = (() => {
             ${onboarding?'':`<i class="rule"></i><button id="profile-picker-open" class="project-picker-trigger" aria-label="${t('manageProfiles')}" title="${esc(profile)}" aria-haspopup="dialog"><span>${esc(profile)}</span>${wbIcon('chevrons-up-down')}</button>`}
             <div class="title-actions tools">
                 ${onboarding?'':`<button type="button" id="command" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" title="${busyText('搜索功能','Search tools')}">${wbIcon('search')}<span>${busyText('搜索功能','Search tools')}</span><kbd>${navigator.platform.includes('Mac')?'⌘':'Ctrl'} K</kbd></button>
-                <i class="rule"></i><button id="wb-status" popovertarget="wb-session"><span id="title-connection"></span><span id="wb-runtime"></span>${wbIcon('chevron-down')}</button>`}
+                <i class="rule"></i><button type="button" id="wb-status" popovertarget="wb-session" title="${busyText('连接状态与串口设置','Connection and serial settings')}">
+                    <span id="title-connection"></span><span id="wb-runtime"></span><span id="wb-port-name"></span>${wbIcon('chevron-down')}
+                </button>
+                <button type="button" id="start-workbench">${t('startWorkbench')}</button>
+                <button type="button" id="stop-workbench" hidden>${t('stopWorkbench')}</button>`}
                 ${tool('theme-quick',t('appearance'),'moon')}${tool('settings-quick',t('settings'),'settings-2')}
                 <div class="window-controls">
                     ${tool('win-min',busyText('最小化','Minimize'),'minus')}
@@ -46,7 +50,11 @@ const workbenchNavigation = (() => {
                 </div>
             </div>
         </header>
-        <div popover id="wb-session" class="wb-menu"><strong>${esc(profile)}</strong><span id="env-pill"></span><span id="session-pill"></span><span id="sidebar-runtime"></span></div>
+        <div popover id="wb-session" class="wb-connection-menu">
+            <strong>${esc(profile)}</strong>
+            ${onboarding?'':'<div id="wb-port-controls"></div>'}
+            <span id="env-pill"></span><span id="session-pill"></span><span id="sidebar-runtime"></span>
+        </div>
         <div popover id="wb-siblings" class="wb-menu"></div>
         <dialog id="wb-search" aria-label="${busyText('搜索功能','Search tools')}">
             <label>${wbIcon('search')}<input type="search" id="wb-query" autocomplete="off" placeholder="${busyText('搜索功能或任务','Search tools and tasks')}" aria-controls="wb-results"><kbd>Esc</kbd></label>
@@ -239,13 +247,29 @@ const workbenchNavigation = (() => {
     function status(ready){
         const value=$('wb-runtime');
         if(!value)return;
-        const robot=state.telemetry?.robot_state;
-        value.textContent=!ready?t('unavailable'):active()?(robot||t(state.session.state)):busyText('离线','Offline');
-        value.classList.toggle('fault',robot==='FAULT'&&active());
+        const connected=workbenchConnected(),robot=state.telemetry?.robot_state;
+        const starting=state.runtimeStarting||state.connectingWorkbench;
+        const simulation=connected&&(state.telemetry?.backend==='mock'||(state.telemetry?.write_enabled??state.info?.write_enabled)===false);
+        const label=starting?busyText('连接中','Connecting'):state.session?.state==='stopping'?t('stopping')
+            :simulation?busyText('离线模拟','Simulation'):connected?(robot||busyText('已连接','Connected'))
+            :active()?t(state.session.state):!ready?t('unavailable'):busyText('离线','Offline');
+        if(value.textContent!==label)value.textContent=label;
+        value.classList.toggle('fault',robot==='FAULT'&&connected);
+        const start=$('start-workbench'),stop=$('stop-workbench');
+        const locked=profileSelectionLocked()||!ready;
+        const stopping=!!starting||!!state.parkingBusy;
+        if(start.hidden!==connected)start.hidden=connected;
+        if(stop.hidden===connected)stop.hidden=!connected;
+        if(start.disabled!==locked)start.disabled=locked;
+        if(stop.disabled!==stopping)stop.disabled=stopping;
+        start.title=start.disabled?(!ready?t('unavailable'):busyText('请先结束当前运行会话','End the current session first')):t('startWorkbench');
+        stop.title=t('stopWorkbench')+' · '+(stationTargetLabel()||state.config.profile);
     }
     function bindShell(){
         if(!$('command'))return;
         window.serialArmStudio.anchorPopover($('wb-session'),$('wb-status'));
+        $('start-workbench').onclick=()=>startWorkbench({requireHardware:!!$('commission-feedback-port')});
+        $('stop-workbench').onclick=()=>{ if(workbenchConnected())confirmWorkbenchDisconnect(); };
         $('command').onclick=search;
         $('wb-query').oninput=results;
         $('wb-query').onkeydown=event=>{

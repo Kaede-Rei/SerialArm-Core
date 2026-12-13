@@ -110,11 +110,21 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #bar .window-controls svg{width:15px;height:15px}
 #bar #win-close:hover{color:white;background:#bc3c4b}
 #bar .tools .rule{margin:0 7px}
-#bar #profile-picker-open{font-weight:600;padding:6px 8px;max-width:32vw}
+#bar #profile-picker-open{flex:0 1 auto;min-width:0;overflow:hidden;font-weight:600;padding:6px 8px;max-width:32vw}
 #bar #profile-picker-open span{overflow:hidden;text-overflow:ellipsis}
 #bar #profile-picker-open svg,#bar #wb-status svg{width:14px;height:14px;color:var(--muted)}
 #bar :is(#command,#wb-status){min-height:34px;color:var(--second);padding:0 9px;font-size:13px}
 #wb-runtime.fault{color:var(--danger)}
+#bar #wb-port-name{color:var(--muted);font-size:12px;max-width:15vw;overflow:hidden;text-overflow:ellipsis}
+#bar :is(#start-workbench,#stop-workbench){min-height:34px;padding:5px 12px;font-size:13px;font-weight:600}
+#bar :is(#start-workbench,#stop-workbench)[hidden]{display:none}
+#bar #start-workbench{background:var(--brand-solid);color:var(--primary-on)}
+#bar #start-workbench:enabled:hover{background:var(--brand-hover)}
+#bar #stop-workbench{color:var(--error-foreground);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 42%,transparent)}
+#bar #stop-workbench:enabled:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+#profile-picker .robot-switch-note{display:flex;align-items:center;gap:14px;justify-content:space-between;border-top:1px solid var(--edge)}
+#profile-picker .robot-switch-note span{overflow-wrap:anywhere}
+#profile-picker .robot-switch-note button{flex:none}
 #bar #title-connection{display:inline-flex;align-items:center;margin:0}
 #bar .dot:not(.ready){background:var(--muted)}
 #bar kbd,#wb-search kbd{padding:1px 6px;color:var(--muted);border:1px solid var(--line);border-radius:5px;font:500 13px var(--body)}
@@ -185,8 +195,22 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 
 #wb-search,.wb-menu{color:var(--ink);width:min(600px,94vw);border:1px solid var(--edge);padding:0;border-radius:13px;box-shadow:var(--pop-shadow);background:var(--surface)}
 .wb-menu{position:fixed;inset:54px 124px auto auto;margin:0;padding:8px;width:min(346px,88vw);max-height:66vh;overflow:auto}
-#wb-session{padding:16px;width:max-content;max-width:80vw}
-#wb-session>*{display:flex;gap:8px;align-items:center;margin:4px 0}
+#wb-session{position:fixed;inset:54px 124px auto auto;margin:0;padding:16px 18px;width:min(414px,90vw);max-height:75vh;overflow:auto;
+ color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:13px;box-shadow:var(--pop-shadow)}
+#wb-session>strong{display:block;overflow-wrap:anywhere}
+#wb-session>span{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:6px;font-size:13px;color:var(--second)}
+#wb-session #sidebar-runtime small:first-of-type{display:none}
+#wb-session #sidebar-runtime small:last-of-type{overflow-wrap:anywhere;color:var(--muted)}
+#wb-session .workspace-connection{margin:12px 0;padding-bottom:14px;border-bottom:1px solid var(--edge);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px}
+#wb-session .connection-bus-field{grid-column:1 / -1}
+#wb-session .workspace-connection label{display:grid;grid-template-columns:70px minmax(0,1fr)}
+#wb-session .workspace-connection .studio-select{width:100%}
+#wb-session .ros-select-trigger{justify-content:space-between}
+#wb-session .connection-scan-anchor{align-self:end}
+@media(max-width:1320px){#bar #wb-port-name{display:none}}
+@media(max-width:1200px){#bar #command kbd{display:none}}
+@media(max-width:1120px){#bar #brand span{display:none}}
+@media(max-width:780px){#bar #wb-runtime{max-width:86px;overflow:hidden;text-overflow:ellipsis}#bar .title-actions{gap:2px}}
 #wb-search::backdrop{background:#170e182e}
 #wb-search label{display:flex;align-items:center;gap:12px;border-bottom:1px solid var(--edge);padding:14px}
 #wb-search input{box-shadow:none;flex:1;min-width:0;height:34px;padding:0;outline:0;border:none;background:none;color:var(--ink);font-size:16px}

@@ -192,7 +192,7 @@ function commissioningFeedbackHtml(step, path) {
             <strong>${busyText('还缺这些连接条件', 'Connection prerequisites to resolve')}</strong>
             <ul data-feedback-blockers>${commissioningFeedbackBlockersHtml(card.blockers)}</ul>
         </div>
-        <div id="commission-feedback-port" ${card.showPort ? '' : 'hidden'}>${connectionPortSelectorHtml()}</div>
+        <div id="commission-feedback-port" ${card.showPort ? '' : 'hidden'}><button class="button" type="button" popovertarget="wb-session">${busyText('设置串口与总线','Serial and bus settings')}</button></div>
         <div class="table-scroll" data-feedback-table ${card.rows?.length ? '' : 'hidden'}>
             <table class="workspace-table">
                 <thead><tr><th scope="col">${busyText('关节', 'Joint')}</th><th scope="col">${busyText('反馈状态', 'Feedback status')}</th>

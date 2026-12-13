@@ -317,7 +317,7 @@ function showWorkspaceDialog(dialog) {
     window.serialArmStudio?.enterSurface(dialog);
 }
 function configField(key, label, placeholder = '') { return `<div class="field"><label for="${key}">${t(label)}</label><input id="${key}" value="${esc(state.config[key])}" placeholder="${esc(placeholder)}" autocomplete="off"></div>`; }
-function active() { return ['running', 'stopping'].includes(state.session.state); }
+function active() { return ['running', 'stopping'].includes(state.session?.state); }
 function profileSelectionLocked() { return active() || state.runtimeStarting === true; }
 let profileLoadGeneration = 0;
 function profileWorkspaceIdentity(config = state.config) {
@@ -533,9 +533,6 @@ function statusUI() {
     if (pageWait?.dialog?.matches(':modal') && (profileSelectionLocked() || state.connectingWorkbench)) pageWait.close();
     const ready = state.status.installed;
     refreshWorkbenchStatus();
-    const connected=workbenchConnected();
-    if($('start-workbench'))$('start-workbench').hidden=connected;
-    if($('stop-workbench'))$('stop-workbench').hidden=!connected;
     if($('workspace-serial-port'))refreshConnectionPortControls();
     const process=$('studio-open-process');
     if(process){process.hidden=!['terminal','hardware','moveit'].includes(state.session?.mode)||!active();}
@@ -544,7 +541,6 @@ function statusUI() {
     const sidebar = $('sidebar-runtime'); if (sidebar) sidebar.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>${busyText(ready?'原生运行时已安装':'原生运行时未安装',ready?'Native runtime installed':'Native runtime unavailable')}<small>${esc(state.info?.profile || state.config.profile || '—')}</small><small>${state.backendError ? esc(localizedError(state.backendError)) : busyText('原生运行时', 'Native runtime')}</small>`;
     const env = $('env-pill'); if (env) env.innerHTML = `<span class="dot ${ready ? 'ready' : ''}"></span>Core ${t(ready ? 'ready' : 'unavailable')}`;
     const session = $('session-pill'); if (session) session.innerHTML = `<span class="dot ${active() ? 'ready' : ''}"></span>${t(state.session.state || 'idle')}`;
-    workbenchNavigation.status(ready);
     const connection = $('title-connection'); if (connection) { connection.innerHTML = `<span class="dot ${active() ? 'ready' : ''}"></span>`; connection.title = t(active() ? 'running' : 'idle'); }
     const terminalState = $('terminal-state'); if (terminalState) terminalState.textContent = active() ? `${t(state.session.state)}　PID ${state.session.pid}` : state.session.state === 'exited' ? `${t('exited')}　${state.session.exit_code}` : t('noSession');
     const stop = $('stop-runtime'); if (stop) stop.disabled = !active() || state.session.state === 'stopping'; const force = $('force-runtime'); if (force) force.classList.toggle('is-hidden', state.session.state !== 'stopping');
@@ -676,7 +672,10 @@ function profileManager(picker = false) {
           ${groups}
         </div>
       </div>
-      ${picker && profileSelectionLocked() ? `<p class="robot-switch-note">${busyText('断开当前会话后可打开其他 Profile', 'Disconnect the current session to open a different Profile')}</p>` : ''}
+      ${picker && profileSelectionLocked() ? `<div class="robot-switch-note">${workbenchConnected()
+        ? `<span>${esc(stationTargetLabel() || state.config.profile)} · ${busyText('工作台已连接，断开后可切换机械臂','Disconnect the workspace to switch robots')}</span>
+           <button type="button" class="button danger" data-picker-disconnect>${t('stopWorkbench')}</button>`
+        : busyText('结束当前运行会话后可切换机械臂','End the current session to switch robots')}</div>` : ''}
       ${picker ? '' : `<div id="library-menu" class="studio-popover robot-row-menu" popover="auto" role="menu"><button type="button" data-library-remove role="menuitem" class="robot-menu-delete">${icon('trash')}${t('removeFromLibrary')}</button></div>`}</section>`;
 }
 function startPage() { return profileManager(); }
@@ -782,7 +781,15 @@ function bindProfileManager(root) {
     if (!manager) return;
     const search = manager.querySelector('input[type="search"]');
     const picker = root.id === 'profile-picker';
-    if (picker) bindStationLibrary(root);
+    if (picker) {
+        bindStationLibrary(root);
+        const session = state.session?.session_id, selection = stationSelection;
+        manager.querySelector('[data-picker-disconnect]')?.addEventListener('click', () => {
+            root.close();
+            if (workbenchConnected() && state.session.session_id === session && stationSelection === selection)
+                confirmWorkbenchDisconnect();
+        });
+    }
     const update = () => {
         const query = search.value.trim().toLowerCase();
         if (!picker) state.libraryQuery = search.value;
@@ -4170,6 +4177,7 @@ function workbenchStatusBar() {
         `<div><dt data-status-label="${field}">${esc(label)}</dt><dd data-status-field="${field}" data-status-tone="${tone}">${esc(value)}</dd></div>`).join('')}</dl>`;
 }
 function refreshWorkbenchStatus() {
+    workbenchNavigation.status(state.status.installed);
     refreshSessionStrip();
     for(const [field,[label,value,tone]] of Object.entries(workbenchStatusValues())){
         document.querySelectorAll(`[data-status-label="${field}"]`).forEach(node=>{if(node.textContent!==label)node.textContent=label;});
@@ -8630,6 +8638,13 @@ function refreshConnectionPortControls() {
     }
     const bus = $('workspace-serial-bus');
     if(bus)bus.disabled=profileSelectionLocked();
+    const portName = $('wb-port-name');
+    if (portName) {
+        const devices = profileSelectionLocked() && state.session?.devices;
+        const device = devices?.length ? devices.join(', ') : state.config.serial_port || connectionDefaultPort();
+        portName.textContent = device || t('serial');
+        $('wb-status').title = busyText('连接状态与串口设置','Connection and serial settings') + (device ? ' · ' + device : '');
+    }
     const scan = $('workspace-scan-ports');
     if (scan) { scan.disabled = !!connectionPortScanPending; scan.setAttribute('aria-busy', String(!!connectionPortScanPending)); }
     window.serialArmStudio?.enhanceSelects();
@@ -8657,6 +8672,14 @@ async function scanConnectionPorts() {
     }
 }
 function bindConnectionPortControls() {
+    const slot = $('wb-port-controls');
+    if (slot) {
+        const key = JSON.stringify([state.config.profile, state.config.bus, state.info?.bus, state.info?.serial_buses]);
+        if (slot.dataset.binding !== key) {
+            slot.innerHTML = connectionPortSelectorHtml();
+            slot.dataset.binding = key;
+        }
+    }
     const port = $('workspace-serial-port'), bus = $('workspace-serial-bus');
     const update = (key, value) => {
         if (profileSelectionLocked()) { refreshConnectionPortControls(); return; }
@@ -8672,11 +8695,6 @@ function bindConnectionPortControls() {
     if (bus) bus.onchange = () => update('bus', bus.value);
     if ($('workspace-scan-ports')) $('workspace-scan-ports').onclick = scanConnectionPorts;
     refreshConnectionPortControls();
-}
-function workspaceSessionActionHtml() {
-    const connected = workbenchConnected();
-    return connectionPortSelectorHtml()+`<button id="start-workbench" class="button primary" ${connected?'hidden':''}>${t('startWorkbench')}</button>
-        <button id="stop-workbench" class="button danger" ${connected?'':'hidden'}>${busyText('断开工作台','Disconnect workspace')}</button>`;
 }
 function workspaceModelNoteHtml() {
     if (usesStationPreview()) return stationModelNoteHtml();
@@ -8694,7 +8712,7 @@ function workspaceModelNoteHtml() {
     return base + (target ? `<span class="teach-ghost-legend">${busyText('目标草稿　紫色参考叠影', 'Target draft　purple reference overlay')}</span>` : start ? `<span class="teach-ghost-legend">${busyText('起始位姿　紫色参考叠影', 'Start pose　purple reference overlay')}</span>` : '');
 }
 function workbenchPage() {
-    return pageHead(pageLabel(), '', workspaceSessionActionHtml()) + workspaceLayoutHtml(workspaceTaskPresentationHtml());
+    return pageHead(pageLabel(), '') + workspaceLayoutHtml(workspaceTaskPresentationHtml());
 }
 function workspaceControlsHtml() {
     return workbenchStatusBar() + `<div id="workspace-recovery-notice">${workbenchRecoveryNotice()}</div><div class="workspace-operation-panel studio-workspace-controls">${robotOperationHtml()}</div>`;
@@ -9223,12 +9241,12 @@ function refreshGeometryPanel(resetScroll = false) {
 }
 function geometryPage() {
     if(state.geometryState?.read_only)return pageHead(pageLabel(),'')+`<section class="studio-geometry-record">${geometryPanelHtml(false)}</section>`;
-    return pageHead(pageLabel(), '', workspaceSessionActionHtml())
+    return pageHead(pageLabel(), '')
         + workspaceLayoutHtml(`<div class="workspace-panel calibration-panel geometry-panel">${geometryPanelHtml(false)}</div>`, {note:t(workbenchConnected() ? 'actualTelemetry' : 'offlineWaiting')});
 }
 
 function calibrationPage() {
-    return pageHead(pageLabel(), '', workspaceSessionActionHtml()) + workspaceLayoutHtml(workspaceTaskPresentationHtml(), {overlay:calibrationComOverlayHtml()});
+    return pageHead(pageLabel(), '') + workspaceLayoutHtml(workspaceTaskPresentationHtml(), {overlay:calibrationComOverlayHtml()});
 }
 let workspaceMount = null, mountedWorkspaceControl = false;
 function modelGroupFailure(error) {
@@ -9951,7 +9969,7 @@ function diagnosticsPage() {
     const checks = [{ name: 'installation', ok: !!state.status.installed, detail: state.status.prefix || t('notInstalled') },
         ...resourceChecks.filter(check => !isRosWorkspaceCheck(check))];
     const rosChecks = resourceChecks.filter(isRosWorkspaceCheck);
-    const connect = `${workspaceSessionActionHtml()}${button('check-now', 'checkNow', 'refresh')}`;
+    const connect = button('check-now', 'checkNow', 'refresh');
     const connected = workbenchConnected(), feedback = state.telemetry;
     const offline = connected && (feedback?.backend === 'mock' || (feedback?.write_enabled ?? state.info?.write_enabled) === false);
     const live = connected && feedback?.valid === true && (offline || feedback.hardware_connected === true);
@@ -10982,8 +11000,6 @@ function bindPage() {
         document.querySelectorAll('[data-model-joint]').forEach(input => input.oninput = () => { const i = Number(input.dataset.modelJoint), name = state.modelData?.native?.config?.joint_names?.[i]; state.modelPositions[i] = jointInputToNative(name,input.value); const number = document.querySelector(`[data-model-number="${i}"]`); if (number) number.value = Number(input.value).toFixed(3); const value = $('joint-value-' + i); if (value) value.textContent = jointDisplayValue(state.modelPositions[i],name); queuePreview(); });
         document.querySelectorAll('[data-model-number]').forEach(input => input.onchange = () => { const i = Number(input.dataset.modelNumber), name = state.modelData?.native?.config?.joint_names?.[i]; const slider = document.querySelector(`[data-model-joint="${i}"]`); let value = input.valueAsNumber; if (!Number.isFinite(value)) { input.value = (state.modelPositions[i] * jointDisplaySpec(name).factor).toFixed(3); return; } value = Math.max(Number(slider.min), Math.min(Number(slider.max), value)); state.modelPositions[i] = jointInputToNative(name,value); slider.value = String(value); input.value = value.toFixed(3); const label = $('joint-value-' + i); if (label) label.textContent = jointDisplayValue(state.modelPositions[i],name); queuePreview(); });
     }
-    if ($('start-workbench')) $('start-workbench').onclick = () => startWorkbench();
-    if ($('stop-workbench')) $('stop-workbench').onclick = () => confirmWorkbenchDisconnect();
     if (['workbench', 'geometry', 'calibration', 'diagnostics'].includes(state.page)) {
         document.querySelectorAll('[data-workbench-tab]').forEach(b => b.onclick = () => { state.workbenchTab = b.dataset.workbenchTab; render(); if (state.workbenchTab === 'replay') operation(async () => { await refreshTeachTrajectories(); render(); }); });
         wireTeachReplay();

@@ -73,7 +73,7 @@ function studioEventsContent() {
     return `${toolbar}<div class="studio-record-layout"><nav class="studio-record-list" data-studio-subpage-nav="events" data-studio-nav-axis="vertical" aria-label="${busyText('事件列表','Event list')}">${items.map(item=>`<button type="button" class="studio-record-row${selected.id===item.id?' selected':''}" data-studio-event="${esc(item.id)}" aria-pressed="${selected.id===item.id}"><span class="pill ${['fault','error'].includes(item.kind)?'error':''}">${esc(studioEventKindLabel(item.kind))}</span><strong>${esc(item.title)}</strong><time datetime="${esc(item.time)}">${esc(new Date(item.time).toLocaleTimeString())}</time></button>`).join('')}</nav>
         <section class="studio-record-detail" data-studio-event-detail="${esc(selected.id)}">${studioEventDetailHtml(selected)}</section></div>`;
 }
-function studioEventsPage(){return pageHead(studioPageLabel(),'',workspaceSessionActionHtml())+`<div id="studio-events">${studioEventsContent()}</div>`;}
+function studioEventsPage(){return pageHead(studioPageLabel(),'')+`<div id="studio-events">${studioEventsContent()}</div>`;}
 function refreshStudioEvents() {
     const host = $('studio-events');
     if (!host) return;

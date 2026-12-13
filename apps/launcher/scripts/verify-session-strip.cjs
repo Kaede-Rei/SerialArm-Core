@@ -70,6 +70,52 @@ async function verifySession(sceneName){
  return {sceneName,closed,expanded,opening:opening.length,closing:closing.length};
 }
 
+async function verifyGlobalConnection(language){
+ const check=(value,message)=>{if(!value)throw Error(language+' '+message);};
+ const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+ setScene('parameters-model','light',language);
+ state.status.installed=true;
+ state.info.default_port='/dev/ttyACM0';
+ state.info.serial_buses=[{name:'arm',device:'/dev/ttyACM0'},{name:'other',device:'/dev/ttyACM1'}];
+ statusUI();bindConnectionPortControls();
+ const start=$('start-workbench'),stop=$('stop-workbench'),bar=$('bar');
+ const originalStart=startWorkbench,originalStop=confirmWorkbenchDisconnect;
+ let connections=0,stops=0;
+ // Intercept only the action boundary. This fixture must never start a process
+ startWorkbench=()=>{connections++;};
+ confirmWorkbenchDisconnect=()=>{stops++;};
+ try{
+  await frame();
+  check(bar.contains(start)&&!start.hidden&&!start.disabled&&stop.hidden,'参数配置缺少全局连接入口');
+  check(bar.scrollWidth<=bar.clientWidth+1&&start.getBoundingClientRect().width>50,'顶栏过窄或超出窗口');
+  $('wb-status').click();await frame();
+  check($('wb-session').matches(':popover-open')&&$('workspace-serial-port').closest('.studio-select').clientWidth>80&&
+   document.querySelectorAll('#workspace-serial-port').length===1&&$('workspace-serial-bus'),'串口与总线菜单不可用');
+  $('wb-status').click();start.click();
+  check(connections===1,'连接操作未交给工作台');
+  state.session={state:'running',mode:'workbench',session_id:'fixture',devices:['/dev/ttyACM1']};
+  state.telemetry={robot_state:'INACTIVE',hardware_connected:true,write_enabled:true};
+  render();await frame();
+  check(start.hidden&&!stop.hidden&&!stop.disabled&&$('workspace-serial-port').disabled&&
+   $('wb-port-name').textContent==='/dev/ttyACM1'&&$('wb-runtime').textContent==='INACTIVE','顶栏未同步正在使用的设备');
+  state.page='settings';render();await frame();
+  check($('stop-workbench')===stop&&!stop.hidden&&!stops,'切页意外断开或丢失全局入口');
+  const dialog=$('profile-picker');
+  dialog.innerHTML=profileManager(true);bindProfileManager(dialog);showWorkspaceDialog(dialog);
+  const disconnect=dialog.querySelector('[data-picker-disconnect]');
+  check(disconnect?.getBoundingClientRect().width>0,'切换机械臂时未提供断开入口');
+  disconnect.click();check(!dialog.open&&stops===1,'切换弹窗未使用原断开流程');
+  stop.click();check(stops===2,'全局断开入口失效');
+  state.session={state:'stopping',mode:'workbench'};statusUI();
+  check(start.disabled&&stop.hidden,'正在断开时允许重复点击');
+  state.session={state:'idle'};state.telemetry=null;statusUI();
+  check(!start.hidden&&!start.disabled&&!$('workspace-serial-port').disabled,'断开后没有恢复连接与串口选择');
+  setScene('start','light',language);
+  check(!$('start-workbench')&&!$('stop-workbench'),'尚未选择机械臂时显示工作台操作');
+ }finally{startWorkbench=originalStart;confirmWorkbenchDisconnect=originalStop;}
+ return 'GLOBAL_CONNECTION_PASS '+language;
+}
+
 async function verifyFrozenHeaders(){
  const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
  const routes=['hardware','calibration-teaching','calibration-observation','workbench','geometry-repeat','parameters-model','run','settings'];
@@ -81,7 +127,7 @@ async function verifyFrozenHeaders(){
   const extent=document.createElement('div');
   extent.style.height='1400px';task.append(extent);
   await frames();
-  const headers=[...page.querySelectorAll(':scope > .page-head,:scope > .studio-page-context, #workbench-session-details, #start-workbench')].filter(el=>el.getClientRects().length);
+  const headers=[...page.querySelectorAll(':scope > .page-head,:scope > .studio-page-context, #workbench-session-details'),$('start-workbench'),$('stop-workbench')].filter(el=>el.getClientRects().length);
   const top=node=>node.getBoundingClientRect().top, before=headers.map(top);
   const dock=body.querySelector('[data-layout-dock=side][data-layout-open=true] > [data-workspace-preview]');
   if(name==='hardware'&&(!dock||Math.abs(top(dock)-top(headers[0]))>2))throw Error('硬件页右侧模型未占满可用高度');
@@ -104,6 +150,10 @@ app.whenReady().then(async()=>{
   for(const [name,width,height] of [['workbench-tuning',1440,900],['geometry-repeat',1000,720]]){
    win.setContentSize(width,height);
    console.log(await win.webContents.executeJavaScript(scene+';('+verifySession+')('+JSON.stringify(name)+')'));
+  }
+  for(const [language,width] of [['zh-CN',1440],['en',940]]){
+   win.setContentSize(width,820);
+   console.log(await win.webContents.executeJavaScript(scene+';('+verifyGlobalConnection+')('+JSON.stringify(language)+')'));
   }
   win.destroy();app.quit();
  }catch(error){console.error(error);win.destroy();app.exit(1);}

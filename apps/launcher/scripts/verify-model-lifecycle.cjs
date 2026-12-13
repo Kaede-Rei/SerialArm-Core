@@ -371,8 +371,11 @@ async function verifyLifecycle(workbenchModelOnly=false){
   if(grid.dataset.layoutTree==='true')click('[data-layout-action="tree"]');
   await settle();
   const parts=find('.stage-parts');
-  click('[data-layout-action="tree"]');await settle();
-  check(grid.querySelector(':scope > .model-tree').contains(parts)&&parts.clientWidth>0,'Detached tree displays the original model objects');
+  click('[data-layout-action="tree"]');
+  await wait(()=>parts.clientWidth>0&&grid.querySelector(':scope > .model-tree').contains(parts),'tree slide');
+  check(grid.querySelector(':scope > .model-tree').contains(parts)&&parts.clientWidth>0,'Detached tree displays the original model objects',
+   {layout:grid.dataset.layoutTree,compact:grid.dataset.layoutCompact,parent:parts.parentElement.className,
+    width:parts.clientWidth,grid:grid.clientWidth,style:grid.style.cssText});
   click('[data-layout-action="tree"]');await settle();
   check(find('.stage-tree-slot').contains(parts),'Reattaching restores the same controls to the inspector');
   click('.stage-layers summary');await settle();

@@ -70,5 +70,5 @@ function studioHardwarePage() {
     const fieldTemplate=document.createElement('template');fieldTemplate.innerHTML=fields;
     const scope=[...fieldTemplate.content.querySelectorAll('[data-profile-field]')].map(field=>JSON.parse(field.dataset.profileField).join('.'));
     const content=`<div class="studio-device-layout studio-device-workspace"><nav class="studio-device-directory" aria-label="${busyText('硬件对象','Hardware objects')}">${objects.map(item=>`<button type="button" class="button ${item.key===selected.key?'selected':''}" data-studio-hardware-object="${esc(item.key)}" aria-pressed="${item.key===selected.key}">${icon(item.kind==='joint'?'geometry':item.kind==='bus'?'plug':'hardware')}<span>${esc(item.label)}</span></button>`).join('')}</nav><section class="studio-device-editor"><header class="studio-device-current"><h2 class="studio-device-name">${esc(selected.label)}</h2><button class="button" data-studio-review-scope="${esc(JSON.stringify(scope))}">${busyText('审阅此对象改动','Review this object')}</button></header>${fields}</section></div>`;
-    return pageHead(studioPageLabel(),'',workspaceSessionActionHtml())+studioContextWorkspaceHtml(content,'hardware');
+    return pageHead(studioPageLabel(),'')+studioContextWorkspaceHtml(content,'hardware');
 }
