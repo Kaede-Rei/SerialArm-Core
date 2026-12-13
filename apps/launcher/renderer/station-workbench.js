@@ -576,7 +576,21 @@ function markPreviousTarget(node, pending) {
     if (label.textContent !== title) label.textContent = title;
 }
 
-function showStationResults(result, input, pending = false) {
+function showUncheckedTarget(node) {
+    const row = node?.querySelector('[data-scene-target]');
+    if (!row) return;
+    const legend = node.parentElement.querySelector('.teach-ghost-legend');
+    if (legend?.hidden) legend.hidden = false;
+    const message = busyText('目标仅供预览，未检查干涉 · 拖动 TCP 可修正越界关节',
+        'Preview only, interference unchecked · drag TCP to correct out-of-range joints');
+    if (row.textContent === message && !row.hidden) return;
+    delete row.dataset.content;
+    row.dataset.interference = 'incomplete';
+    row.hidden = false;
+    row.textContent = message;
+}
+
+function showStationResults(result, input, pending = false, previewOnly = false) {
     const node = $('station-interference-results');
     if (!node) return;
     // A changing target must not unmount the live result or its disclosure.
@@ -605,7 +619,7 @@ function showStationResults(result, input, pending = false) {
         row.dataset.content = html;
     };
     const legend = node.parentElement.querySelector('.teach-ghost-legend');
-    const hideLegend = !pending && !result.target;
+    const hideLegend = !pending && !previewOnly && !result.target;
     if (legend && legend.hidden !== hideLegend) legend.hidden = hideLegend;
     const station = activeStation();
     const unknownMount = (station?.models || []).filter(model => !model.mount).map(model => esc(model.label));
@@ -615,7 +629,8 @@ function showStationResults(result, input, pending = false) {
         (unknownMount.length ? '<p class="hint">' + busyText('安装位姿待确认', 'Mount pose unconfirmed') + ' · ' + unknownMount.join('、') + '</p>' : '');
     if (notes.dataset.content !== html) { notes.innerHTML = html; notes.dataset.content = html; }
     update(node.querySelector('[data-scene-current]'), busyText('当前场景', 'Current scene'), result.current);
-    if (!pending) update(node.querySelector('[data-scene-target]'),
+    if (previewOnly) showUncheckedTarget(node);
+    else if (!pending) update(node.querySelector('[data-scene-target]'),
         '<span data-target-label>' + busyText('目标姿态', 'Target pose') + '</span>', result.target);
     markPreviousTarget(node, pending);
 }
@@ -624,19 +639,29 @@ function queueStationPose(editing = false) {
     const reference = stationPreview.record?.comparison;
     if (!usesStationPreview() || !workspacePreviewVisible() || !reference?.payload ||
         modelView?.payload !== reference.payload || modelView.paused || modelView.container !== $('workbench-viewport')) return;
-    const q = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
-        ? state.workbenchTargets.slice() : null;
-    const key = q ? `station:${stationSelection.groupId}:${state.workbenchEpoch}:${JSON.stringify(q)}` : '';
     const display = modelView.referenceDisplay;
-    if (state.ghostRequestKey !== key || (display && display.targetKey !== key)) {
+    // Keep the local overlay separate from the exact key authorized by Core.
+    // Never submit an out-of-range target even as part of a scene sample.
+    const draft = display && workbenchTargetFeedbackReady() && !workbenchTargetProblem({previewOnly:true})
+        ? state.workbenchTargets : null;
+    const valid = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem();
+    const poseKey = valid || draft ? `station:${stationSelection.groupId}:${state.workbenchEpoch}:${JSON.stringify(state.workbenchTargets)}` : '';
+    const key = valid ? poseKey : '';
+    const localKey = draft ? poseKey : '';
+    if (state.ghostRequestKey !== key || (display && display.targetKey !== localKey)) {
         state.ghostRequestKey = key;
         graphicsState.ghostKey = '';
+        const predicted = display?.previewTarget?.(draft);
+        if (display && display.matches?.()) display.targetKey = localKey;
+        const results = $('station-interference-results');
+        if (predicted && !valid) showUncheckedTarget(results);
+        else markPreviousTarget(results, true);
         stationPreview.record.lastPaint = null;
-        const predicted = display?.previewTarget?.(q);
-        if (display && display.matches?.()) display.targetKey = key;
-        markPreviousTarget($('station-interference-results'), true);
         clearTimeout(stationPreview.targetTimer);
         stationPreview.targetTimer = null;
+        // The current scene still updates on telemetry. Moving a local-only
+        // ghost does not require another check of the same measured pose.
+        if (editing && predicted && !valid) return;
         if (editing && predicted) {
             // The ghost is local. Keep checking incoming live frames, but only
             // ask Core to validate the latest draft once input settles.
@@ -685,9 +710,10 @@ function queueStationPose(editing = false) {
                 if (!sameDraft()) continue;
                 const localNames = pose => [...(pose?.contacts || []), ...(pose?.neutral_gripper?.contacts || [])]
                     .flat().map(name => stationLinkName(name, comparison.modelId));
-                if (pending) {
+                const localOnly = !target && view.referenceDisplay?.hasTarget;
+                if (pending || localOnly) {
                     view.setInterferenceLinks(localNames(result.current), []);
-                    showStationResults(result, input, true);
+                    showStationResults(result, input, pending, localOnly);
                     current.lastPaint = {input: inputKey, node: resultsNode, view};
                     continue;
                 }
@@ -705,11 +731,8 @@ function queueStationPose(editing = false) {
                 const result = $('station-interference-results');
                 if (result) result.textContent = localizedError(error);
                 graphicsState.ghostKey = '';
-                if (view.referenceDisplay) {
-                    view.referenceDisplay.targetKey = null;
-                    view.referenceDisplay.previewTarget?.(null);
-                }
-                view.clearGhostPose();
+                current.lastPaint = null;
+                if (!view.referenceDisplay?.hasTarget) view.clearGhostPose();
                 refreshGraphicsDependentActions();
             }
         }

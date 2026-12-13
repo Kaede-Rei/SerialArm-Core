@@ -55,7 +55,7 @@ function fixtureApi(){
  contextBridge.exposeInMainWorld('studioUiData',data);
  contextBridge.exposeInMainWorld('serialArm',{
   prefs:async()=>({theme:'light',language:'en'}),savePrefs:async()=>({}),
-  request:async(name,arg={})=>{calls.push({name,profile:arg.config?.profile});
+  request:async(name,arg={})=>{calls.push({name,profile:arg.config?.profile,target:!!arg.target});
    if(name==='status')return {installed:true,session:{state:'idle'}};
    if(name==='logs')return '';if(name==='profile_library')return {profiles:data.library};
    if(name==='profiles')return {profiles:data.library.map(p=>({name:p.profile}))};
@@ -315,6 +315,23 @@ async function verifyLifecycle(workbenchModelOnly=false){
     await new Promise(requestAnimationFrame);
    }
   };
+  async function dragHandle(selector){
+   const handle=find('.tcp-gimbal:not([hidden]) '+selector);
+   const ring=handle.hasAttribute('data-ring'), matrix=handle.getScreenCTM();
+   const point=t=>{
+    const p=(ring?new DOMPoint(60*Math.cos(t),60*Math.sin(t)):new DOMPoint(t,0)).matrixTransform(matrix);
+    return [Math.round(p.x),Math.round(p.y)];
+   };
+   const samples=Array.from({length:72},(_,i)=>ring?i*Math.PI/36:82-i);
+   const t=samples.find(t=>document.elementFromPoint(...point(t))?.closest('[data-axis]')===handle);
+   check(t!==undefined,'Pointer can reach '+selector,{matrix:matrix.toString()});
+   const eye=modelView.camera.position.clone(), start=point(t), end=point(t+(ring ? .16:-10));
+   await serialArm.fixturePointer('mouseDown',...start);
+   await serialArm.fixturePointer('mouseMove',...end);
+   await serialArm.fixturePointer('mouseUp',...end);
+   await wait(()=>!find('.tcp-gimbal .active'),'released '+selector);
+   check(eye.distanceTo(modelView.camera.position)<1e-6,'Gizmo drag leaves camera still '+selector);
+  }
   const grid=find('.model-workspace'),stage=find('.stage-surface');
   const coords=[...stage.querySelectorAll('.stage-coordinates output')];
   if(studioUiData.library[0].chains)check(activeStation()?.standalone&&!!stationSelection&&
@@ -442,6 +459,14 @@ async function verifyLifecycle(workbenchModelOnly=false){
   check(dragEye.distanceTo(modelView.camera.position)<1e-6&&find('[data-stage=tcp]').getAttribute('aria-pressed')==='true',
    'TCP canvas gesture adjusts the preview without orbiting the camera');
   click('[data-stage=rotate]');click('#model-zero');await wait(previewReady,'zero after canvas drag');
+  const toggle='.stage-edit button[data-tcp-gimbal]';
+  check(find(toggle).getAttribute('aria-pressed')==='false'&&find('.tcp-gimbal').hidden,'Free drag remains the default');
+  click(toggle);await settle();
+  check(find(toggle).getAttribute('aria-pressed')==='true'&&!find('.tcp-gimbal').hidden&&
+   find('.tcp-gimbal').querySelectorAll('[data-axis]').length===6,'The model viewer exposes three rings and three arrows');
+  await dragHandle('[data-ring=X]');
+  await wait(()=>state.modelPositions.some(q=>Math.abs(q)>.0001)&&previewReady(),'offline ring');
+  click(toggle);click('#model-zero');await wait(previewReady,'zero after rotation');
   const drawsBeforeResize=modelView.drawCount;
   await serialArm.fixtureViewport({width:1000,height:720});await settle();
   await wait(()=>modelView.resizeTimer==null&&modelView.drawCount>=drawsBeforeResize+2&&!modelView.needsRender,'settled resize redraw');
@@ -471,7 +496,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
   if(studioUiData.library[0].chains){
    await serialArm.fixtureViewport({width:1700,height:1040});await settle();
    state.commissioningContext=null;
-   const q=[-.083,-.013,-.011,.01,-.001,-.064];
+   const q=[-8.251,-.557,-2.153,1.191,.579,-4.339].map(v=>v*Math.PI/180);
    const measured=await api.request('model_preview',{config:state.config,positions:q});
    state.workbenchTab='control';await goto('workbench');await settlePreview();
    const offlineCanvas=modelView.canvas;
@@ -486,8 +511,15 @@ async function verifyLifecycle(workbenchModelOnly=false){
    state.telemetry.safety_limits={min_pos:limits.map(l=>l.lower),max_pos:limits.map(l=>l.upper),pos_margin:positionsZero()};
    const scope=stationScopes.get(stationSelection.groupId);
    scope.session=state.session;scope.telemetry=state.telemetry;
-   const renew=()=>{scope.receivedAt=state.telemetryReceivedAt=Date.now();};
-   renew();const heartbeat=setInterval(renew,20);
+   // A software WebGL frame can block JS timers longer than the feedback
+   // timeout. Model a continuous stream, then explicitly stop it below.
+   const heartbeat=active=>{
+    for(const [object,key] of [[scope,'receivedAt'],[state,'telemetryReceivedAt']]){
+     Object.defineProperty(object,key,{configurable:true,enumerable:true,...(active?
+      {get:()=>Date.now(),set:()=>{}}:{value:0,writable:true})});
+    }
+   };
+   heartbeat(true);
    updateWorkbenchLive();await settlePreview();
    const projector=modelView.createTargetProjector(state.modelData),predicted=projector(q).state;
    const frameError=Math.max(...predicted.frames.map(frame=>{
@@ -498,7 +530,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
     row.map((v,j)=>Math.abs(v-measured.state.tool_jacobian[i][j]))));
    check(frameError<1e-7&&jacobianError<1e-7,'Local target projection matches native FK and translational Jacobian',{frameError,jacobianError});
    await wait(()=>graphicsState.ghostKey,'checked target');
-   renew();refreshWorkbenchTargetFields();updateWorkbenchModel();
+   refreshWorkbenchTargetFields();updateWorkbenchModel();
    const marker=find('.ref-marker'),range=find('[data-target-range="0"]');
    check(modelView.canvas===offlineCanvas&&find('#refText').textContent==='Target draft'&&!range.disabled&&marker.classList.contains('is-draggable')&&!marker.hidden,
     'Connected inactive arm exposes drag for the draft only',{marker:marker.className,text:find('#refText').textContent,reused:modelView.canvas===offlineCanvas,range:range.disabled,problem:workbenchTargetProblem()});
@@ -541,7 +573,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
     check(stableDetails()&&document.activeElement===range&&!graphicsState.ghostKey&&find('#target-move').disabled&&
      Math.abs(state.workbenchTargets[0]*180/Math.PI-range.valueAsNumber)<.001&&
      ghost().every((v,i)=>Math.abs(v-tip[i])<1e-7)&&results.querySelector('[data-target-label]').textContent==='Last target',
-     'Held slider previews before mouseup with incoming telemetry at '+t,{value:range.value,draws:modelView.drawCount-drawn,height:canvasHeight(),tip,ghost:ghost()});
+     'Held slider previews before mouseup with incoming telemetry at '+t,{value:range.value,draws:modelView.drawCount-drawn,height:canvasHeight(),expandedHeight,current:currentDetails.isConnected,open:currentDetails.open,target:targetDetails.isConnected,targetOpen:targetDetails.open,focus:document.activeElement===range,problem:workbenchTargetProblem(),tip,ghost:ghost()});
    }
    await pointer('mouseUp',.46);
    for(const value of [12,18,-8]){
@@ -570,17 +602,62 @@ async function verifyLifecycle(workbenchModelOnly=false){
    const tip=checked.state.frames.find(f=>f.name===config.tool_frame).position;
    check(ghost().every((v,i)=>Math.abs(v-tip[i])<1e-7)&&find('#target-move').disabled,
     'Only the latest checked pose survives delayed results and inactive status still blocks Move');
-   clearInterval(heartbeat);state.telemetryReceivedAt=0;updateWorkbenchModel();await settle();
+   state.telemetry.robot_state='ACTIVE';updateWorkbenchLive();await queueStationPose();
+   const screenshot=[28.652,.688,1.126,-.710,.579,10.262].map(v=>v*Math.PI/180);
+   state.workbenchTargets=screenshot.slice();
+   const beforeInvalid=(await serialArm.fixtureStats()).calls.length;
+   markWorkbenchTargetEdited();await queueStationPose();await settle();
+   const followsDraft=()=>{
+    const tip=projector(state.workbenchTargets).state.frames.find(frame=>frame.name===config.tool_frame).position;
+    return modelView.ghostRoot?.visible&&ghost().every((v,i)=>Math.abs(v-tip[i])<1e-7);
+   };
+   const invalidAxes=()=>[...document.querySelectorAll('[data-target-joint][aria-invalid="true"]')].map(n=>n.dataset.targetJoint).join();
+   check(invalidAxes()==='1,2'&&marker.classList.contains('is-draggable')&&followsDraft()&&state.workbenchTargets.every((v,i)=>v===screenshot[i])&&
+    workbenchTargetProblem().includes('joint2')&&!graphicsState.ghostKey&&!state.ghostRequestKey&&!workbenchTargetMayMove()&&
+    find('#target-move').disabled&&results.querySelector('[data-scene-target]').textContent.includes('Preview only'),
+    'ACTIVE with J2 and J3 beyond zero retains the exact purple draft and draggable TCP without authorizing Move',
+    {marker:marker.className,follows:followsDraft(),checked:graphicsState.ghostKey,issue:workbenchTargetProblem(),invalid:invalidAxes()});
+   range.value=24;range.dispatchEvent(new Event('input',{bubbles:true}));await queueStationPose();await settle();
+   check(followsDraft()&&state.workbenchTargets[0]!==screenshot[0]&&state.workbenchTargets[1]===screenshot[1]&&
+    !(await serialArm.fixtureStats()).calls.slice(beforeInvalid).some(c=>c.target)&&!workbenchTargetMayMove(),
+    'A J1 slider edit redraws locally and leaves out-of-range values out of native checks');
+   const recovery=marker.getBoundingClientRect();
+   const center=[Math.round(recovery.left+recovery.width/2),Math.round(recovery.top+recovery.height/2)];
+   await serialArm.fixturePointer('mouseDown',...center);
+   await serialArm.fixturePointer('mouseUp',...center);
+   check(invalidAxes()==='1,2'&&state.workbenchTargets[1]===screenshot[1]&&state.workbenchTargets[2]===screenshot[2],
+    'Clicking without motion does not rewrite a draft');
+   await serialArm.fixtureDrag(...center);
+   await wait(()=>!workbenchTargetProblem()&&graphicsState.ghostKey,'repair out-of-range target with TCP');
+   check(!invalidAxes()&&followsDraft()&&state.workbenchTargets.every((v,i)=>v>=limits[i].lower&&v<=limits[i].upper)&&
+    q.every((v,i)=>state.telemetry.joint.pos[i]===v),'Dragging the preview restores bounded targets without moving the measured arm');
+   const gizmo='#refCamera button[data-tcp-gimbal]';
+   click(gizmo);await settle();
+   check(!find('.tcp-gimbal').hidden&&localStorage.getItem('studio-tcpGimbal')==='true','Joint control exposes the shared persisted gizmo');
+   for(const selector of ['[data-ring=X]','[data-linear=X]']){
+    const start=state.workbenchTargets.slice();
+    await dragHandle(selector);
+    await wait(()=>state.workbenchTargets.some((v,i)=>Math.abs(v-start[i])>.0001)&&graphicsState.ghostKey,'live '+selector);
+    check(followsDraft()&&q.every((v,i)=>v===state.telemetry.joint.pos[i]),'Connected '+selector+' updates the ghost and leaves feedback untouched');
+   }
+   const restored=state.workbenchTargets.slice();
+   state.workbenchTargets[0]=null;markWorkbenchTargetEdited();await queueStationPose();await settle();
+   check(!marker.classList.contains('is-draggable')&&!modelView.ghostRoot?.visible&&!graphicsState.ghostKey,
+    'An incomplete numeric input cannot become a drawable target');
+   state.workbenchTargets=restored;markWorkbenchTargetEdited();
+   await wait(()=>graphicsState.ghostKey&&marker.classList.contains('is-draggable'),'restore finite draft');
+   state.telemetry.robot_state='INACTIVE';
+   heartbeat(false);updateWorkbenchModel();await settle();
    check(!marker.classList.contains('is-draggable')&&!graphicsState.ghostKey,'Stale feedback cancels target dragging');
    const snapshot=state.telemetry;
    syncStationSession({state:'exited',mode:'workbench',session_id:state.session.session_id});
    scope.telemetry=null;render();await settlePreview();
    check(!find('.ref-marker').classList.contains('is-draggable')&&!state.workbenchTargets.length&&!graphicsState.ghostKey,
     'Disconnect clears the drag target and invalidates the checked overlay');
-   const pulse=setInterval(renew,20);
+   heartbeat(true);
    connect('reconnected');
    scope.telemetry=state.telemetry=snapshot;
-   renew();updateWorkbenchLive();await settlePreview();
+   updateWorkbenchLive();await settlePreview();
    await wait(()=>graphicsState.ghostKey&&find('.ref-marker')?.classList.contains('is-draggable'),'reconnected target');
    check(modelView.canvas===offlineCanvas&&document.querySelectorAll('#refLower').length===1&&
     document.querySelectorAll('.ref-marker').length===1&&state.workbenchTargets.every((v,i)=>v===q[i]),
@@ -588,7 +665,8 @@ async function verifyLifecycle(workbenchModelOnly=false){
    await goto('settings');await goto('workbench');await settlePreview();
    await wait(()=>graphicsState.ghostKey&&find('.ref-marker')?.classList.contains('is-draggable'),'connected on entry');
    check(find('#refText').textContent==='Target draft','Entering joint motion while connected binds the active session');
-   clearInterval(pulse);
+   check(!find('.tcp-gimbal').hidden&&find(gizmo).getAttribute('aria-pressed')==='true','Gizmo preference survives reconnect and navigation');
+   heartbeat(false);
    const stats=await serialArm.fixtureStats();
    check(!stats.calls.some(c=>/command|enable|move|start_session/.test(c.name)),'No hardware actions while previewing the connected fixture');
   }

@@ -4226,10 +4226,12 @@ function ensureWorkbenchTargetDraft() {
         state.workbenchTargetDirty = false;
     }
 }
-function workbenchTargetProblem() {
+// A finite draft may still be drawn and corrected locally. Only the full
+// validation below may admit it to scene checking and movement.
+function workbenchTargetProblem({previewOnly = false} = {}) {
     const en = state.language === 'en', names = state.telemetry?.joint_names || [];
     if(state.modelReloadPending) return en ? 'Model changed on disk; reconnect before moving' : '模型已修改，请重新连接后再移动';
-    if(state.speedInputError) return state.speedInputError;
+    if(!previewOnly && state.speedInputError) return state.speedInputError;
     if (workbenchConnected() && !telemetryFresh()) return en ? 'Waiting for fresh feedback before moving' : '等待新鲜反馈后才能移动，请检查连接与电机反馈';
     if (state.workbenchTargetEpoch !== state.workbenchEpoch || !names.length || state.workbenchTargets.length !== names.length)
         return en ? 'Synchronize fresh feedback to create a target draft' : '请等待新鲜反馈或同步实际位置，以建立目标草稿';
@@ -4239,7 +4241,7 @@ function workbenchTargetProblem() {
         if (!Number.isFinite(value)) return `${name}　${en ? 'enter a finite target' : '请输入有效目标值'}`;
         if (limits.limited && (!Number.isFinite(limits.lower) || !Number.isFinite(limits.upper)))
             return `${name}　${en ? 'Effective safety bounds are unavailable; refresh the Profile' : '尚未读取有效安全限位，请重新加载 Profile'}`;
-        if (limits.limited && (value < limits.lower || value > limits.upper))
+        if (!previewOnly && limits.limited && (value < limits.lower || value > limits.upper))
             return `${name}　${en ? 'Target exceeds the allowed range' : '目标超出可执行范围'} ${jointDisplayValue(limits.lower,name)} ~ ${jointDisplayValue(limits.upper,name)}`;
     }
     return '';
@@ -4323,6 +4325,11 @@ function refreshWorkbenchTargetFields(writeInputs = false) {
         for (const selector of [`[data-target-joint="${index}"]`, `[data-target-range="${index}"]`]) {
             const input = document.querySelector(selector); if (!input) continue;
             input.disabled = !workbenchTargetFeedbackReady() || !boundsKnown;
+            if (input.type === 'number') {
+                const outside = boundsKnown && bounds.limited && (value < bounds.lower || value > bounds.upper);
+                const invalid = String(!Number.isFinite(value) || outside);
+                if (input.getAttribute('aria-invalid') !== invalid) input.setAttribute('aria-invalid', invalid);
+            }
             // The first live limits can arrive after the offline controls were built.
             if (boundsKnown && bounds.limited) {
                 const min = bounds.lower * spec.factor, max = bounds.upper * spec.factor;
@@ -8476,8 +8483,9 @@ async function updateStartGhost(force = false) {
     const key = q ? `${state.config.profile}:${state.page}:${state.workbenchTab}:${state.calibrationEntry}:${epoch}:${probeContext ? probeContext + ':' : ''}${JSON.stringify(q)}` : '';
     if (!q) {
         ++ghostGeneration; ghostPending?.resolve(); ghostPending = null;
-        view.referenceDisplay?.previewTarget?.(null);
-        state.ghostRequestKey = ''; graphicsState.ghostKey = ''; ghostDrawnKey = ''; view.clearGhostPose?.();
+        state.ghostRequestKey = ''; graphicsState.ghostKey = ''; ghostDrawnKey = '';
+        const draft = state.page === 'workbench' && state.workbenchTab === 'control' ? state.workbenchTargets : null;
+        if (!view.referenceDisplay?.previewTarget?.(draft)) view.clearGhostPose?.();
         return;
     }
     const predicted = !probeContext && (force || state.ghostRequestKey !== key) && view.referenceDisplay?.previewTarget?.(q);
@@ -10018,7 +10026,8 @@ function diagnosticsPage() {
 const studioDisplayOptions=[
     ['reduceMotion', '减弱动效', 'Reduce motion', false],
     ['showGrid', '显示地面网格', 'Show ground grid', true],
-    ['showTcp', '显示 TCP 标记', 'Show TCP marker', true]
+    ['showTcp', '显示 TCP 标记', 'Show TCP marker', true],
+    ['tcpGimbal', 'TCP 拖拽万向环', 'TCP drag gizmo', false]
 ];
 for (const [key,,,enabled] of studioDisplayOptions) {
     document.documentElement.dataset[key]=localStorage.getItem('studio-'+key) ?? String(enabled);

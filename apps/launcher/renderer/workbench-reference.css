@@ -148,3 +148,45 @@
     position:absolute; bottom:48px; left:50%; transform:translateX(-50%); max-width:92%; width:max-content;
     background:var(--surface); color:var(--danger); font-size:12px; padding:6px 9px; border-radius:6px; box-shadow:var(--card-shadow)
 }
+
+/* The TCP is shared by the viewer and comparison dock. Only the axis
+   strokes receive input, so the open space still orbits the camera. */
+.tcp-gimbal {
+    position:absolute; translate:-50% -50%; aspect-ratio:1; z-index:1;
+    pointer-events:none; user-select:none;
+}
+.tcp-gimbal > svg {
+    display:block; width:100%; height:100%; overflow:visible; pointer-events:none; touch-action:none;
+    fill:none; stroke:currentColor; stroke-width:2.6; stroke-linecap:round; stroke-linejoin:round;
+}
+.tcp-gimbal :is(path,circle) { vector-effect:non-scaling-stroke }
+.tcp-gimbal [data-axis="0"] { color:#da394a }
+.tcp-gimbal [data-axis="1"] { color:#098655 }
+.tcp-gimbal [data-axis="2"] { color:#246ae7 }
+.tcp-gimbal .tcp-rim { stroke:#fff; opacity:.8; stroke-width:5 }
+.tcp-gimbal .tcp-back { opacity:.68; stroke-dasharray:4 4 }
+.tcp-gimbal .tcp-hit { stroke:transparent; stroke-width:13; pointer-events:stroke; cursor:grab }
+.tcp-gimbal :is(.tcp-tip,text) { fill:currentColor; stroke:#fff; stroke-width:1; pointer-events:all; cursor:grab }
+.tcp-gimbal text { stroke-width:3; paint-order:stroke; font-size:15px; font-weight:700; text-anchor:middle; dominant-baseline:central }
+.tcp-gimbal [data-axis]:is(:hover,.active) { stroke-width:4 }
+.tcp-gimbal [data-axis]:is(:hover,.active) .tcp-rim { stroke-width:7 }
+.tcp-gimbal [data-axis]:is(:hover,.active) .tcp-back { opacity:1 }
+.tcp-gimbal:has(.active) svg { cursor:grabbing }
+.tcp-gimbal output {
+    position:absolute; left:50%; bottom:100%; translate:-50% 0; white-space:nowrap;
+    border-radius:7px; background:var(--surface); box-shadow:var(--card-shadow);
+    padding:4px 9px; font-size:12px; color:var(--text); font-variant-numeric:tabular-nums;
+}
+.tcp-gimbal.readout-below output { top:100%; bottom:auto }
+#page :is(.stage-point,.ref-marker).is-draggable.has-gimbal:not([hidden]) { display:block!important; z-index:2 }
+.stage-point.has-gimbal::before,.ref-marker.has-gimbal::after,:is(.stage-point,.ref-marker).has-gimbal span { display:none }
+#page .model-review .stage-edit,#page #refCamera { z-index:3 }
+.stage-edit button[data-tcp-gimbal] span { display:none }
+#page .model-review .stage-edit button[data-tcp-gimbal][aria-pressed=true],
+#page #studio-model-reference #refCamera > button[data-tcp-gimbal][aria-pressed=true] {
+    color:var(--solid-foreground); background:var(--brand-solid);
+}
+@container ref (max-width:360px) {
+    #refCamera button[data-tcp-gimbal] span { display:none }
+    #page #studio-model-reference #refCamera > button[data-tcp-gimbal] { width:31px; padding:0 }
+}

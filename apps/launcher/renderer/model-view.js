@@ -3,6 +3,7 @@ import {OrbitControls} from './vendor/three/jsm/controls/OrbitControls.js';
 import {GLTFLoader} from './vendor/three/jsm/loaders/GLTFLoader.js';
 import {SmoothModelZoom} from './model-camera-zoom.mjs';
 import {ModelCameraTransition} from './model-camera-transition.mjs';
+import {bindTcpGimbal} from './model-tcp-gimbal.mjs';
 import {gravityComMarkers} from './gravity-com-geometry.mjs';
 
 // URDF RPY is a fixed-axis rotation Rz(yaw) * Ry(pitch) * Rx(roll)
@@ -768,6 +769,10 @@ export class SerialArmModelView {
       if(node.isMesh&&['visual','collision'].includes(node.userData.layer)){meshes.push(node);owners.set(node,name);}
     });
     return owners.get(ray.intersectObjects(meshes,false)[0]?.object)||'';
+  }
+
+  bindTcpGimbal(options) {
+    return bindTcpGimbal(this,options);
   }
 
   projectReference(position) {

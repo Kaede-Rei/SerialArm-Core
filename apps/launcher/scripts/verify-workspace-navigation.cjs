@@ -187,9 +187,9 @@ async function verifyWorkspaces(){
   graphicsState.requestedMode=mode;refreshGraphicsPanels();
  }
  const lines=[...document.querySelectorAll('.wb-display-options .font-ligature-setting')];
- assert(lines.length===4&&lines.every((line,i)=>(parseFloat(getComputedStyle(line).borderTopWidth)>0)===(i>0)&&parseFloat(getComputedStyle(line).borderBottomWidth)===0),
+ assert(lines.length===5&&lines.every((line,i)=>(parseFloat(getComputedStyle(line).borderTopWidth)>0)===(i>0)&&parseFloat(getComputedStyle(line).borderBottomWidth)===0),
   'Display options share a single divider without doubled row borders',lines.map(line=>[getComputedStyle(line).borderTopWidth,getComputedStyle(line).borderBottomWidth]));
- for(const key of ['reduceMotion','showGrid','showTcp']){
+ for(const key of ['reduceMotion','showGrid','showTcp','tcpGimbal']){
   const toggle=$('wb-'+key),before=toggle.checked;toggle.click();
   assert(document.documentElement.dataset[key]===String(!before)&&localStorage.getItem('studio-'+key)===String(!before),'Display option updates immediately and persists: '+key);
   toggle.click();

@@ -7,7 +7,12 @@
     const sym = key => typeof wbIcon === 'function' ? wbIcon(key) : '';
     const point = (native,tool) => native?.state?.frames?.find(frame => frame.name === tool)?.position;
     const valid = (q,count) => Array.isArray(q) && q.length === count && q.every(Number.isFinite);
-    function bindTcpDrag({view,host,marker,notice,names,joints,tool,read,enabled,busy,submit,signal}){
+    function gimbalButton() {
+        const label=text('TCP 万向环 · 拖动箭头平移，拖动圆环旋转','TCP gizmo · drag an arrow to translate or a ring to rotate');
+        return `<button type="button" data-tcp-gimbal data-motion="press" aria-pressed="false" disabled
+            title="${label}" aria-label="${label}">${sym('orbit')}<span>${text('万向环','Gizmo')}</span></button>`;
+    }
+    function bindTcpDrag({view,host,marker,button,notice,names,joints,tool,read,enabled,busy,submit,signal}){
         // Project Core's translational Jacobian into the current camera plane
         // The damped least-squares step changes a local pose draft, leaving rotation free
         let drag=null;
@@ -17,6 +22,29 @@
                 Array.isArray(sample.tool_jacobian) && sample.tool_jacobian.length===6 &&
                 sample.tool_jacobian.slice(0,3).every(row=>valid(row,names.length));
         };
+        function jointLimits(joint,i) {
+            const limit=joint?.limit;
+            const continuous=joint?.type==='continuous';
+            let lo=continuous?-Infinity:limit?.lower,hi=continuous?Infinity:limit?.upper;
+            if(!continuous && !(Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo))return null;
+            const bounds=effectiveJointBounds(names[i],i,joint);
+            if(bounds.limited&&Number.isFinite(bounds.lower)&&Number.isFinite(bounds.upper)){
+                lo=Math.max(lo,bounds.lower);hi=Math.min(hi,bounds.upper);
+            }
+            return lo<hi?{lo,hi,scale:joint.type==='prismatic' ? .05 : 1}:null;
+        }
+        // Never rewrite a typed value or the initial measurement just to draw
+        // the overlay. On deliberate TCP motion start from a bounded draft.
+        function recoverDraft(bounds){
+            const q=read().state.positions;
+            const bounded=q.map((v,i)=>{
+                const limit=bounds[i];
+                return limit?Math.max(limit.lo,Math.min(limit.hi,v)):v;
+            });
+            if(bounded.every((v,i)=>v===q[i]))return false;
+            submit(bounded);
+            return true;
+        }
         function dragStep(){
             if(!drag||!Number.isFinite(drag.x))return;
             if(!canDrag()){drag=null;return;}
@@ -29,19 +57,15 @@
                 if(drag.released)drag=null;
                 return;
             }
+            const bounds=joints.map(jointLimits);
+            if(recoverDraft(bounds))return;
             const J=pose.state.tool_jacobian;
             const axes=names.map((name,i)=>{
-                const joint=joints[i], limit=joint?.limit;
-                const continuous=joint?.type==='continuous';
-                let lo=continuous?-Infinity:limit?.lower,hi=continuous?Infinity:limit?.upper;
-                if(!continuous && !(Number.isFinite(lo)&&Number.isFinite(hi)&&hi>lo))return null;
-                const bounds=effectiveJointBounds(name,i,joint);
-                if(bounds.limited&&Number.isFinite(bounds.lower)&&Number.isFinite(bounds.upper)){
-                    lo=Math.max(lo,bounds.lower);hi=Math.min(hi,bounds.upper);
-                }
+                const limits=bounds[i];
+                if(!limits)return null;
+                const {lo,hi,scale}=limits;
                 const q=pose.state.positions[i];
                 if(q<lo || q>hi)return null;
-                const scale=joint.type==='prismatic' ? .05 : 1;
                 const screen=view.projectReference(p.map((v,k)=>v+.0001*J[k][i]));
                 if(!screen)return null;
                 return {x:(screen[0]-origin[0])*drag.width*scale*1e4,y:(screen[1]-origin[1])*drag.height*scale*1e4,lo,hi,scale};
@@ -69,6 +93,7 @@
         function start(e){
             if(e.button!==0||busy()||!canDrag()||drag&&!drag.released)return;
             e.preventDefault();
+            gimbal?.cancel();
             marker.setPointerCapture(e.pointerId);
             const rect=host.getBoundingClientRect(),start=marker.getBoundingClientRect();
             drag={id:e.pointerId,width:rect.width/100,height:rect.height/100,remaining:0,
@@ -91,13 +116,17 @@
         marker.onlostpointercapture=marker.onpointercancel=e=>{
             if(drag?.id===e.pointerId&&!drag.released)drag=null;
         };
-        const cancel=()=>{drag=null;notice.hidden=true;};
+        const cancelFree=()=>{drag=null;notice.hidden=true;};
+        const gimbal=button && view.bindTcpGimbal({host,marker,button,notice,tool,names,joints,read,enabled:canDrag,
+            busy,submit,signal,text,limits:jointLimits,cancelFree,recoverDraft});
+        const cancel=()=>{cancelFree();gimbal?.cancel();};
+        const step=()=>drag?dragStep():gimbal?.step();
         signal.addEventListener('abort',()=>{
             cancel();
             marker.onpointerdown=marker.onpointermove=marker.onpointerup=null;
             marker.onpointercancel=marker.onlostpointercapture=null;
         },{once:true});
-        return {step:dragStep,start,cancel,enabled:canDrag};
+        return {step,start,cancel,enabled:canDrag,draw:gimbal?.draw};
     }
     function toolbar(preview, trigger, dock, expanded) {
         const decorate = (node, glyph, title, label='') => {
@@ -150,6 +179,7 @@
             ${button('view','box',text('观察方向','Camera'),'<span>'+views.isometric+'</span>'+sym('chevron-down'))}
             ${button('fit','scan',text('适应视图','Fit model'))}
             ${button('layers','layers',text('图层','Layers'))}
+            ${gimbalButton()}
             <div class="studio-popover ref-menu" data-menu="view" popover>${Object.entries(views).map(([k,v])=>button('cam-'+k,'',v,v)).join('')}</div>
             <div class="studio-popover ref-menu" data-menu="layers" popover>${Object.entries(layerNames).map(([k,v])=>`<label><input data-ref-layer="${k}" type="checkbox" ${view.layers[k]?'checked':''}>${v}</label>`).join('')}</div>
         </div>`)+`<svg class="ref-gizmo" viewBox="0 0 60 60" aria-hidden="true">
@@ -193,7 +223,8 @@
         const project=control?view.createTargetProjector(data):null;
         let target=null,stepFrame=0;
         const onTarget=()=>control&&state.page==='workbench'&&state.workbenchTab==='control'&&workbenchConnected();
-        const targetReady=()=>onTarget()&&workbenchTargetFeedbackReady()&&!workbenchTargetProblem()&&
+        const targetReady=()=>onTarget()&&workbenchTargetFeedbackReady()&&!workbenchTargetProblem({previewOnly:true})&&
+            names.length===state.telemetry.joint_names.length&&
             names.every((name,i)=>state.telemetry.joint_names[i]===name);
         const targetEditable=()=>target&&targetReady()&&!state.motionSubmitting&&state.pendingMotionId==null&&
             !state.blockingBusy&&!view.paused&&target.state.positions.every((v,i)=>v===state.workbenchTargets[i]);
@@ -204,7 +235,11 @@
             const chosen=Math.max(0,index), {unit,factor}=conversions[chosen];
             const p=point(target||pose,tool);
             const measured=workbenchConnected(), stale=measured&&!telemetryFresh(state.telemetry,500);
-            assign(get('#refText'),history?text('历史采样','History'):draft?text('试调中 · 仅预览','Preview draft'):stale?text('反馈已过期','Feedback expired'):target?text('目标草稿','Target draft'):measured?text('实测姿态','Measured pose'):text('当前姿态','Current pose'));
+            const targetTitle=target&&workbenchTargetProblem()
+                ?text('目标草稿 · 仅预览','Target draft · preview only'):text('目标草稿','Target draft');
+            assign(get('#refText'),history?text('历史采样','History'):draft?text('试调中 · 仅预览','Preview draft'):
+                stale?text('反馈已过期','Feedback expired'):target?targetTitle:
+                measured?text('实测姿态','Measured pose'):text('当前姿态','Current pose'));
             const draggable=canDrag();
             marker.classList.toggle('is-draggable',!!draggable);
             marker.title=!draggable?'':target
@@ -277,6 +312,7 @@
             });
             const position=point(target,tool)||view.poseFrames?.get(tool)?.position;
             locate(marker,position);
+            tcpDrag.draw?.();
             xyz.forEach((target,i)=>assign(target,valid(position,3)?(position[i]*1000).toFixed(1):'—'));
             if(!marker.hidden){
                 marker.classList.toggle('ref-flip',(1 - parseFloat(marker.style.left)/100)*host.clientWidth<96);
@@ -365,6 +401,7 @@
             if(!valid(q,names.length)||!targetReady()){
                 if(target){
                     target=null;
+                    view.referenceDisplay.targetKey=null;
                     tcpDrag.cancel();
                     view.setGhostPose(null);
                     render();
@@ -377,7 +414,7 @@
             return true;
         }
         const tcpDrag=bindTcpDrag({
-            view,host,marker,notice:overlay.querySelector('.ref-warning'),names,joints,tool,signal,
+            view,host,marker,button:overlay.querySelector('[data-tcp-gimbal]'),notice:overlay.querySelector('.ref-warning'),names,joints,tool,signal,
             read:()=>target||pose,enabled:()=>matches()&&(onTarget()?targetEditable():editable()),busy:()=>loading||!!stepFrame,
             submit:q=>{
                 if(!onTarget()){draft=q;refresh(q);return;}
@@ -497,11 +534,11 @@
             view.referenceDisplay=null;
         }
         const previewPose=()=>matches()&&!loading&&editable()?pose.state.positions.slice():null;
-        current=view.referenceDisplay={matches,select,observe,draw,sync,detach,previewPose,previewTarget};
+        current=view.referenceDisplay={matches,select,observe,draw,sync,detach,previewPose,previewTarget,get hasTarget(){return !!target;}};
         // A reused canvas can carry the previous task's link selection
         view.select(names[index]||'');
         render();
         window.workbenchTracks?.restoreSample?.();
     }
-    window.serialArmReference={attach,toolbar,bindTcpDrag,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync?.()};
+    window.serialArmReference={attach,toolbar,bindTcpDrag,gimbalButton,previewPose:()=>current?.previewPose(),select:name=>current?.select(name),observe:q=>current?.observe(q),sync:view=>view?.referenceDisplay?.sync?.()};
 })();
