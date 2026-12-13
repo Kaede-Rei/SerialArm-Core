@@ -40,6 +40,11 @@ async function verifyReviewLayout(width,height){
  profileScrollport().scrollTop=1e6;await frame();
  const summary=rect(document.querySelector('.profile-configuration-status'));
  check(rect(nav).bottom<=summary.top,'Navigation overlaps the status footer');
+ if(nav.getClientRects().length){
+  const selected=rect(nav.querySelector('[aria-current]')),marker=rect(nav.querySelector('.studio-segment-indicator'));
+  check(['left','top','width','height'].every(key=>Math.abs(selected[key]-marker[key])<1),
+   'Active group highlight is misaligned '+JSON.stringify({selected,marker}));
+ }
  if(!sidebar.getClientRects().length){
   profileScrollport().scrollTop=0;await frame();
   const picker=rect(group.closest('.setup-group-compact')),mode=rect(switcher);
@@ -198,7 +203,7 @@ app.whenReady().then(async()=>{
    return {groups:7,scopedSave:true,remainingDraft:true,invalidDraftRetained:true,search:true,revert:true,hexIdSave:true};
   })()`);
   const layouts=[];
-  for(const [width,height] of [[1000,720],[1800,960]]){
+  for(const [width,height] of [[1000,720],[1280,800],[1800,960]]){
    win.setContentSize(width,height);
    layouts.push(await win.webContents.executeJavaScript(scene+';('+verifyReviewLayout+')('+width+','+height+')'));
   }
