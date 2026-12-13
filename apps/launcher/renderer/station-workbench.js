@@ -260,13 +260,15 @@ async function focusStationGroup(stationId, groupId, page, { created = false, re
     }
 }
 
-const stationPreview = { record: null, wanted: false, pump: null };
+const stationPreview = { record: null, wanted: false, pump: null, targetTimer: null };
 
 function usesStationPreview() {
     return !!stationSelection && state.page === 'workbench' && state.workbenchTab === 'control';
 }
 
 function invalidateStationScene() {
+    clearTimeout(stationPreview.targetTimer);
+    stationPreview.targetTimer = null;
     stationPreview.record = null;
     graphicsState.ghostKey = '';
 }
@@ -535,7 +537,6 @@ function stationResultsHtml() {
 }
 
 function stationResultRow(title, result) {
-    if (!result) return '';
     const station = activeStation();
     const pairName = qualified => {
         const split = qualified.indexOf(':');
@@ -551,10 +552,9 @@ function stationResultRow(title, result) {
         const details = [...result.contacts, ...neutral.contacts].map(pair => pair.map(pairName).join(' ↔ '));
         const counts = busyText(`主臂检查 ${result.checked} 对，夹指按中立位补查 ${neutral.checked} 对`,
             `${result.checked} arm pairs checked, ${neutral.checked} more with neutral fingers`);
-        return `<div class="studio-station-result" data-interference="${contact ? 'collision' : 'modeled'}">
-            <strong>${title} · ${status}</strong>
+        return { tone: contact ? 'collision' : 'modeled', html: `<strong>${title} · ${status}</strong>
             <details><summary>${busyText('夹爪开度未反馈，按中立位预览', 'Opening unknown, neutral gripper preview')}</summary>
-            <ul>${[counts, ...details].map(item => '<li>' + item + '</li>').join('')}</ul></details></div>`;
+            <ul>${[counts, ...details].map(item => '<li>' + item + '</li>').join('')}</ul></details>` };
     }
     const incomplete = result.unavailable.length || result.missing.length || !result.checked;
     const status = result.contacts.length ? busyText('检测到干涉', 'Interference detected')
@@ -563,47 +563,88 @@ function stationResultRow(title, result) {
     if (result.unavailable.length) details.push(busyText('未检查配对', 'Unchecked pairs') + ' ' + result.unavailable.length);
     if (result.missing.length) details.push(busyText('缺少碰撞几何', 'Missing collision geometry') + ' · ' + result.missing.map(pairName).join('、'));
     const tone = result.contacts.length ? 'collision' : incomplete ? 'incomplete' : 'clear';
-    return `<div class="studio-station-result" data-interference="${tone}"><strong>${title} · ${status}</strong>
+    return { tone, html: `<strong>${title} · ${status}</strong>
         ${first ? '<p>' + first + '</p>' : ''}${details.length ?
         '<details><summary>' + busyText('检查详情', 'Check details') + '</summary><ul>' +
-        details.map(item => '<li>' + item + '</li>').join('') + '</ul></details>' : ''}</div>`;
+        details.map(item => '<li>' + item + '</li>').join('') + '</ul></details>' : ''}` };
 }
 
-function showStationResults(result, input) {
+function markPreviousTarget(node, pending) {
+    const label = node?.querySelector('[data-target-label]');
+    if (!label) return;
+    const title = pending ? busyText('上次目标', 'Last target') : busyText('目标姿态', 'Target pose');
+    if (label.textContent !== title) label.textContent = title;
+}
+
+function showStationResults(result, input, pending = false) {
     const node = $('station-interference-results');
     if (!node) return;
+    // A changing target must not unmount the live result or its disclosure.
+    if (!node.querySelector('[data-scene-current]')) {
+        node.innerHTML = '<div data-scene-notes></div><div class="studio-station-result" data-scene-current></div>' +
+            '<div class="studio-station-result" data-scene-target hidden></div>';
+    }
+    const update = (row, title, sample) => {
+        if (row.hidden !== !sample) row.hidden = !sample;
+        if (!sample) return;
+        const {tone, html} = stationResultRow(title, sample);
+        if (row.dataset.content === html && row.dataset.interference === tone) return;
+        row.dataset.interference = tone;
+        const details = row.querySelector('details');
+        const next = document.createElement('template');
+        next.innerHTML = html;
+        const replacement = next.content.querySelector('details');
+        if (details && replacement && details.querySelector('summary').textContent === replacement.querySelector('summary').textContent) {
+            // Keep focus, open state and any running spring when contacts change.
+            row.querySelector('strong').replaceWith(next.content.querySelector('strong'));
+            details.querySelector('ul').replaceWith(replacement.querySelector('ul'));
+            row.querySelector('p')?.remove();
+            const pair = next.content.querySelector('p');
+            if (pair) details.before(pair);
+        } else row.replaceChildren(next.content);
+        row.dataset.content = html;
+    };
     const legend = node.parentElement.querySelector('.teach-ghost-legend');
-    if (legend) legend.hidden = !result.target;
+    const hideLegend = !pending && !result.target;
+    if (legend && legend.hidden !== hideLegend) legend.hidden = hideLegend;
     const station = activeStation();
     const unknownMount = (station?.models || []).filter(model => !model.mount).map(model => esc(model.label));
     const offline = station?.groups.filter(group => !input.groups[group.id]?.live).map(group => esc(stationTargetLabel(group, station))) || [];
+    const notes = node.querySelector('[data-scene-notes]');
     const html = (offline.length ? '<p class="hint">' + busyText('离线姿态', 'Offline pose') + ' · ' + offline.join('、') + '</p>' : '') +
-        (unknownMount.length ? '<p class="hint">' + busyText('安装位姿待确认', 'Mount pose unconfirmed') + ' · ' + unknownMount.join('、') + '</p>' : '') +
-        stationResultRow(busyText('当前场景', 'Current scene'), result.current) +
-        stationResultRow(busyText('目标姿态', 'Target pose'), result.target);
-    if (node.dataset.content !== html) {
-        node.innerHTML = html;
-        node.dataset.content = html;
-    }
+        (unknownMount.length ? '<p class="hint">' + busyText('安装位姿待确认', 'Mount pose unconfirmed') + ' · ' + unknownMount.join('、') + '</p>' : '');
+    if (notes.dataset.content !== html) { notes.innerHTML = html; notes.dataset.content = html; }
+    update(node.querySelector('[data-scene-current]'), busyText('当前场景', 'Current scene'), result.current);
+    if (!pending) update(node.querySelector('[data-scene-target]'),
+        '<span data-target-label>' + busyText('目标姿态', 'Target pose') + '</span>', result.target);
+    markPreviousTarget(node, pending);
 }
 
-function queueStationPose() {
+function queueStationPose(editing = false) {
     const reference = stationPreview.record?.comparison;
     if (!usesStationPreview() || !workspacePreviewVisible() || !reference?.payload ||
-        modelView?.payload !== reference.payload || modelView.paused) return;
+        modelView?.payload !== reference.payload || modelView.paused || modelView.container !== $('workbench-viewport')) return;
     const q = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
         ? state.workbenchTargets.slice() : null;
     const key = q ? `station:${stationSelection.groupId}:${state.workbenchEpoch}:${JSON.stringify(q)}` : '';
-    if (state.ghostRequestKey !== key || (modelView.referenceDisplay && modelView.referenceDisplay.targetKey !== key)) {
+    const display = modelView.referenceDisplay;
+    if (state.ghostRequestKey !== key || (display && display.targetKey !== key)) {
         state.ghostRequestKey = key;
         graphicsState.ghostKey = '';
         stationPreview.record.lastPaint = null;
-        if (modelView.referenceDisplay) modelView.referenceDisplay.targetKey = key;
-        modelView.referenceDisplay?.previewTarget?.(q);
-        const results = $('station-interference-results');
-        if (results?.dataset.content) {
-            results.textContent = busyText('正在检查场景', 'Checking scene');
-            delete results.dataset.content;
+        const predicted = display?.previewTarget?.(q);
+        if (display && display.matches?.()) display.targetKey = key;
+        markPreviousTarget($('station-interference-results'), true);
+        clearTimeout(stationPreview.targetTimer);
+        stationPreview.targetTimer = null;
+        if (editing && predicted) {
+            // The ghost is local. Keep checking incoming live frames, but only
+            // ask Core to validate the latest draft once input settles.
+            stationPreview.targetTimer = setTimeout(() => {
+                stationPreview.targetTimer = null;
+                if (state.ghostRequestKey === key) queueStationPose();
+            }, 90);
+            return;
         }
     }
     stationPreview.wanted = true;
@@ -613,19 +654,26 @@ function queueStationPose() {
             stationPreview.wanted = false;
             const current = stationPreview.record, comparison = current?.comparison, view = modelView, focus = stationSelection;
             if (!usesStationPreview() || !workspacePreviewVisible() || !comparison?.payload ||
-                view?.payload !== comparison.payload || view.paused) continue;
+                view?.payload !== comparison.payload || view.paused || view.container !== $('workbench-viewport')) continue;
             const target = state.workbenchTargetEpoch === state.workbenchEpoch && !workbenchTargetProblem()
                 ? state.workbenchTargets.slice() : null;
             const draftKey = target ? `station:${focus.groupId}:${state.workbenchEpoch}:${JSON.stringify(target)}` : '';
-            const input = stationSceneState(current, target);
+            const epoch = state.workbenchEpoch;
+            const pending = !!target && stationPreview.targetTimer !== null;
+            const input = stationSceneState(current, pending ? null : target);
             const resultsNode = $('station-interference-results');
             const inputKey = JSON.stringify(input);
             if (current.lastPaint?.input === inputKey && current.lastPaint.node === resultsNode &&
-                current.lastPaint.view === view && graphicsState.ghostKey === draftKey) continue;
+                current.lastPaint.view === view && graphicsState.ghostKey === (pending ? '' : draftKey)) continue;
+            const stillMounted = () => usesStationPreview() && state.workbenchEpoch === epoch && view === modelView &&
+                stationSelection === focus && stationPreview.record === current && current.comparison === comparison &&
+                !view.paused && workspacePreviewVisible() && view.container === $('workbench-viewport');
+            const sameDraft = () => state.ghostRequestKey === draftKey && (!target ||
+                (pending === (stationPreview.targetTimer !== null) && !workbenchTargetProblem() &&
+                 target.every((v,i) => v === state.workbenchTargets[i])));
             try {
                 const result = await api.request('scene_sample', input);
-                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current || current.comparison !== comparison ||
-                    view.paused || !workspacePreviewVisible()) continue;
+                if (!stillMounted()) continue;
                 const sceneInputKey = JSON.stringify({...input, target:null});
                 comparison.inputKey = sceneInputKey;
                 comparison.frames = result.current.frames;
@@ -634,24 +682,28 @@ function queueStationPose() {
                 view.updatePose(comparison.native);
                 // Incoming feedback can still refresh the real arm while the
                 // user has already moved the predicted overlay to another pose
-                if (state.ghostRequestKey !== draftKey ||
-                    (target && (workbenchTargetProblem() || target.some((v,i) => v !== state.workbenchTargets[i])))) continue;
+                if (!sameDraft()) continue;
+                const localNames = pose => [...(pose?.contacts || []), ...(pose?.neutral_gripper?.contacts || [])]
+                    .flat().map(name => stationLinkName(name, comparison.modelId));
+                if (pending) {
+                    view.setInterferenceLinks(localNames(result.current), []);
+                    showStationResults(result, input, true);
+                    current.lastPaint = {input: inputKey, node: resultsNode, view};
+                    continue;
+                }
                 const group = current.scene.groups.find(item => item.id === focus.groupId);
                 const affected = new Set((group?.affected_links || []).map(name => group.model + ':' + name));
                 const ghost = result.target?.frames.filter(frame => affected.has(frame.name)) || [];
                 view.setGhostPose(stationReferenceNative(null, ghost, comparison.modelId));
-                const localNames = pose => [...(pose?.contacts || []), ...(pose?.neutral_gripper?.contacts || [])]
-                    .flat().map(name => stationLinkName(name, comparison.modelId));
                 view.setInterferenceLinks(localNames(result.current), localNames(result.target));
                 graphicsState.ghostKey = draftKey && ghost.length && view.renderOnce() ? draftKey : '';
                 showStationResults(result, input);
                 current.lastPaint = {input: inputKey, node: resultsNode, view};
                 refreshGraphicsDependentActions();
             } catch (error) {
-                if (!usesStationPreview() || view !== modelView || stationSelection !== focus || stationPreview.record !== current ||
-                    state.ghostRequestKey !== draftKey || current.comparison !== comparison) continue;
+                if (!stillMounted() || !sameDraft()) continue;
                 const result = $('station-interference-results');
-                if (result) { result.textContent = localizedError(error); delete result.dataset.content; }
+                if (result) result.textContent = localizedError(error);
                 graphicsState.ghostKey = '';
                 if (view.referenceDisplay) {
                     view.referenceDisplay.targetKey = null;
@@ -699,7 +751,6 @@ function bindStationInspection() {
     const clear = () => {
         version++;
         results.replaceChildren();
-        delete results.dataset.content;
         status.textContent = busyText('姿态已更新，请重新检查', 'Pose changed, check again');
         button.disabled = false;
     };

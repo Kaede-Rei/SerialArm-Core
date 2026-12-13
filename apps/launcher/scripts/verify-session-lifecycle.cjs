@@ -33,7 +33,7 @@ async function waitUntil(predicate) {
 async function rendererChecks(win) {
     const names = ['active','profileSelectionLocked','profileRequestContext','profileContextCurrent','capture',
         'inspect','refreshProfiles','adoptInspectionInfo','openLibraryEntry','collectProfileEditor',
-        'profileHasUnsavedChanges','updateMotionCompletion','updateTargetDraftState','editWorkbenchTarget',
+        'profileHasUnsavedChanges','updateMotionCompletion','updateTargetDraftState','editWorkbenchTarget','markWorkbenchTargetEdited',
         'fillReplayEndpointDraft','workbenchTargetMayMove','synchronizeWorkbenchSession','connectWorkbench','readinessConnectionState',
         'refreshConnectionPortControls','bindWorkbenchFineControl','profileSavedValues','profileChanges','profileGet',
         'queueWorkbenchAdmittanceLoad','discardTeachPlan'];
@@ -64,7 +64,7 @@ async function rendererChecks(win) {
         const profileGroupForField=()=>'';
         const scheduled=[], errors=[];
         const setTimeout=callback=>scheduled.push(callback), toast=error=>errors.push(error);
-        ${['leaveStationScope','syncStationSession'].map(name=>extract(station,name)).join('\n')}
+        ${['leaveStationScope','syncStationSession','usesStationPreview'].map(name=>extract(station,name)).join('\n')}
         ${names.map(name=>extract(renderer,name)).join('\n')}
         document.body.innerHTML='<select id="profile-select"><option>A</option><option>B</option></select><input id="serial_port" value="foreign"><input id="workbench-speed" value="0.2"><button id="target-sync"></button><button id="target-zero"></button><button id="target-move"></button><input data-target-joint="0"><input data-target-range="0"><span id="target-command-state"></span>';
         for(const sessionState of ['running','stopping']){

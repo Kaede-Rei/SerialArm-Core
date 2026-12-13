@@ -186,9 +186,10 @@
             index=names.indexOf((state.telemetry?.joint_names||names)[state.workbenchFineJoint]);
         }
         let pose=data.native, draft=null, history=false, frozen=null, showGhost=true, loading=false, pending=null, version=0;
-        const matches=()=>view.container===host && preview.isConnected && state.modelData===data &&
-            state.workbenchEpoch===epoch && state.info?.fingerprint===identity && stationSelection===selection;
         const control=state.page==='workbench'&&state.workbenchTab==='control';
+        const matches=()=>view.container===host && overlay.isConnected && panel.isConnected && state.modelData===data &&
+            control===(state.page==='workbench'&&state.workbenchTab==='control') &&
+            state.workbenchEpoch===epoch && state.info?.fingerprint===identity && stationSelection===selection;
         const project=control?view.createTargetProjector(data):null;
         let target=null,stepFrame=0;
         const onTarget=()=>control&&state.page==='workbench'&&state.workbenchTab==='control'&&workbenchConnected();
@@ -496,7 +497,7 @@
             view.referenceDisplay=null;
         }
         const previewPose=()=>matches()&&!loading&&editable()?pose.state.positions.slice():null;
-        current=view.referenceDisplay={select,observe,draw,sync,detach,previewPose,previewTarget};
+        current=view.referenceDisplay={matches,select,observe,draw,sync,detach,previewPose,previewTarget};
         // A reused canvas can carry the previous task's link selection
         view.select(names[index]||'');
         render();

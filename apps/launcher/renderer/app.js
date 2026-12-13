@@ -3753,7 +3753,8 @@ function graphicsAvailabilityProblem(requireGhost = false) {
         return busyText('三维预览不可用，请先恢复预览，再确认目标或路径', 'Restore the 3D preview before confirming a target or path');
     const targetChanged = state.page === 'workbench' && state.workbenchTab === 'control' && !state.ghostRequestKey?.endsWith(':' + JSON.stringify(state.workbenchTargets));
     if (requireGhost && (targetChanged || !graphicsState.ghostKey || graphicsState.ghostKey !== state.ghostRequestKey))
-        return busyText('正在绘制所选目标，请等待预览完成', 'Wait for the selected target preview to finish drawing');
+        return usesStationPreview() ? busyText('目标草稿待检查，检查完成后才能移动', 'Target draft pending validation before Move')
+            : busyText('正在绘制所选目标，请等待预览完成', 'Wait for the selected target preview to finish drawing');
     return '';
 }
 function frictionReplayProblem() {
@@ -4322,6 +4323,18 @@ function refreshWorkbenchTargetFields(writeInputs = false) {
         for (const selector of [`[data-target-joint="${index}"]`, `[data-target-range="${index}"]`]) {
             const input = document.querySelector(selector); if (!input) continue;
             input.disabled = !workbenchTargetFeedbackReady() || !boundsKnown;
+            // The first live limits can arrive after the offline controls were built.
+            if (boundsKnown && bounds.limited) {
+                const min = bounds.lower * spec.factor, max = bounds.upper * spec.factor;
+                if (input.min !== String(min) || input.max !== String(max)) {
+                    input.min = min; input.max = max;
+                    const labels = input.type === 'range' && $('workbench-fine-bounds');
+                    if (labels) {
+                        labels.firstElementChild.textContent = min.toFixed(2) + ' ' + spec.unit;
+                        labels.lastElementChild.textContent = max.toFixed(2) + ' ' + spec.unit;
+                    }
+                }
+            }
             if ((writeInputs || initialized) && document.activeElement !== input && Number.isFinite(value)) input.value = (value * spec.factor).toFixed(3);
         }
     }
@@ -4349,7 +4362,9 @@ function editWorkbenchTarget(index, raw) {
 }
 function markWorkbenchTargetEdited() {
     state.workbenchTargetDirty = true; updateTargetDraftState('edited');
-    refreshWorkbenchTargetFields(true); queueWorkbenchTargetGhost();
+    if (usesStationPreview()) queueStationPose(true);
+    else queueWorkbenchTargetGhost();
+    refreshWorkbenchTargetFields(true);
 }
 function robotOperationHtml() {
     const en = state.language === 'en';
@@ -9279,7 +9294,17 @@ async function mountWorkbenchView() {
     if (!payload || $('workbench-viewport') !== host || stationSelection !== selection || usesStationPreview() !== control) return;
     if (workspaceMount?.host === host && workspaceMount.payload === payload && workspaceMount.control === control) return workspaceMount.promise;
     if (modelView?.container === host && modelView.payload === payload && !modelView.paused) {
-        if (mountedWorkspaceControl === control) return;
+        if (mountedWorkspaceControl === control) {
+            // Connecting in place keeps the canvas, but the old drag handlers
+            // and offline requests belong to the previous session.
+            if (modelView.referenceDisplay?.matches?.() === false) {
+                modelView.referenceDisplay.detach();
+                window.serialArmReference.attach(modelView,host);
+                updateWorkbenchModel();
+                if (!control) updateStartGhost(true);
+            }
+            return;
+        }
         suspendModelPreview();
     }
     const record = previewRecord(host, payload);
