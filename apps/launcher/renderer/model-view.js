@@ -1073,6 +1073,9 @@ export class SerialArmModelView {
         }
       }
       this.camera.aspect=width/height; this.camera.updateProjectionMatrix();
+      // A dock transition may start before the next RAF. Finish a visible
+      // resize now so the spring begins with the correct backing dimensions.
+      if (this.resizePending && this.drawCount > 0 && !this.drawing && this.renderOnce()) return;
       this.requestRender();
     } catch (error) { this.failGraphics(error, 'resize'); }
   }
