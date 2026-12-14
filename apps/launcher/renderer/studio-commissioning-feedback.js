@@ -39,6 +39,11 @@ function commissioningFeedbackState(step) {
             step.completed ? busyText('前往下一任务', 'Go to next task') : busyText('保存模型核对', 'Save model checks'),
             { blockers:[], error:'' });
     }
+    if (step.completed === true && step.completion_kind === 'confirmation') {
+        return status('ready', busyText('操作员已确认关节反馈', 'Joint feedback confirmed by operator'),
+            busyText('确认来自现场核对，尚无工作台采样记录', 'Field inspection confirmed, no workbench sample saved'),
+            'next', busyText('前往下一任务', 'Go to next task'), { blockers:[], error:'' });
+    }
     if (step.completed === true) {
         return status('ready', busyText('连接检查已完成', 'Connection check complete'), '',
             'next', busyText('前往下一任务', 'Go to next task'), { blockers:[], error:'' });

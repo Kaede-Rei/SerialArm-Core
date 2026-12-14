@@ -353,10 +353,24 @@ def snapshot(core, configuration, meta, scopes, status, *, gravity_validated=Fal
                 measurement_state = status(measured, scopes.get('native_feedback'))
             else:
                 measured = {}
-            completion = 'mixed'
-            requirements.append({'id': 'measurement:bringup', 'kind': 'measured', 'required': True,
-                                 'label': '失能状态下的真机反馈已验证', 'label_en': 'Real hardware feedback verified while disabled',
-                                 'status': measurement_state})
+            # An external inspection is scoped to the same wiring and feedback
+            # settings as a receipt. It never grants session or motion permissions.
+            report, report_state = entry_for('bringup', viewed_path)
+            confirmed = (not measurements.get('bringup') and report_state == 'recorded'
+                         and report.get('kind') == 'operator_feedback_confirmation'
+                         and report.get('control_path') == viewed_path
+                         and report.get('feedback_scope') and report['feedback_scope'] == scopes.get('native_feedback')
+                         and (report.get('observations') or {}).get('connection') is True)
+            if confirmed:
+                completion = 'confirmation'
+                requirements.append({'id': 'confirmation:bringup', 'kind': 'confirmation', 'required': True,
+                                     'label': '操作员已确认失能状态下的关节反馈',
+                                     'label_en': 'Operator confirmed joint feedback while disabled', 'status': 'recorded'})
+            else:
+                completion = 'mixed'
+                requirements.append({'id': 'measurement:bringup', 'kind': 'measured', 'required': True,
+                                     'label': '失能状态下的真机反馈已验证', 'label_en': 'Real hardware feedback verified while disabled',
+                                     'status': measurement_state})
         if task in ('observation_validation', 'admittance_response'):
             measured = measurements.get(stage_key(task, viewed_path)) or {}
             measurement_state = status(measured, scopes.get(stage_key(task, viewed_path)))

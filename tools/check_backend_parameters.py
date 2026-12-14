@@ -542,6 +542,32 @@ class BackendParameters(unittest.TestCase):
         saved = yaml.safe_load(self.library._readiness_path(self.profile_path, 'review').read_text())
         self.assertIn('model_check', saved['stages']); self.assertIn('bringup', saved['stages'])
 
+    def test_external_feedback_confirmation_is_scoped_and_never_becomes_a_receipt(self):
+        self.library.record_stage({}, 'model_connection', self.task_answers('model_connection'))
+        path = self.library._readiness_path(self.profile_path, 'review')
+        saved = yaml.safe_load(path.read_text())
+        scope = self.library._dependencies(self.info, self.core, {})['native_feedback']
+        report = saved['stages']['bringup']
+        report.update(kind='operator_feedback_confirmation', feedback_scope=scope)
+        path.write_text(yaml.safe_dump(saved))
+        ready = self.library._readiness({})
+        task = self.task('model_connection', ready)
+        self.assertTrue(task['completed'])
+        self.assertFalse(task['forced'])
+        self.assertEqual(task['evidence_status'], 'recorded')
+        self.assertEqual(task['source']['measurement']['status'], 'pending')
+        self.assertFalse(ready['connection_readiness']['feedback_verified'])
+        self.assertFalse(ready['connection_readiness']['feedback_receipt'])
+        for field, value in [('control_path', 'CSP'), ('feedback_scope', 'old'), ('kind', 'operator_note')]:
+            original = report[field]
+            report[field] = value
+            path.write_text(yaml.safe_dump(saved))
+            self.assertFalse(self.task('model_connection', self.library._readiness({}))['completed'])
+            report[field] = original
+        saved['measurements'] = {'bringup': {'kind': 'native_feedback', 'scope': scope, 'result': 'failed'}}
+        path.write_text(yaml.safe_dump(saved))
+        self.assertFalse(self.task('model_connection', self.library._readiness({}))['completed'])
+
     def test_startup_checks_are_saved_per_axis_and_legacy_all_axis_check_is_retained(self):
         answers = self.task_answers('startup_hold')
         first = 'joint:' + self.names[0]
