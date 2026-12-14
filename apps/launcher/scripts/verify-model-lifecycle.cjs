@@ -425,6 +425,25 @@ async function verifyLifecycle(workbenchModelOnly=false){
   check(items[0]?.name===zeroName&&items[0].q.every(q=>q===0)&&items[0].preview?.startsWith('data:image/webp;base64,'),
    'Offline zero pose saves native coordinates and a thumbnail from the active canvas');
   check(workbenchModel.poses({...config,tool_frame:'other-frame'}).key!==key,'Pose storage is scoped to the tool frame');
+  const poseMenu=()=>{
+   find('.stage-poses button').dispatchEvent(new KeyboardEvent('keydown',{key:'F10',shiftKey:true,bubbles:true,cancelable:true}));
+   return find('.pose-menu:popover-open');
+  };
+  shelf.querySelector('input').value='Extra pose';shelf.requestSubmit();
+  poseMenu().querySelector('button').click();
+  const rename=find('#pose-rename');
+  rename.value=zeroName;rename.form.requestSubmit();
+  check(!find('#pose-error').hidden&&workbenchModel.poses(config).items.length===2,'Duplicate name never replaces another pose');
+  const beforeRename=workbenchModel.poses(config).items[0];
+  rename.value='  Renamed  ';rename.form.requestSubmit();
+  check(JSON.stringify(workbenchModel.poses(config).items[0])===JSON.stringify({...beforeRename,name:'Renamed'}),
+    'Rename preserves thumbnail and coordinates');
+  poseMenu().querySelector('.danger').click();
+  find('#confirm-dialog [type=button]').click();
+  check(workbenchModel.poses(config).items.length===2,'Cancelling leaves both poses intact');
+  poseMenu().querySelector('.danger').click();
+  find('#confirm-dialog [type=submit]').click();
+  check(JSON.stringify(workbenchModel.poses(config).items)===JSON.stringify(items),'Deletion only removes the confirmed pose');
   field.parentElement.querySelector('.stage-step:last-child').click();
   check(Number(field.value)===1&&state.modelPositions[0]>0&&shelf.querySelector('[type="submit"]').disabled,
    'Joint step updates the editor and blocks a stale thumbnail while the preview is pending');

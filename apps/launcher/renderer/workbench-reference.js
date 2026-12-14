@@ -437,21 +437,26 @@
                 if(window.serialArmStudio.togglePanel(poses,list))list.querySelector('input').focus();
                 return;
             }
-            const {key,items}=window.workbenchModel.poses(data.native.config);
-            let saved=items;
             function rebuild(){
+                const {key,items:saved}=window.workbenchModel.poses(data.native.config);
                 list.innerHTML=`<div><input maxlength="40" aria-label="${text('姿态名称','Pose name')}" placeholder="${text('姿态名称','Pose name')}"><button type="button" class="button">${text('保存姿态','Save pose')}</button></div>`;
-                const save=()=>{try{localStorage.setItem(key,JSON.stringify(saved));rebuild();}catch(error){toast(error,true);}};
                 list.querySelector('button').onclick=()=>{
                     const name=list.querySelector('input').value.trim();
                     if(!name||!editable())return;
-                    saved=[{name,q:draft||pose.state.positions},...saved.filter(x=>x.name!==name)].slice(0,20);save();
+                    const updated=[{name,q:draft||pose.state.positions},...saved.filter(x=>x.name!==name)].slice(0,20);
+                    try{localStorage.setItem(key,JSON.stringify(updated));rebuild();}catch(error){toast(error,true);}
                 };
                 for(const [i,item] of saved.entries()){
                     const row=document.createElement('div');
                     row.innerHTML='<button type="button">'+esc(item.name)+'</button>'+button('remove','x',text('删除姿态','Delete pose'));
                     row.firstChild.onclick=()=>{window.serialArmStudio.togglePanel(poses,list,false);change(item.q);};
-                    row.lastChild.onclick=()=>{saved.splice(i,1);save();};
+                    window.workbenchModel.bindPoseActions(row.firstChild,data.native.config,i,item,next=>{
+                        const pending=list.querySelector('input').value;
+                        rebuild();
+                        const input=list.querySelector('input');
+                        input.value=pending;
+                        (next<0?input:list.children[next+1].firstChild).focus();
+                    },row.lastChild);
                     list.append(row);
                 }
             }

@@ -47,9 +47,11 @@ window.workbenchModel = (() => {
             ${Number.isFinite(limit?.lower)&&Number.isFinite(limit?.upper) ? row(text('运动范围','Range'),[limit.lower,limit.upper].map(v=>jointDisplayValue(v,joint.name,'position',1)).join(' ~ ')) : ''}
             </div><details class="stage-details"><summary>${text('详细属性','Detailed properties')}</summary>${modelInspectorHtml()}</details>`;
     }
+    function poseKey({joint_names:names,tool_frame:tool,urdf_fingerprint:urdf}) {
+        return 'serialarm-preview-poses:'+JSON.stringify([profileWorkspaceIdentity(),urdf,names,tool]);
+    }
     function poses(config) {
-        const {joint_names:names,tool_frame:tool,urdf_fingerprint:urdf}=config;
-        const key='serialarm-preview-poses:'+JSON.stringify([profileWorkspaceIdentity(),urdf,names,tool]);
+        const key=poseKey(config),names=config.joint_names;
         let items=[];
         try {
             const stored=JSON.parse(localStorage.getItem(key)||'[]');
@@ -57,6 +59,102 @@ window.workbenchModel = (() => {
                 p.q.length===names.length&&p.q.every(Number.isFinite)).slice(0,20);
         } catch { /* Malformed local drafts should not prevent model inspection */ }
         return {key,items};
+    }
+    function bindPoseActions(entry,config,index,item,refresh,removeButton) {
+        const scope=poseKey(config);
+        const rename=text('重命名','Rename'), remove=text('删除姿态','Delete pose');
+        function edit(deleting) {
+            const dialog=$('confirm-dialog');
+            if(!entry.isConnected||dialog.open||profileSelectionLocked())return;
+            dialog.innerHTML=`<form>
+                <h3>${deleting?remove:text('重命名姿态','Rename pose')}</h3>
+                ${deleting?`<p class="pose-delete-name">${esc(item.name)}</p>
+                    <p>${text('从姿态库删除后无法恢复，已加入组合的姿态会保留','Deletion is permanent. Existing sequences keep their copies')}</p>`:
+                    `<div class="field"><label for="pose-rename">${text('姿态名称','Pose name')}</label>
+                    <input id="pose-rename" autocomplete="off" maxlength="40" aria-describedby="pose-error"></div>`}
+                <div id="pose-error" role="alert" hidden></div>
+                <div class="actions"><button type="button" class="button">${t('cancel')}</button>
+                <button type="submit" class="button ${deleting?'danger':'primary'}">${deleting?remove:text('保存名称','Save name')}</button></div>
+            </form>`;
+            const form=dialog.querySelector('form'),input=form.querySelector('input');
+            const error=form.querySelector('[role=alert]'), cancel=form.querySelector('[type=button]');
+            cancel.onclick=()=>dialog.close();
+            const fail=message=>{
+                error.textContent=message;error.hidden=false;
+                if(input){input.setAttribute('aria-invalid','true');input.focus();}
+            };
+            if(input){
+                input.value=item.name;
+                input.oninput=()=>{error.hidden=true;input.removeAttribute('aria-invalid');};
+            }
+            form.onsubmit=event=>{
+                event.preventDefault();
+                const {key,items}=poses(config),name=input?.value.trim();
+                if(profileSelectionLocked()||!entry.isConnected||key!==scope||JSON.stringify(items[index])!==JSON.stringify(item))
+                    return fail(text('姿态库已变更，请关闭后重新选择姿态','The library changed. Close and select the pose again'));
+                if(deleting)items.splice(index,1);
+                else {
+                    if(!name)return fail(text('请输入姿态名称','Enter a pose name'));
+                    if(items.some((p,i)=>i!==index&&p.name===name))
+                        return fail(text('姿态库里已有这个名称，请换一个','This name is in use. Choose another'));
+                    items[index].name=name;
+                }
+                try { localStorage.setItem(key,JSON.stringify(items)); }
+                catch { return fail(text('无法保存改动，请检查本机存储空间','Could not save changes. Check local storage')); }
+                dialog.close();
+                refresh(Math.min(index,items.length-1));
+            };
+            showWorkspaceDialog(dialog);
+            if(input)input.select();else cancel.focus();
+        }
+        function openMenu(event) {
+            event.preventDefault();
+            // Linux dispatches contextmenu on press. The matching release
+            // would light-dismiss an auto popover before its first frame.
+            if(!(event.buttons&2))return showMenu(event);
+            const pending=new AbortController(),options={signal:pending.signal,once:true};
+            window.addEventListener('blur',()=>pending.abort(),options);
+            document.addEventListener('pointercancel',()=>pending.abort(),options);
+            document.addEventListener('pointerup',up=>{
+                pending.abort();
+                if(up.button===2)showMenu(event);
+            },options);
+        }
+        function showMenu(event) {
+            if(!entry.isConnected||entry.disabled||profileSelectionLocked())return;
+            entry.focus({preventScroll:true});
+            const menu=document.createElement('div');
+            menu.className='studio-popover pose-menu';
+            menu.popover='auto';menu.setAttribute('role','menu');menu.setAttribute('aria-label',item.name);
+            menu.innerHTML=`<button type="button" role="menuitem" class="button">${wbIcon('pencil')}${rename}</button>
+                <button type="button" role="menuitem" class="button danger">${icon('trash')}${remove}</button>`;
+            const buttons=[...menu.children];
+            buttons.forEach((button,i)=>button.onclick=()=>{menu.hidePopover();edit(i===1);});
+            menu.onkeydown=e=>{
+                if(e.key==='Tab'){menu.hidePopover();return;}
+                if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+                e.preventDefault();
+                buttons[e.key==='Home'?0:e.key==='End'?1:Number(document.activeElement===buttons[0])].focus();
+            };
+            document.body.append(menu);
+            window.serialArmStudio.anchorPopover(menu,entry);
+            menu.addEventListener('toggle',async e=>{
+                if(e.newState==='closed'){
+                    await Promise.allSettled(menu.getAnimations().map(a=>a.finished));
+                    menu.remove();
+                }
+            });
+            menu.showPopover();
+            const rect=entry.getBoundingClientRect(),pointer=event.type==='contextmenu';
+            const x=pointer?event.clientX:rect.left,y=pointer?event.clientY:rect.bottom;
+            menu.style.left=Math.max(8,Math.min(x,innerWidth-menu.offsetWidth-8))+'px';
+            menu.style.top=Math.max(8,y+menu.offsetHeight+8<=innerHeight?y:(pointer?y:rect.top)-menu.offsetHeight)+'px';
+            buttons[0].focus({preventScroll:true});
+        }
+        entry.setAttribute('aria-haspopup','menu');
+        entry.oncontextmenu=openMenu;
+        entry.onkeydown=e=>{if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))openMenu(e);};
+        if(removeButton)removeButton.onclick=()=>edit(true);
     }
     function previewPending(pending) {
         const shelf=document.querySelector('.stage-shelf');
@@ -109,6 +207,10 @@ window.workbenchModel = (() => {
                     for(const b of list.children)b.setAttribute('aria-pressed',String(b===entry));
                     queuePreview();
                 };
+                bindPoseActions(entry,config,index,item,next=>{
+                    populate();
+                    (list.children[next]||input).focus();
+                });
                 list.append(entry);
             }
             list.hidden=!items.length;
@@ -459,5 +561,5 @@ window.workbenchModel = (() => {
         $('model-pose-preview').querySelector('.model-pose-body').scrollTop=0;
         $('model-joint-number-0')?.focus({preventScroll:true});
     }
-    return {html,layout,objectInfo,bind,attach,poses,editPose,previewPending,applyPreviewPositions};
+    return {html,layout,objectInfo,bind,attach,poses,bindPoseActions,editPose,previewPending,applyPreviewPositions};
 })();

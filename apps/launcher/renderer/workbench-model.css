@@ -183,6 +183,13 @@
 #page .model-review .stage-surface:has(.graphics-failure) > .model-tools {
     grid-area:1/1; justify-self:end; position:relative; inset:auto; margin:12px 14px 0;
 }
+.pose-menu:popover-open { display:grid; width:172px; gap:4px }
+.pose-menu .button { justify-content:flex-start; gap:9px; font-size:13px }
+.pose-menu .button:not(.danger) { color:var(--ink); background:transparent; border-color:transparent }
+.pose-menu .button:not(.danger):hover { background:var(--hover) }
+.pose-menu svg { width:15px; height:15px }
+.pose-delete-name { font-weight:600; overflow-wrap:anywhere }
+#pose-error { color:var(--red); margin-top:8px }
 .model-review .stage-shelf {
     background:var(--paper); border-radius:13px; box-shadow:var(--card-shadow);
     display:grid; grid-template-columns:minmax(0,1fr); gap:10px; min-width:0; padding:12px 18px; margin:0;
