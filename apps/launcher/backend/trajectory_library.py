@@ -287,11 +287,14 @@ class TrajectoryLibrary:
                 or not matches_recorded_fingerprint(scope['_urdf'], draft.get('urdf_fingerprint'))):
             raise ValueError('组合姿态的模型、工具或关节顺序已变化，请重新选择')
         visits, algorithm = draft.get('visits'), draft.get('algorithm')
-        events = record.composition_events(visits, algorithm, len(scope['joints']))
+        radius = draft.get('blend_radius_mm', 0)
+        events = record.composition_events(visits, algorithm, len(scope['joints']), radius)
         meta = dict(format_version=2, input_type='waypoints', time_source='untimed', data_file='waypoints.csv',
                     units=scope['_joint_units'], time_unit='s', kind='general', scope=self._identity(scope),
                     id=uuid.uuid4().hex, name=name, created_at=datetime.now().isoformat(timespec='seconds'),
                     algorithm=algorithm, visits=visits, events=events)
+        if radius:
+            meta['blend_radius_mm'] = radius
         with (folder/'waypoints.csv').open('w', encoding='utf-8', newline='') as stream:
             writer = csv.writer(stream, lineterminator='\n')
             writer.writerow(scope['joints'])

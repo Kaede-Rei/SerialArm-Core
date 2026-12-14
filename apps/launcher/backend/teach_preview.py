@@ -73,6 +73,9 @@ class TeachPreview:
         return self._prepare(inspector, native, info, directory, meta, record_id, options, session, offline=not session)
 
     def _prepare(self, inspector, native, info, directory, meta, record_id, options, session, *, offline):
+        if meta.get('visits') and (options.get('algorithm', meta['algorithm']) != meta['algorithm']
+                or options.get('blend_radius_mm', 0) != meta.get('blend_radius_mm', 0)):
+            raise ValueError('路径设置已更改，请重新生成预览')
         try:
             if not offline:
                 result = native.request('teach_replay_prepare', {'options': options, 'directory': str(directory)},

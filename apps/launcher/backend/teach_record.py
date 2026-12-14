@@ -57,10 +57,23 @@ def checked_events(events, count):
     return sorted(events, key=lambda e: (e['first'],e['visit']))
 
 
-def composition_events(visits, algorithm, axes):
+def composition_events(visits, algorithm, axes, radius=0):
     """One ordered visit per waypoint, even for repeated poses."""
-    if algorithm not in ('stop', 'smooth') or not isinstance(visits, list) or not 2 <= len(visits) <= MAX_ROWS:
-        raise ValueError('请选择组合算法并加入至少两个姿态')
+    if not isinstance(visits, list) or not 2 <= len(visits) <= MAX_ROWS:
+        raise ValueError('请加入至少两个姿态')
+    if algorithm not in ('stop', 'smooth'):
+        parts = algorithm.split(':') if isinstance(algorithm, str) else []
+        modes = {'ptp': ('stop',), 'lin': ('stop', 'smooth', 'blend'), 'circ': ('stop', 'smooth')}
+        if (len(parts) != 3 or parts[1] not in modes.get(parts[0], ())
+                or parts[2] not in ('quintic', 'scurve', 'trapezoid') or algorithm == 'ptp:stop:quintic'):
+            raise ValueError('路径、过点方式与时间规划不匹配')
+        if parts[0] == 'circ' and len(visits) % 2 == 0:
+            raise ValueError('每段圆弧需要起点、途经点和终点，请再加一个姿态')
+        if parts[0] != 'ptp' and len(visits) > 2049:
+            raise ValueError('直线和圆弧组合最多支持 2049 个姿态')
+    if (type(radius) not in (int, float) or not math.isfinite(radius)
+            or (radius <= 0 if algorithm.startswith('lin:blend:') else radius != 0)):
+        raise ValueError('仅圆角过渡需要半径，请填写大于 0 的毫米数')
     events = []
     for i, item in enumerate(visits):
         if not isinstance(item, dict):
@@ -211,10 +224,12 @@ def update_summary(folder,meta, *, check_hashes=False, detect=False):
             visits = meta['visits']
             if meta['input_type'] != 'waypoints' or meta.get('kind','general') != 'general':
                 raise ValueError('姿态组合只能用于普通路点轨迹')
-            events = composition_events(visits, meta.get('algorithm'), len(meta['units']))
+            events = composition_events(visits, meta.get('algorithm'), len(meta['units']), meta.get('blend_radius_mm', 0))
             if [item['q'] for item in visits] != q or events != meta.get('events'):
                 raise ValueError('姿态组合与路点文件或驻留设置不一致')
             identity.extend([meta['algorithm'], visits])
+            if meta.get('blend_radius_mm'):
+                identity.append(meta['blend_radius_mm'])
         meta['content_revision']=hashlib.sha256(json.dumps(identity,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
