@@ -29,3 +29,6 @@ node_modules/
 
 # Runtime parameter backups created by the control workspace
 *.bak-*
+
+# Local workspace and commissioning records for each arm
+.serialarm/
