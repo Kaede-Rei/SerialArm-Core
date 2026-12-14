@@ -122,13 +122,15 @@
 .studio-station-member-open[aria-expanded="true"] .robot-switch-label svg { transform:rotate(90deg); }
 .studio-station-card .studio-station-row-action {
     min-height:32px;
-    border-color:transparent;
-    background:transparent;
-    color:var(--text-secondary);
     font-size:12px;
     font-weight:450;
 }
-.studio-station-card .studio-station-row-action:hover { background:var(--hover); color:var(--text-primary); }
+.studio-station-card .studio-station-row-action:not(.danger) {
+    border-color:transparent;
+    background:transparent;
+    color:var(--text-secondary);
+}
+.studio-station-card .studio-station-row-action:not(.danger):hover { background:var(--hover); color:var(--text-primary); }
 .studio-station-add-toggle[aria-expanded="true"] {
     background:var(--brand-surface);
     color:var(--nav-active-fg);

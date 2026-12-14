@@ -202,7 +202,7 @@ function commissioningFeedbackHtml(step, path) {
             </table>
         </div>
         <div class="actions commission-feedback-actions" ${card.action ? '' : 'hidden'}>
-            <button type="button" class="button primary" data-feedback-action="${esc(card.action)}"
+            <button type="button" class="button ${card.action==='disconnect'?'danger':'primary'}" data-feedback-action="${esc(card.action)}"
                 data-feedback-target="${esc(JSON.stringify(card.target || null))}">${esc(card.actionLabel)}</button>
         </div>
     </section>`;
@@ -237,6 +237,8 @@ function refreshCommissioningFeedback() {
     updateHtml(table.querySelector('[data-feedback-joints]'), commissioningFeedbackJointHtml(card.rows));
     const button = root.querySelector('[data-feedback-action]');
     button.parentElement.hidden = !card.action;
+    button.classList.toggle('danger',card.action==='disconnect');
+    button.classList.toggle('primary',card.action!=='disconnect');
     const target = JSON.stringify(card.target || null);
     if (button.dataset.feedbackAction !== card.action) button.dataset.feedbackAction = card.action;
     if (button.dataset.feedbackTarget !== target) button.dataset.feedbackTarget = target;

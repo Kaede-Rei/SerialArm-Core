@@ -575,7 +575,7 @@ function resetProfileWorkspaceState() {
     reportedCalibrationErrors.clear();lastTeachReplayErrorKey='';lastRuntimeFaultKey='';
 }
 async function resetToStart() {
-    if (profileHasUnsavedChanges() && !await safetyConfirmation(state.language === 'en' ? 'Discard changes' : '放弃未保存的参数', state.language === 'en' ? 'Unsaved changes will be discarded on return' : '返回首页后未保存的修改将丢失', '', [], 'general')) return;
+    if (profileHasUnsavedChanges() && !await safetyConfirmation(state.language === 'en' ? 'Discard changes' : '放弃未保存的参数', state.language === 'en' ? 'Unsaved changes will be discarded on return' : '返回首页后未保存的修改将丢失', '', [], 'general', '', busyText('放弃修改','Discard changes'))) return;
     if (profileSelectionLocked()) { toast(state.language === 'en' ? 'Stop the active session before returning to the start page' : '请先停止当前运行会话', true); return; }
     leaveStationScope();
     await pageExit(); resetProfileWorkspaceState();
@@ -690,7 +690,7 @@ function profileManager(picker = false) {
         ? `<span>${esc(stationTargetLabel() || state.config.profile)} · ${busyText('工作台已连接，断开后可切换机械臂','Disconnect the workspace to switch robots')}</span>
            <button type="button" class="button danger" data-picker-disconnect>${t('stopWorkbench')}</button>`
         : busyText('结束当前运行会话后可切换机械臂','End the current session to switch robots')}</div>` : ''}
-      ${picker ? '' : `<div id="library-menu" class="studio-popover robot-row-menu" popover="auto" role="menu"><button type="button" data-library-remove role="menuitem" class="robot-menu-delete">${icon('trash')}${t('removeFromLibrary')}</button></div>`}</section>`;
+      ${picker ? '' : `<div id="library-menu" class="studio-popover robot-row-menu" popover="auto" role="menu"><button type="button" data-library-remove role="menuitem" class="button danger robot-menu-delete">${icon('trash')}${t('removeFromLibrary')}</button></div>`}</section>`;
 }
 function startPage() { return profileManager(); }
 function libraryStateClass(value) { return value === 'ready' ? 'ready' : value === 'needs_revalidation' ? 'warning' : value === 'configuring' ? 'muted' : 'pending'; }
@@ -709,7 +709,7 @@ function bindStationLibrary(root) {
             busyText(`删除「${station.name}」`, `Delete “${station.name}”`),
             busyText(`将解除 ${station.models.length} 台设备与此组合的关联`,
                 `This removes the ${station.models.length} device placements from this group`),
-            '', [], 'general'),
+            '', [], 'general', '', busyText('删除组合','Delete group')),
         activeGroupId:stationSelection?.groupId,
         activeStationId:stationSelection?.stationId,
         onMerge: showLegacyDeviceMerge,
@@ -844,7 +844,7 @@ function bindProfileManager(root) {
             } else toast(busyText('请先停止当前运行会话', 'Stop the active session first'), true);
             return;
         }
-        if (!stationSelection && profileHasUnsavedChanges() && !await safetyConfirmation(busyText('放弃未保存的参数', 'Discard unsaved changes'), busyText('切换机械臂将放弃未保存的参数修改', 'Switching manipulators discards unsaved parameter changes'), '', [], 'general')) return;
+        if (!stationSelection && profileHasUnsavedChanges() && !await safetyConfirmation(busyText('放弃未保存的参数', 'Discard unsaved changes'), busyText('切换机械臂将放弃未保存的参数修改', 'Switching manipulators discards unsaved parameter changes'), '', [], 'general', '', busyText('放弃修改','Discard changes'))) return;
         const page = button.dataset.librarySetup ? 'profile_setup' : picker && chainId && scoped ? pickerDestination(true) : 'lifecycle';
         if (picker) root.close();
         await blockingOperation(busyText('正在打开 Profile', 'Opening Profile'), () => openLibraryEntry(id, {chainId, page}));
@@ -937,7 +937,7 @@ function descriptionChainFields(chain, index, count, analysis) {
         <div class="description-chain-head">
             <div class="field"><label for="${nameId}">${busyText('控制链名称', 'Control chain name')}</label>
                 <input id="${nameId}" data-draft-chain-name="${index}" maxlength="80" value="${esc(chain.name)}"></div>
-            ${count > 1 ? `<button type="button" class="button" data-draft-remove-chain="${index}"
+            ${count > 1 ? `<button type="button" class="button danger" data-draft-remove-chain="${index}"
                 aria-label="${busyText(`移除控制链 ${index + 1}`, `Remove chain ${index + 1}`)}">${busyText('移除', 'Remove')}</button>` : ''}
         </div>
         <div class="row">${field('baseFrame', 'base', chain.base_frame, busyText('选择 Base', 'Select Base'))}
@@ -2946,7 +2946,7 @@ function profileReviewHtml(changes) {
                     <th scope="row"><span>${esc(profileGroupTitle(item.group))} / ${esc(profileFieldTitle(item.path))}</span><code>${esc(item.id)}</code></th>
                     <td><code>${esc(profileValueText(item.before,item.path))}</code></td>
                     <td><code>${esc(profileValueText(item.after,item.path))}</code>${item.error||state.profileFieldErrors?.[item.id]?`<p class="parameter-error">${esc(item.error || state.profileFieldErrors[item.id])}</p>`:''}</td>
-                    <td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td>
+                    <td><div class="profile-review-row-actions">${setupActionHtml({page:'profile_setup',field:item.id},busyText('定位','Locate'))}<button type="button" class="button danger" data-profile-revert="${esc(item.id)}">${busyText('撤销','Revert')}</button></div></td>
                 </tr>`).join('')}</tbody>
             </table></div>
             <footer class="profile-review-footer">
@@ -8259,7 +8259,7 @@ function teachCompositionHtml(record,busy) {
     const dwell=visits.some(item=>item.dwell_s>0);
     const editor=draft?visits.map((visit,index)=>{
         const stop=algorithm==='stop'||visit.dwell_s>0||!index||index===visits.length-1;
-        const action=(key,label,disable=false)=>`<button type="button" class="button small" data-visit-action="${key}" ${disable||busy?'disabled':''}>${label}</button>`;
+        const action=(key,label,disable=false)=>`<button type="button" class="button small${key==='remove'?' danger':''}" data-visit-action="${key}" ${disable||busy?'disabled':''}>${label}</button>`;
         return `<li data-visit-id="${esc(visit.id)}" data-visit-index="${index}">
             <strong>${index+1}　${esc(visit.name)}</strong>
             <label><input type="checkbox" data-visit-stop ${stop||visit.stop?'checked':''} ${stop||busy?'disabled':''}> ${tx('停稳','Stop')}</label>
@@ -8519,7 +8519,7 @@ async function teachEventDialog(live) {
             const item=document.createElement('li');
             const candidate=event.origin==='pause_candidate';
             item.textContent=`${kinds[event.type]} · #${event.visit} · ${event.first}–${event.last}${event.duration_s?' · '+Number(event.duration_s).toFixed(3)+' s':''} ${candidate?busyText('候选','candidate'):''} `;
-            const action=document.createElement('button');action.className='button';
+            const action=document.createElement('button');action.className='button danger';
             action.textContent=candidate?busyText('确认移除','Confirm removal'):busyText('删除标记','Delete mark');
             action.onclick=()=>operation(()=>persist(candidate?{event:{type:'remove_pause',first:event.first,last:event.last}}:{delete_id:event.id}));
             item.append(action);list.append(item);
@@ -9475,7 +9475,7 @@ function wireGeometry() {
         finally { refreshGeometryPanel(); }
     });
     if ($('geometry-discard')) $('geometry-discard').onclick = async () => {
-        if (!await safetyConfirmation(tr('清除当前实验', 'Discard experiment'), tr('当前实验的采样、候选及验证结果将清除，正式机器人配置不会变化', 'Collected poses, fit and validation will be discarded without modifying robot configuration'))) return;
+        if (!await safetyConfirmation(tr('清除当前实验', 'Discard experiment'), tr('当前实验的采样、候选及验证结果将清除，正式机器人配置不会变化', 'Collected poses, fit and validation will be discarded without modifying robot configuration'), '', [], 'safety', '', tr('清除实验','Discard experiment'))) return;
         await blockingOperation(tr('正在清除实验', 'Discarding experiment'), async () => {
             await geometryCommand('discard');
             state.geometryExperimentId=null;
@@ -11456,7 +11456,7 @@ function bindPage() {
     bindHardwareTools();
     if($('control-settings'))$('control-settings').ontoggle=event=>{if(event.currentTarget.isConnected)state.controlSettingsOpen=event.currentTarget.open;};
     if ($('profile-reload')) $('profile-reload').onclick = () => operation(async () => {
-        if (state.profileDirty && !await safetyConfirmation(state.language === 'en' ? 'Reload Profile' : '重新加载 Profile', state.language === 'en' ? 'Unsaved changes will be discarded before reloading' : '重新读取磁盘配置前将放弃未保存的参数', '', [], 'general')) return;
+        if (state.profileDirty && !await safetyConfirmation(state.language === 'en' ? 'Reload Profile' : '重新加载 Profile', state.language === 'en' ? 'Unsaved changes will be discarded before reloading' : '重新读取磁盘配置前将放弃未保存的参数', '', [], 'general', '', busyText('放弃修改','Discard changes'))) return;
         state.profileInteractionGoal = null; state.profileEditor = await api.request('profile_editor_load', { config: state.config });
         state.profileDirty = false; clearProfileFormState(); await inspect();state.readiness=await api.request('readiness',{config:state.config});render();
     });
@@ -12091,12 +12091,12 @@ function workbenchConfirm({requireHardware = false} = {}) {
         });
     };
 }
-function safetyConfirmation(title, message, details = '', acknowledgements = [], category = 'safety', reminderKind = '') {
+function safetyConfirmation(title, message, details = '', acknowledgements = [], category = 'safety', reminderKind = '', destructiveAction = '') {
     const dialog = $('confirm-dialog');
     if (reminderKind && robotReminderDismissed(reminderKind)) return Promise.resolve({ accepted: true, remember: false });
     if (!dialog || dialog.open) return Promise.resolve(reminderKind ? { accepted: false, remember: false } : false);
     const checks = acknowledgements.map((label, index) => `<label class="confirmation"><input type="checkbox" data-safety-ack="${index}"><span>${esc(label)}</span></label>`).join('');
-    dialog.innerHTML = `<div class="eyebrow">${category === 'general' ? 'SERIALARM　WORKSPACE' : 'SERIALARM　SAFETY'}</div><h3>${esc(title)}</h3><p>${esc(message)}</p>${details}<div class="safety-acknowledgements">${checks}</div>${reminderKind ? robotReminderCheckbox() : ''}<div class="actions"><button type="button" class="button" id="safety-dismiss">${t('cancel')}</button><button type="button" class="button primary" id="safety-accept" ${acknowledgements.length ? 'disabled' : ''}>${state.language === 'en' ? 'Confirm and continue' : '确认继续'}</button></div>`;
+    dialog.innerHTML = `<div class="eyebrow">${category === 'general' ? 'SERIALARM　WORKSPACE' : 'SERIALARM　SAFETY'}</div><h3>${esc(title)}</h3><p>${esc(message)}</p>${details}<div class="safety-acknowledgements">${checks}</div>${reminderKind ? robotReminderCheckbox() : ''}<div class="actions"><button type="button" class="button" id="safety-dismiss">${t('cancel')}</button><button type="button" class="button ${destructiveAction?'danger':'primary'}" id="safety-accept" ${acknowledgements.length ? 'disabled' : ''}>${esc(destructiveAction || busyText('确认继续','Confirm and continue'))}</button></div>`;
     return new Promise(resolve => {
         let settled = false;
         const finish = ok => { if (settled) return; settled = true; const remember = ok && dialog.querySelector('#robot-never-remind')?.checked === true; dialog.close(); resolve(reminderKind ? { accepted: ok, remember } : ok); };

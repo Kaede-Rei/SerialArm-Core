@@ -126,8 +126,9 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #bar :is(#start-workbench,#stop-workbench)[hidden]{display:none}
 #bar #start-workbench{background:var(--brand-solid);color:var(--primary-on)}
 #bar #start-workbench:enabled:hover{background:var(--brand-hover)}
-#bar #stop-workbench{color:var(--error-foreground);box-shadow:inset 0 0 0 1px color-mix(in srgb,currentColor 42%,transparent)}
-#bar #stop-workbench:enabled:hover{background:color-mix(in srgb,currentColor 8%,transparent)}
+#bar #stop-workbench{color:var(--error-foreground);background:var(--error-surface);border:1px solid var(--error-border)}
+#bar #stop-workbench:enabled:hover{background:color-mix(in srgb,var(--red) 12%,var(--card));color:var(--red);border-color:var(--red)}
+#bar #stop-workbench:enabled:active{background:var(--error-active);color:var(--error-action-foreground);border-color:var(--error-indicator)}
 #profile-picker .robot-switch-note{display:flex;align-items:center;gap:14px;justify-content:space-between;border-top:1px solid var(--edge)}
 #profile-picker .robot-switch-note span{overflow-wrap:anywhere}
 #profile-picker .robot-switch-note button{flex:none}

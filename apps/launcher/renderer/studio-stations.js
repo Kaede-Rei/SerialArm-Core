@@ -270,7 +270,7 @@
                         data-station-merge-device="${escape(model.id)}">${tr('合并为一个 Profile', 'Merge into one Profile')}</button>` : ''}
                     <button type="button" class="button studio-station-row-action" data-station-mount-open="${escape(group.id)}"
                         aria-label="${escape(model.label + ' / ' + placement)}">${placement}</button>
-                    <button type="button" class="button studio-station-row-action" data-station-remove-device="${escape(model.id)}"
+                    <button type="button" class="button danger studio-station-row-action" data-station-remove-device="${escape(model.id)}"
                         aria-label="${escape(tr('从组合移除 ', 'Remove from group ') + model.label)}">${tr('移除', 'Remove')}</button>`}
             </li>`;
         }).join('');
@@ -345,7 +345,7 @@
                 </article>`;
             }).join('')}
             ${picker ? '' : `<div id="station-menu" class="studio-popover robot-row-menu" popover="auto" role="menu">
-                <button type="button" class="robot-menu-delete" role="menuitem">${icon('trash')}${tr('删除组合', 'Delete robot group')}</button>
+                <button type="button" class="button danger robot-menu-delete" role="menuitem">${icon('trash')}${tr('删除组合', 'Delete robot group')}</button>
             </div>`}
         </section>`;
     }

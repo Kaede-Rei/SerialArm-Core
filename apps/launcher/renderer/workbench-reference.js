@@ -448,7 +448,7 @@
                 };
                 for(const [i,item] of saved.entries()){
                     const row=document.createElement('div');
-                    row.innerHTML='<button type="button">'+esc(item.name)+'</button>'+button('remove','x',text('删除姿态','Delete pose'));
+                    row.innerHTML='<button type="button">'+esc(item.name)+'</button>'+button('remove','x',text('删除姿态','Delete pose'),'','button danger icon');
                     row.firstChild.onclick=()=>{window.serialArmStudio.togglePanel(poses,list,false);change(item.q);};
                     window.workbenchModel.bindPoseActions(row.firstChild,data.native.config,i,item,next=>{
                         const pending=list.querySelector('input').value;

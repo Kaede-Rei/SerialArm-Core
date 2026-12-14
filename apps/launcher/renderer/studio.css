@@ -338,8 +338,7 @@ html:not([data-reduce-motion=true]) :is(.studio-popover,.wb-menu)[data-motion-an
 .studio-popover { position:fixed; inset:auto; margin:0; padding:6px; border:0; border-radius:10px; background:var(--surface-overlay); color:var(--text); box-shadow:var(--shadow-popover); max-width:calc(100vw - 16px); max-height:calc(100dvh - 16px); overflow:auto; font-family:inherit; backdrop-filter:blur(16px); transition:display 180ms allow-discrete,overlay 180ms allow-discrete; }
 .studio-popover:not(:popover-open) { pointer-events:none; }
 .robot-row-menu { width: 184px; }
-.robot-row-menu button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; text-align: left; font-size:12px; padding: 8px 9px; min-height: 33px; border: 0; background: transparent; border-radius: 6px; color: var(--red); }
-.robot-row-menu button:hover { background: var(--hover); }
+.robot-row-menu button { display: flex; align-items: center; justify-content: flex-start; gap: 9px; width: 100%; text-align: left; font-size:12px; padding: 8px 9px; min-height:33px; border-radius:6px; }
 .robot-row-menu button svg { width: 15px; height: 15px; }
 /* Native dialogs preserve modal focus and all existing hardware confirmations */
 .studio-dialog { width:min(560px,calc(100vw - 40px)); max-height:calc(100dvh - 48px); margin:auto; padding:24px; overflow:auto; border:.5px solid var(--line-strong); border-radius:18px; background:var(--overlay-solid); color:var(--text); box-shadow:var(--shadow-popover); scrollbar-gutter:stable; }
