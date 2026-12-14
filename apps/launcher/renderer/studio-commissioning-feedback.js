@@ -45,7 +45,7 @@ function commissioningFeedbackState(step) {
     }
     if (state.connectingWorkbench || state.runtimeStarting || state.session?.state === 'stopping') {
         return status('pending', busyText('正在更新连接状态', 'Updating connection'),
-            busyText('连接状态确认后会显示下一步', 'The next step appears once the connection state is confirmed'));
+            busyText('正在确认连接状态', 'The next step appears once the connection state is confirmed'));
     }
     if (workbenchConnected() && workbenchRecoveryRequired()) {
         return status('warning', busyText('会话需要恢复', 'Session needs recovery'),
@@ -54,7 +54,7 @@ function commissioningFeedbackState(step) {
     }
     if (workbenchConnected() && offline) {
         return status('pending', busyText('离线模拟正在运行', 'Offline simulation running'),
-            busyText('真机反馈尚未开始，断开离线会话后继续', 'Hardware feedback has not started. Disconnect the offline session to continue'),
+            busyText('请先断开离线会话，再检查真机反馈', 'Hardware feedback has not started. Disconnect the offline session to continue'),
             'disconnect', busyText('断开离线会话并继续', 'Disconnect offline session'));
     }
     if (workbenchConnected() && (snapshot.robot_state === 'ACTIVE' || snapshot.robot_state === 'FAULT')) {
@@ -70,7 +70,7 @@ function commissioningFeedbackState(step) {
         }
         if (snapshot.write_enabled !== true || snapshot.hardware_connected !== true || snapshot.robot_state !== 'INACTIVE') {
             return status('warning', busyText('尚未确认真机失能连接', 'Disabled hardware connection unconfirmed'),
-                busyText('诊断中可查看当前会话的连接结果', 'See the current session connection result in Diagnostics'),
+                busyText('请在诊断页查看本次连接结果', 'See the current session connection result in Diagnostics'),
                 'diagnostics', busyText('检查会话状态', 'Inspect session'));
         }
 
@@ -95,7 +95,7 @@ function commissioningFeedbackState(step) {
         }
         return status('warning', busyText(`${ready} / ${expected.length} 个关节有有效反馈`, `Valid feedback on ${ready} of ${expected.length} joints`),
             ready === expected.length
-                ? busyText('各轴数值已收到，工作台尚未确认整帧有效', 'Joint readings are present, but the workspace has not confirmed the complete snapshot')
+                ? busyText('已收到各关节读数，整帧数据仍待验证', 'Joint readings are present, but the workspace has not confirmed the complete snapshot')
                 : busyText('按下表核对缺失或超时的关节', 'Use the table to identify missing or overdue feedback'),
             'retry', busyText('重新读取反馈', 'Read feedback again'), { rows });
     }
@@ -109,7 +109,7 @@ function commissioningFeedbackState(step) {
         const port = item => item.id === 'device' || item.action?.anchor === 'commission-feedback-port';
         const first = blockers[0], target = port(first) ? null : first.action;
         return status('warning', busyText('连接条件尚未齐备', 'Hardware connection prerequisites are incomplete'),
-            busyText('补齐以下缺项后再连接真机', 'Resolve these items before connecting the hardware'),
+            busyText('请先完成以下配置，再连接真机', 'Resolve these items before connecting the hardware'),
             target ? 'configure' : 'recheck',
             port(first) ? busyText('重新检查串口', 'Recheck serial port') :
                 target ? busyText(target.label || '配置缺项', target.label_en || 'Configure missing item') :
@@ -150,7 +150,7 @@ function commissioningFeedbackRows(snapshot, names, timeoutMs) {
         } else if (!streamFresh || rawAge > timeout) {
             problem = !streamFresh ? busyText('反馈流已超时', 'Feedback stream timed out') :
                 precise ? busyText('关节反馈已超时', 'Joint feedback overdue') :
-                    busyText('整链反馈已超时，当前版本无法定位到轴', 'Chain feedback overdue; this build cannot identify the axis');
+                    busyText('控制链反馈超时，无法确定具体关节', 'Chain feedback overdue; this build cannot identify the axis');
         }
         const code = snapshot.actuator?.err_code?.[index];
         const fault = code != null && code !== 0 && code !== '0';

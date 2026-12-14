@@ -553,7 +553,7 @@ function stationResultRow(title, result) {
         const counts = busyText(`主臂检查 ${result.checked} 对，夹指按中立位补查 ${neutral.checked} 对`,
             `${result.checked} arm pairs checked, ${neutral.checked} more with neutral fingers`);
         return { tone: contact ? 'collision' : 'modeled', html: `<strong>${title} · ${status}</strong>
-            <details><summary>${busyText('夹爪开度未反馈，按中立位预览', 'Opening unknown, neutral gripper preview')}</summary>
+            <details><summary>${busyText('未收到夹爪开度，预览使用中立位', 'Opening unknown, neutral gripper preview')}</summary>
             <ul>${[counts, ...details].map(item => '<li>' + item + '</li>').join('')}</ul></details>` };
     }
     const incomplete = result.unavailable.length || result.missing.length || !result.checked;

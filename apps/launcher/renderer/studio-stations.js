@@ -476,7 +476,7 @@
                 button.disabled = !canEditDevice(deviceId);
                 button.onclick = () => submit(() => {
                     if (!canEditDevice(deviceId))
-                        throw new Error(tr('请先断开此设备，再从组合移除', 'Disconnect the device before removing it from this robot group'));
+                        throw new Error(tr('请先断开这台设备，再将它移出组合', 'Disconnect the device before removing it from this robot group'));
                     change(stationId, station => {
                         station.members = station.members.filter(member => member.device !== deviceId);
                     });
@@ -521,7 +521,7 @@
                 <h2 data-station-mount-title tabindex="-1">${tr('安装位姿', 'Mounting pose')}</h2>
                 <span>${escape(station.name)} / ${escape(model.label)}</span>
             </div>
-            <p class="hint">${tr('模型根坐标系相对组合原点的位姿，平移用米，转角用度', 'Model root pose in the robot group frame, using metres and degrees')}</p>
+            <p class="hint">${tr('以组合原点为参考，填写模型根坐标系的平移量（米）和转角（度）', 'Model root pose in the robot group frame, using metres and degrees')}</p>
             <form data-station-mount-form>
                 ${[tr('平移 / m', 'Translation / m'), tr('旋转 / °', 'Rotation / °')].map((unit, group) => `
                     <fieldset class="studio-mount-group"><legend>${unit}</legend>
@@ -578,7 +578,7 @@
                     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(text) ? Number(text) : NaN;
                 });
                 if (!values.every(Number.isFinite))
-                    throw new Error(tr('请填写六项有效数值', 'Enter six valid numbers'));
+                    throw new Error(tr('请在六个输入框中填写有效数值', 'Enter six valid numbers'));
                 change(stationId, (current, data) => {
                     const model = groupModel(get(stationId, data), groupId);
                     current.members.find(member => member.device === model.id).mount = {

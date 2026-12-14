@@ -37,8 +37,8 @@ function studioRlAdvice(info) {
     return info.adapter_status?.rl?.installed===false?
         busyText('安装时选择 Robotics Library 组件或添加 --with-rl，然后重新打开 Studio','Select Robotics Library during installation or add --with-rl, then reopen Studio'):
         !info.available?.rl?busyText('请检查当前控制链的 Core 配置和 URDF','Check the Core configuration and URDF for the selected chain'):
-        profileSelectionLocked()?busyText('结束运行会话后可进行离线对照','End the active session before comparing offline'):
-        busyText('对照 Core 与 RL 的工具位姿及雅可比矩阵，不连接设备','Compare Core and RL tool poses and Jacobians offline');
+        profileSelectionLocked()?busyText('请先结束运行会话，再开始离线对照','End the active session before comparing offline'):
+        busyText('离线比较 Core 和 RL 算出的工具位姿与雅可比矩阵，无需连接设备','Compare Core and RL tool poses and Jacobians offline');
 }
 function studioRlPose() {
     return state.modelData && state.modelPositions.length ? busyText('当前预览','Current preview') : busyText('模型零位','Model zero');
@@ -163,7 +163,7 @@ function studioIntegrationNode(mode) {
     }
     const description=native?busyText('C++ / Python 接口与终端','C++ / Python interfaces and terminal'):
         ros?busyText('通过 ros2_control 接入机械臂','Connect through ros2_control'):
-            busyText('使用 MoveIt 进行规划与联调','Plan and commission with MoveIt');
+            busyText('用 MoveIt 规划轨迹并联调','Plan and commission with MoveIt');
     return studioCatalogEntry(route,description,`<span class="integration-status" data-tone="${tone}">${esc(label)}</span>`);
 }
 function studioResourceEntries() {

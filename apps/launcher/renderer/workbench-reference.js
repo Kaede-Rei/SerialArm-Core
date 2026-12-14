@@ -147,7 +147,7 @@
         const change = lookup('dock');
         if (change) {
             const title = change.disabled
-                ? text('空间不足时自动停靠下方，放宽工作区后恢复所选布局','Docked below at this width. The chosen layout returns when space allows')
+                ? text('空间不足，模型暂时停靠在下方，窗口加宽后会恢复原布局','Docked below at this width. The chosen layout returns when space allows')
                 : dock === 'bottom' ? text('停靠到右侧','Dock on the right') : text('停靠到下方','Dock below');
             decorate(change,dock === 'bottom'?'panel-right':'panel-bottom',title);
         }
@@ -185,7 +185,7 @@
         </div>`)+`<svg class="ref-gizmo" viewBox="0 0 60 60" aria-hidden="true">
             ${['#ee465d','#18b97e','#3e82f6'].map((color,i)=>`<g fill="${color}"><line x1="30" y1="30" stroke="${color}" stroke-width="2"/><circle r="8"/><circle r="3"/><text fill="white">${'XYZ'[i]}</text></g>`).join('')}
         </svg><div class="ref-marker" hidden><span>TCP</span></div>
-            <div class="ref-warning" role="status" hidden>${text('当前关节范围内无法继续，回拖可重试','Joint range reached, drag back to retry')}</div>
+            <div class="ref-warning" role="status" hidden>${text('已到可预览范围，请往回拖','Joint range reached, drag back to retry')}</div>
             <div class="ref-selected" hidden></div><div id="refDevice">${esc(config.profile||data.model.robot_name)}</div>`;
         host.append(overlay);
         const axes=[...overlay.querySelectorAll('.ref-gizmo > g')];
@@ -243,7 +243,7 @@
             const draggable=canDrag();
             marker.classList.toggle('is-draggable',!!draggable);
             marker.title=!draggable?'':target
-                ?text('拖动 TCP 调整目标草稿，点击移动才执行','Drag TCP to edit the target draft, Move sends the command')
+                ?text('拖动 TCP 预览目标，点击「移动到目标」后才执行','Drag TCP to edit the target draft, Move sends the command')
                 :text('拖动试调 TCP 位置，不锁定朝向，仅用于离线预览','Drag TCP in the offline preview, orientation is unconstrained');
             const setPin=!!frozen;
             if(pin.getAttribute('aria-pressed')!==String(setPin)) {

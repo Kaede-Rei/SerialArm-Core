@@ -4,10 +4,10 @@ const studioModelHardwareTools = {
     model: ['model', '检查连杆、坐标系与质量属性', 'Inspect layers, joint limits, and inertia, and preview poses offline'],
     geometry: ['geometry', '标定工具尖端，复核重复到位情况', 'Calibrate the tool tip or test repeat positioning'],
     'geometry:fixed': ['geometry', '以多组姿态接触同一固定点，拟合针尖偏移并独立验证', 'Fit the tip offset from multiple poses at a fixed point, then validate on independent poses'],
-    'geometry:repeat': ['workbench', '录制撤离轨迹，检查重复返回触点的表现', 'Record a withdrawal and check repeat returns to contact'],
+    'geometry:repeat': ['workbench', '录制撤离轨迹，检查多次返回触点的位置偏差', 'Record a withdrawal and check repeat returns to contact'],
     'calibration:teaching': ['calibration', '从示教轨迹采集标定数据', 'Record a trajectory for use across calibration tools'],
     'calibration:gravity': ['model', '拟合并比较重力参数', 'Fit, review, and export a gravity model candidate'],
-    'calibration:dynamics': ['parameters', '以采样轨迹比较动力学候选模型', 'Identify dynamics from recorded samples and compare candidates'],
+    'calibration:dynamics': ['parameters', '用采样轨迹比较候选动力学模型', 'Identify dynamics from recorded samples and compare candidates'],
     'calibration:gravity_consistency': ['model', '核对 CSP 路径上的重力模型一致性', 'Check gravity model consistency on the CSP path'],
     'hardware:driver': ['hardware', '选择驱动，查看总线和执行路径参数', 'Select a driver and inspect buses and execution settings'],
     'hardware:mapping': ['geometry', '逐关节核对执行器地址、方向、比例与偏置', 'Check actuator address, direction, ratios, and offsets by joint'],
@@ -58,7 +58,7 @@ function studioHardwarePage() {
         const actuators=profileUsesDamiao(editor) ? editor.hardware?.damiao?.actuators?.[selected.name] : undefined;
         const joint=editor.core?.calibration?.joints?.[selected.name];
         const assignments=actuators ? `<section class="studio-device-fields"><header class="profile-hardware-section-head"><h3>${busyText('执行器地址与类型','Actuator address and type')}</h3>${actuatorIdRadixControlHtml()}</header>${profileTree(actuators,['hardware','damiao','actuators',selected.name])}</section>` : '';
-        fields=assignments+`<section class="studio-device-fields"><h3>${busyText('方向、比例与偏置','Direction, ratios and offsets')}</h3>${joint?profileTree(joint,['core','calibration','joints',selected.name]):`<p class="hint">${busyText('当前关节尚未配置映射','No mapping is configured for this joint')}</p>`}</section>`;
+        fields=assignments+`<section class="studio-device-fields"><h3>${busyText('方向、比例与偏置','Direction, ratios and offsets')}</h3>${joint?profileTree(joint,['core','calibration','joints',selected.name]):`<p class="hint">${busyText('这个关节还没有映射到执行器','No mapping is configured for this joint')}</p>`}</section>`;
     } else {
         const driver=structuredClone(editor.hardware || {});
         delete driver.buses;

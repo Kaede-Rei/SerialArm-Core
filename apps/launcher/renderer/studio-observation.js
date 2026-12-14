@@ -2,7 +2,7 @@
 
 const studioRuntimeEntries = {
     'workbench:control': ['workbench','编辑关节目标，预览姿态并执行整次运动','Edit joint targets, preview the pose and move'],
-    'workbench:replay': ['folder','记录示教轨迹，预览端点并回放','Record trajectories, preview endpoints and play them back'],
+    'workbench:replay': ['folder','录制拖拽示教或组合姿态，预览轨迹后回放','Record trajectories, preview endpoints and play them back'],
     'workbench:tuning': ['moveit','查看响应曲线，调整交互参数并查阅记录','Inspect response curves, tune interaction and review recordings'],
     'calibration:gain': ['calibration','按用途整定增益并审阅测量结果','Tune gains by purpose and review measurements'],
     'calibration:response': ['calibration','记录受扰、退让和松手回位','Record disturbance, yielding and release return'],
@@ -10,8 +10,8 @@ const studioRuntimeEntries = {
     parking: ['stop','设置停放目标与到位判定，查看验收记录','Set the parking target and arrival criteria, and review acceptance'],
     'workbench:monitor': ['moveit','查看关节时序、参考值与反馈','Inspect joint history, references and feedback'],
     'calibration:observation': ['calibration','拟合无接触残差，并用独立采样验证','Fit contact-free residuals and validate against independent samples'],
-    curves: ['chart-spline','查看示教轨迹的关节位置与时间','Inspect recorded joint positions over time'],
-    events: ['diagnostics','按会话、状态和故障查看本次工作区事件','Browse workspace events by session, state and fault'],
+    curves: ['chart-spline','查看各关节的位置随时间如何变化','Inspect recorded joint positions over time'],
+    events: ['diagnostics','按会话、状态和故障筛选工作区事件','Browse workspace events by session, state and fault'],
 };
 
 function studioRuntimeDirectoryHtml(route, children) {

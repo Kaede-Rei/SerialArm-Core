@@ -5,13 +5,13 @@ const words = {
     workspace: ['SerialArm Studio', 'SerialArm Studio'], subtitle: ['串联机械臂配置与运行', 'Serial manipulator workspace'], subline: ['控制　动力学　交互', 'Control　Dynamics　Interaction'],
     navigation: ['工作流', 'WORKFLOW'], application: ['应用', 'APPLICATION'], robot: ['机械臂与连接', 'Manipulator & connection'], run: ['运行', 'Run'], diagnostics: ['诊断', 'Diagnostics'], settings: ['设置', 'Settings'],
     ready: ['就绪', 'Ready'], unavailable: ['不可用', 'Unavailable'], connected: ['安装已就绪', 'Installation ready'], notInstalled: ['尚未安装', 'Not installed'], idle: ['空闲', 'Idle'], running: ['运行中', 'Running'], stopping: ['正在停止', 'Stopping'], exited: ['已退出', 'Exited'],
-    robotTitle: ['选择机械臂并配置连接', 'Choose a manipulator and configure its connection'], robotDesc: ['使用内置或外部 Profile，将设备设置作为本次运行的覆盖值', 'Use a built-in or external profile and set connection overrides for this session'],
+    robotTitle: ['选择机械臂并配置连接', 'Choose a manipulator and configure its connection'], robotDesc: ['选择内置或外部 Profile，设备设置只对本次运行生效', 'Use a built-in or external profile and set connection overrides for this session'],
     profile: ['机械臂 Profile', 'Manipulator Profile'], profileSub: ['引用机械臂的模型、控制与硬件配置', 'References the model, control and hardware configuration'], source: ['配置来源', 'Profile source'], builtin: ['内置 Profile', 'Built-in profiles'], external: ['外部 Profile 文件', 'External profile file'], profileFile: ['Profile 文件路径', 'Profile file path'], browse: ['选择文件', 'Browse'], refresh: ['刷新', 'Refresh'], profileName: ['机械臂', 'Manipulator'],
-    connection: ['连接设置', 'Connection'], connectionSub: ['本次连接使用的覆盖值', 'Overrides for this connection'], serial: ['串口设备', 'Serial device'], automatic: ['使用 Profile 默认值', 'Use profile default'], baudrate: ['波特率', 'Baudrate'], bus: ['Bus 名称', 'Bus name'], resourcePaths: ['资源搜索路径', 'Resource search paths'], addRoot: ['添加目录', 'Add directory'], rootsHint: ['多个目录用冒号分隔；支持下游工作区或安装前缀', 'Separate roots with a colon; downstream workspaces and install prefixes are supported'], overrideHint: ['留空使用 Profile 默认值', 'Leave blank to use the profile default'], inspect: ['检查配置', 'Inspect configuration'], toRun: ['选择运行模式', 'Choose run mode'],
+    connection: ['连接设置', 'Connection'], connectionSub: ['仅本次连接生效', 'Overrides for this connection'], serial: ['串口设备', 'Serial device'], automatic: ['使用 Profile 默认值', 'Use profile default'], baudrate: ['波特率', 'Baudrate'], bus: ['Bus 名称', 'Bus name'], resourcePaths: ['资源搜索路径', 'Resource search paths'], addRoot: ['添加目录', 'Add directory'], rootsHint: ['多个目录用冒号分隔；支持下游工作区或安装前缀', 'Separate roots with a colon; downstream workspaces and install prefixes are supported'], overrideHint: ['留空使用 Profile 默认值', 'Leave blank to use the profile default'], inspect: ['检查配置', 'Inspect configuration'], toRun: ['选择运行模式', 'Choose run mode'],
     summary: ['配置概览', 'Profile overview'], summarySub: ['实际资源与执行器写入状态', 'Resolved resources and actuator write state'], hardwarePlugin: ['硬件驱动', 'Hardware driver'], writeEnabled: ['执行器写入', 'Actuator writes'], enabled: ['已开启', 'Enabled'], disabled: ['已关闭', 'Disabled'], unknown: ['未知', 'Unknown'], controllers: ['控制器', 'Controllers'], noProfile: ['请选择一个 Profile', 'Select a profile'], status: ['环境状态', 'Environment status'], statusSub: ['只读检查，不连接执行器', 'Read-only checks, no actuator connection'], resources: ['Profile 资源', 'Profile resources'], installation: ['安装状态', 'Installation'], nativeTerminal: ['C++ Terminal', 'C++ Terminal'],
-    runtimeTitle: ['启动适配层', 'Start adapters'], runtimeDesc: ['按实际安装能力启动 Standalone Terminal、ROS2 Hardware 或 MoveIt', 'Launch installed Standalone Terminal, ROS2 Hardware or MoveIt adapters'],
+    runtimeTitle: ['启动适配层', 'Start adapters'], runtimeDesc: ['从已安装的组件中选择 Standalone Terminal、ROS2 Hardware 或 MoveIt', 'Launch installed Standalone Terminal, ROS2 Hardware or MoveIt adapters'],
     model: ['模型查看', 'Model viewer'], modelDesc: ['查看模型、坐标系与动力学参数', 'Inspect model, frames and dynamics'], terminal: ['Terminal', 'Terminal'], terminalDesc: ['进入 C++ 交互终端，调试机械臂', 'Open the C++ interactive terminal'], hardware: ['Hardware', 'Hardware'], hardwareDesc: ['运行 ros2_control 和 Controllers', 'Run ros2_control and controllers'], moveit: ['MoveIt', 'MoveIt'], moveitDesc: ['启动规划、硬件和 RViz', 'Start planning, hardware and RViz'], offline: ['离线', 'Offline'], real: ['真实硬件', 'Real hardware'],
-    launch: ['启动', 'Launch'], stop: ['停止', 'Stop'], force: ['强制结束', 'Force stop'], clear: ['清空显示', 'Clear view'], copyAll: ['复制全部', 'Copy all'], paste: ['粘贴', 'Paste'], logs: ['运行终端', 'Runtime terminal'], terminalHint: ['拖选后 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴，右键打开菜单；Ctrl+C 仍用于中断', 'Select text and press Ctrl+Shift+C to copy, Ctrl+Shift+V to paste, or right-click for the menu; Ctrl+C still interrupts'], noSession: ['等待启动会话', 'Waiting for a session'], modeMissing: ['此模式缺少安装组件或 Profile 资源，请查看诊断', 'This mode needs installed components or profile resources; Check diagnostics'], selectedRobot: ['当前机械臂', 'Selected manipulator'],
+    launch: ['启动', 'Launch'], stop: ['停止', 'Stop'], force: ['强制结束', 'Force stop'], clear: ['清空显示', 'Clear view'], copyAll: ['复制全部', 'Copy all'], paste: ['粘贴', 'Paste'], logs: ['运行终端', 'Runtime terminal'], terminalHint: ['拖选后 Ctrl+Shift+C 复制，Ctrl+Shift+V 粘贴，右键打开菜单；Ctrl+C 仍用于中断', 'Select text and press Ctrl+Shift+C to copy, Ctrl+Shift+V to paste, or right-click for the menu; Ctrl+C still interrupts'], noSession: ['等待启动会话', 'Waiting for a session'], modeMissing: ['缺少组件或 Profile 资源，请在「连接与诊断」查看详情', 'This mode needs installed components or profile resources; Check diagnostics'], selectedRobot: ['当前机械臂', 'Selected manipulator'],
     diagTitle: ['连接与诊断', 'Connection & diagnostics'], diagDesc: ['连接覆盖参数、环境检查、实时执行器状态和运行日志', 'Connection overrides, environment checks, live actuator state and runtime logs'], checkNow: ['重新检查', 'Check again'], checks: ['检查结果', 'Check results'], checkSub: ['检查配置文件与安装组件', 'Check configuration files and installed components'], pass: ['通过', 'Pass'], fail: ['未通过', 'Failed'], installHelp: ['安装与环境', 'Installation & environment'], installHelpSub: ['从仓库根目录执行', 'Run from the repository root'], installHint: ['安装器会按用途配置组件，GUI 自动加载安装后的环境', 'The installer configures selected components; the GUI loads their environment'], validationHint: ['检查配置与驱动资源，连接后核对真实电机反馈', 'Check configuration and driver resources, then connect to inspect motor feedback'],
     settingsTitle: ['工作台设置', 'Workspace settings'], settingsDesc: ['偏好会自动保存，不影响正在运行的会话', 'Preferences are saved automatically without restarting an active session'], appearance: ['外观', 'Appearance'], appearanceSub: ['选择工作台主题', 'Choose a workspace theme'], system: ['跟随系统', 'System'], dark: ['深色', 'Dark'], light: ['浅色', 'Light'], language: ['语言', 'Language'], languageSub: ['随时切换界面语言', 'Switch the interface language at any time'], prefsNote: ['语言、主题和窗口偏好会自动保存；机械臂每次从启动入口明确选择', 'Language, theme, and window preferences are saved; choose the robot explicitly from the start workflow each time'],
     realTitle: ['启动真机会话', 'Start a hardware session'], realDesc: ['该入口可能连接并驱动真实执行器，请核对下面的运行配置', 'This entry point can connect to and drive real actuators; Review the configuration below'], confirm: ['已检查运动空间，并核对执行器写入状态', 'I have checked the motion area and actuator write state'], cancel: ['取消', 'Cancel'], confirmLaunch: ['确认并启动', 'Confirm and launch'], forceTitle: ['强制结束运行进程', 'Force stop the session'], forceDesc: ['强制结束会中断清理流程，请先支撑机械臂并确认执行器状态', 'Force stop interrupts cleanup; support the arm and check the actuators first'], error: ['操作失败', 'Operation failed'], fileHint: ['选择 robot_profiles.yaml', 'Choose robot_profiles.yaml'], saved: ['已保存', 'Saved'], core: ['Core YAML', 'Core YAML'], description: ['模型文件', 'Model file'], ros2_control: ['ros2_control Xacro', 'ros2_control Xacro'], device: ['设备权限', 'Device access'], backendMissing: ['运行后端不可用', 'Backend unavailable'], backend: ['运行后端', 'Runtime backend'],
@@ -30,11 +30,11 @@ const words = {
     visualLayer: ['Visual', 'Visual'], collisionLayer: ['Collision', 'Collision'], linkFrameLayer: ['Link Frame', 'Link frames'], jointAxisLayer: ['Joint Axis', 'Joint axes'], comLayer: ['质心', 'COM'], inertiaLayer: ['惯性', 'Inertia'], labelsLayer: ['标签', 'Labels'], allLayers: ['全选图层', 'All layers'], noLayers: ['全不选', 'Clear layers'], showAllObjects: ['全部显示', 'Show all'], hideAllObjects: ['全部隐藏', 'Hide all'], resetView: ['复位视角', 'Reset view'],
     offlinePreview: ['模型预览', 'Model preview'], jointPreview: ['关节预览', 'Joint preview'], urdfInertial: ['URDF &lt;inertial&gt;', 'URDF &lt;inertial&gt;'], coreReducedInertia: ['Core 约简后惯性', 'Core reduced inertia'], effectiveInertia: ['Core 有效惯性', 'Core effective inertia'],
     modelUnavailable: ['模型组件不可用，请检查 Standalone 安装', 'Model component unavailable; check the Standalone installation'], noModel: ['尚未加载模型', 'Model is not loaded'],
-    startQuestion: ['准备从哪里开始', 'Where do you want to start'], startDesc: ['选择最符合当前机械臂状态的入口，工作台会继续引导下一步', 'Choose the entry that matches the robot state; the workspace will guide the next step'],
+    startQuestion: ['准备从哪里开始', 'Where do you want to start'], startDesc: ['按机械臂的接入进度选择下一步', 'Choose the entry that matches the robot state; the workspace will guide the next step'],
     newDescription: ['新建机械臂 Profile', 'New manipulator Profile'], newDescriptionDesc: ['从 SerialArm Description 包、URDF 或 Xacro 创建新的 Profile', 'Create a Profile from a SerialArm Description package, URDF, or Xacro'],
-    continueProfile: ['继续配置机械臂', 'Continue configuring a manipulator'], continueProfileDesc: ['打开仍需检查、校准、标定或验证的 Profile', 'Open a Profile that still needs inspection, calibration, or validation'],
+    continueProfile: ['继续配置机械臂', 'Continue configuring a manipulator'], continueProfileDesc: ['继续检查、标定或验证已有的 Profile', 'Open a Profile that still needs inspection, calibration, or validation'],
     useProfile: ['使用机械臂', 'Use a manipulator'], useProfileDesc: ['查看配置并连接工作台', 'Review configuration and connect the workspace'],
-    newModelCheck: ['模型检查', 'Model check'], newModelHint: ['检查 URDF、关节限位、控制链与模型资源', 'Check the URDF, joint limits, control chain and model resources'], newHardwareHint: ['硬件驱动、总线、通信协议及执行器映射请在下一步 Profile 配置中填写', 'Configure hardware, buses, communication and actuators in the next Profile setup step'], wizardBack: ['上一步', 'Back'], wizardNext: ['下一步', 'Continue'], profileLibrary: ['Profile Library', 'Profile Library'], manageProfiles: ['机械臂列表', 'Manipulators'], importExternalProfile: ['导入外部 Profile', 'Import external Profile'], removeFromLibrary: ['从 Library 移除', 'Remove from Library'],
+    newModelCheck: ['模型检查', 'Model check'], newModelHint: ['检查 URDF、关节限位、控制链与模型资源', 'Check the URDF, joint limits, control chain and model resources'], newHardwareHint: ['下一步在 Profile 中配置驱动、总线、通信协议和执行器映射', 'Configure hardware, buses, communication and actuators in the next Profile setup step'], wizardBack: ['上一步', 'Back'], wizardNext: ['下一步', 'Continue'], profileLibrary: ['Profile Library', 'Profile Library'], manageProfiles: ['机械臂列表', 'Manipulators'], importExternalProfile: ['导入外部 Profile', 'Import external Profile'], removeFromLibrary: ['从机械臂库移除', 'Remove from Library'],
     configuring: ['配置中', 'Configuring'], pendingValidation: ['待验证', 'Pending validation'], needsRevalidation: ['需要重新验证', 'Needs revalidation'], usable: ['配置有效', 'Configuration valid'],
     descriptionImport: ['Description 导入', 'Description import'], selectDescription: ['选择 Description 文件', 'Choose Description'], descriptionSource: ['Description 来源', 'Description source'], analyzeDescription: ['分析 Description', 'Analyze Description'],
     controlChain: ['控制链', 'Controlled chain'], hardwareMapping: ['硬件映射', 'Hardware mapping'], createProfile: ['生成 Profile', 'Create Profile'], addToLibrary: ['加入 Profile Library', 'Add to Profile Library'], notNow: ['暂不加入', 'Not now'],
@@ -2481,7 +2481,7 @@ function defaultAdmittanceSaveFields() {
 function admittanceSaveParams() {
     const mounted=[...document.querySelectorAll('[data-admittance-save-field]:checked')].map(box=>box.dataset.admittanceSaveField);
     const fields=document.querySelector('[data-admittance-save-field]')?mounted:(state.admittanceSaveFields || defaultAdmittanceSaveFields());
-    if(!fields.length)throw Error(busyText('请选择需要保存的参数','Select the parameters to save'));
+    if(!fields.length)throw Error(busyText('请选择要保存的参数','Select the parameters to save'));
     const source=state.admittanceSaveSource || 'draft';
     if(source==='draft')collectProfileDraftFields(fields.map(field=>'core.capability.admittance.'+field));
     return {config:state.config,source,fields:[...fields],...(source==='draft'?{draft:profileAdmittanceRuntime()}:{})};
@@ -2931,8 +2931,8 @@ function profileReviewHtml(changes) {
     const chosen=changes.filter(item=>selection.includes(item.id)).length;
     return `<section class="profile-review">
         <header class="setup-editor-head">
-            <h2 class="section-title" tabindex="-1">${busyText('改动审阅','Review changes')}</h2>
-            ${changes.length?`<p class="hint">${busyText('勾选要保存的字段，其余改动会保留在草稿中','Select fields to save. The other changes stay in the draft')}</p>`:''}
+            <h2 class="section-title" tabindex="-1">${busyText('审阅改动','Review changes')}</h2>
+            ${changes.length?`<p class="hint">${busyText('只保存勾选的字段，其余改动留在草稿中','Select fields to save. The other changes stay in the draft')}</p>`:''}
         </header>
         ${changes.length?`
             <div class="profile-review-toolbar">
@@ -2950,7 +2950,7 @@ function profileReviewHtml(changes) {
                 </tr>`).join('')}</tbody>
             </table></div>
             <footer class="profile-review-footer">
-                <span>${busyText('写入 Profile，已连接的会话沿用原参数','Save to the Profile. Connected sessions keep their loaded parameters')}</span>
+                <span>${busyText('保存到 Profile 后，重新连接工作台即可使用新参数','Save to the Profile. Connected sessions keep their loaded parameters')}</span>
                 <button type="button" class="button primary" data-profile-save-selected ${chosen?'':'disabled'}>${busyText('保存所选字段','Save selected fields')}</button>
             </footer>`:`<p class="profile-review-empty">${busyText('没有未保存的改动','No unsaved changes')}</p>`}
     </section>`;
@@ -3777,7 +3777,7 @@ function frictionReplayProblem() {
     if (!workbenchConnected() || workbenchRecoveryRequired()) return busyText('请先连接工作台并恢复反馈','Connect the workspace and restore feedback first');
     const snapshot = state.telemetry || {}, calibration = snapshot.calibration || {};
     if (snapshot.robot_state !== 'ACTIVE') return busyText('请先使能机械臂','Activate the robot first');
-    if (calibration.kind !== 'friction_ready' || calibration.phase !== 'waiting_replay_confirmation' || !(calibration.trajectory_samples >= 20)) return busyText('请先录制并结束摩擦标定轨迹','Finish recording a friction calibration trajectory first');
+    if (calibration.kind !== 'friction_ready' || calibration.phase !== 'waiting_replay_confirmation' || !(calibration.trajectory_samples >= 20)) return busyText('请先完成摩擦标定轨迹的录制','Finish recording a friction calibration trajectory first');
     return '';
 }
 function refreshFrictionReplayControls() {
@@ -3900,7 +3900,7 @@ async function changeGraphicsMode(mode, restart = false) {
     graphicsState.actionError = '';
     try {
         if (!api.graphics?.setMode) throw new Error(busyText('图形设置接口不可用，请使用完整应用启动', 'Graphics settings require the complete desktop application'));
-        if (restart && (active() || state.blockingBusy)) throw new Error(busyText('请先手动结束运行会话，再重启应用', 'End the running session manually before restarting'));
+        if (restart && (active() || state.blockingBusy)) throw new Error(busyText('请先结束运行会话，再重启应用', 'End the running session manually before restarting'));
         const result = await api.graphics.setMode(mode, {restart});
         if (result?.canceled) return;
         const previous = graphicsState.effectiveMode;
@@ -3966,7 +3966,7 @@ function graphicsDiagnosticsHtml(status = {}) {
         [busyText('单帧绘制调用', 'Draw calls per frame'), latest.renderCalls], [busyText('单帧三角形数', 'Triangles per frame'), latest.triangles],
         ...(errorText(latest) ? [[busyText('错误原因', 'Error'), errorText(latest)]] : []),
         ...(gl.creationErrors?.length ? [[busyText('上下文创建错误', 'Context creation errors'), gl.creationErrors.join('\n')]] : [])
-    ]) : empty(busyText('尚未创建三维预览；打开模型或标定页面后，可在这里查看实际绘制结果', 'No 3D preview has been created yet. Open a model or calibration page to record an actual rendering result')));
+    ]) : empty(busyText('打开模型或标定页面后，这里会显示三维预览的渲染结果', 'No 3D preview has been created yet. Open a model or calibration page to record an actual rendering result')));
     if (latest?.modelErrors?.length) html += section(busyText('模型资源错误', 'Model resource errors'), table(
         [busyText('连杆', 'Link'), busyText('图层', 'Layer'), busyText('资源', 'Resource'), busyText('原因', 'Reason')],
         latest.modelErrors.map(item => [cell(item.link), cell(item.layer), cell(item.resource), cell(item.message)])));
@@ -4364,7 +4364,7 @@ function refreshWorkbenchTargetFields(writeInputs = false) {
     }
     const problem = workbenchTargetProblem() || graphicsAvailabilityProblem(true);
     if ($('target-draft-hint')) $('target-draft-hint').textContent = problem || (state.workbenchTargetDirty
-        ? busyText('目标草稿已编辑　紫色参考叠影仅预览，点击移动才执行', 'Target draft edited　the purple reference overlay is preview only; Move sends the command')
+        ? busyText('紫色叠影显示目标姿态，点击「移动到目标」后机械臂才会移动', 'Target draft edited　the purple reference overlay is preview only; Move sends the command')
         : busyText('拖动滑条预览，点击“移动到目标”执行', 'Target anchored to live feedback　telemetry leaves the draft unchanged; disconnect clears it'));
     if ($('target-move')) $('target-move').disabled = !workbenchTargetMayMove();
     if ($('target-sync')) $('target-sync').disabled = !workbenchTargetFeedbackReady();
@@ -4749,7 +4749,7 @@ function responseToleranceFieldsHtml() {
 }
 function responseMetricHtml() {
     const en = state.language === 'en', capture = state.responseCapture;
-    if (!capture?.samples.length) return `<div class="calibration-empty-guidance">${en ? 'No response recording. Start a passive capture, then mark the moment external force is released' : '尚无响应记录，开始被动记录后，可手动标记外力释放时刻'}</div>`;
+    if (!capture?.samples.length) return `<div class="calibration-empty-guidance">${en ? 'No response recording. Start a passive capture, then mark the moment external force is released' : '开始被动记录后，可手动标记撤去外力的时刻'}</div>`;
     const summary = SerialArmResponse.summarize(capture.samples, capture.release_time_s, responseToleranceValues());
     const index = Math.min(state.responseJoint || 0, summary.joints.length - 1), metric = summary.joints[index] || {};
     const spec = jointDisplaySpec(capture.joint_names[index],capture.joint_units?.[index]);
@@ -4782,7 +4782,7 @@ function responsePanelHtml() {
     const names = [capture?.joint_names, state.telemetry?.joint_names, state.profileEditor?.joint_names, state.profileEditor?.core?.model?.joint_names].find(items => Array.isArray(items) && items.length) || [];
     const setup=`<label>${en ? 'Observed joint' : '观测关节'}<select id="response-joint">${names.map((name, i) => `<option value="${i}" ${i === (state.responseJoint || 0) ? 'selected' : ''}>${esc(name)}</option>`).join('')}</select></label>${responseToleranceFieldsHtml()}`;
     const captureHtml=`<div class="workspace-actions"><button id="response-start" class="button primary" ${responseMayRecord() && !capture?.recording ? '' : 'disabled'}>${en ? 'Start new recording' : '开始新记录'}</button><button id="response-release" class="button" ${capture?.recording && capture.samples.length && capture.release_time_s == null ? '' : 'disabled'}>${en ? 'Mark force released' : '标记外力已释放'}</button><button id="response-stop" class="button" ${capture?.recording ? '' : 'disabled'}>${en ? 'Stop recording' : '结束记录'}</button><button id="response-export" class="button" ${capture?.samples.length && !capture.recording ? '' : 'disabled'}>${en ? 'Analyze and export recording' : '分析并导出记录'}</button></div>`;
-    const metrics=`<div class="response-chart-frame"><canvas id="capability-response-chart" height="190" aria-label="${en ? 'Nominal reference, virtual output, accepted target and measured position history' : '名义参考、虚拟输出、最终目标与实测位置曲线'}"></canvas><div id="response-chart-empty" class="response-chart-empty" ${capture?.samples?.length >= 2 ? 'hidden' : ''}><strong>${en ? 'No response data yet' : '尚无响应数据'}</strong><span>${en ? 'The curve appears here after recording begins' : '开始记录后，响应曲线会显示在这里'}</span></div></div><div class="capability-chart-legend"><span data-line="nominal">${en ? 'Nominal reference' : '名义参考'}</span><span data-line="virtual">${en ? 'Virtual output' : '虚拟输出'}</span><span data-line="accepted">${en ? 'Accepted target' : '最终目标'}</span><span data-line="pos">${en ? 'Measured' : '实测'}</span></div><div id="response-metrics">${responseMetricHtml()}</div><div id="response-analysis">${responseAnalysisHtml()}</div>`;
+    const metrics=`<div class="response-chart-frame"><canvas id="capability-response-chart" height="190" aria-label="${en ? 'Nominal reference, virtual output, accepted target and measured position history' : '名义参考、虚拟输出、最终目标与实测位置曲线'}"></canvas><div id="response-chart-empty" class="response-chart-empty" ${capture?.samples?.length >= 2 ? 'hidden' : ''}><strong>${en ? 'No response data yet' : '尚无响应数据'}</strong><span>${en ? 'The curve appears here after recording begins' : '开始记录后可查看响应曲线'}</span></div></div><div class="capability-chart-legend"><span data-line="nominal">${en ? 'Nominal reference' : '名义参考'}</span><span data-line="virtual">${en ? 'Virtual output' : '虚拟输出'}</span><span data-line="accepted">${en ? 'Accepted target' : '最终目标'}</span><span data-line="pos">${en ? 'Measured' : '实测'}</span></div><div id="response-metrics">${responseMetricHtml()}</div><div id="response-analysis">${responseAnalysisHtml()}</div>`;
     const acceptance=`<div id="response-acceptance">${measurementFeedbackHtml(state.responseAcceptance,'response')}</div>${externalTcpMeasurementHtml()}<p class="hint">${en ? 'Use a separate recording for each strategy, parameter set, model or load; mark the release time and keep the comparison conditions unchanged' : '每组策略、参数、模型或载荷使用独立记录；松手时标记释放，比较时保持其余条件一致'}</p>`;
     const staged=state.page==='calibration'&&state.calibrationEntry==='response';
     const content=staged ? studioTaskStagesHtml('response',state.studioResponseTaskId,{
@@ -4895,7 +4895,7 @@ function responseJointDraftHtml() {
     const editor=state.profileEditor;if(!editor)return '';
     const fields=responseJointDraftFields(),names=editor.joint_names || [],index=Math.min(state.responseJoint || 0,names.length-1),csp=referenceBehavior()==='CSP';
     const requested=String(state.responseGainPurpose || state.telemetry?.gain_profile || 'rigid').toLowerCase();
-    return `<section class="response-draft-strip"><div class="response-draft-toolbar"><div class="response-draft-selection"><label>${busyText('调试关节','Tuning joint')}<select data-response-draft-joint>${names.map((name,i)=>`<option value="${i}" ${i===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>${!csp?`<label>${busyText('参数用途','Gain purpose')}<select data-response-gain-purpose>${['rigid','compliant','drag'].filter(key=>editor.core.control.controller[key]).map(key=>`<option value="${key}" ${key===requested?'selected':''}>${esc(gainPurposeLabel(key.toUpperCase()))}</option>`).join('')}</select></label>`:''}</div><div class="workspace-actions"><button type="button" class="button" data-response-save-joint ${fields.length?'':'disabled'}>${busyText('审阅本关节改动','Review this joint')}</button><button type="button" class="button" data-response-view="parameters">${busyText('完整参数与应用','Parameters and application')}</button></div></div>${fields.length?`<div class="response-quick-fields">${fields.map(item=>profileField(item.path,profileGet(editor,item.path),item.label)).join('')}</div>`:`<p class="hint">${busyText('先在完整参数页补齐响应参数','Complete response parameters in the parameter view first')}</p>`}<p class="response-draft-note">${busyText('共享草稿 · 编辑不会自动改变运行值','Shared draft · editing does not automatically change running values')}</p></section>`;
+    return `<section class="response-draft-strip"><div class="response-draft-toolbar"><div class="response-draft-selection"><label>${busyText('调试关节','Tuning joint')}<select data-response-draft-joint>${names.map((name,i)=>`<option value="${i}" ${i===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>${!csp?`<label>${busyText('参数用途','Gain purpose')}<select data-response-gain-purpose>${['rigid','compliant','drag'].filter(key=>editor.core.control.controller[key]).map(key=>`<option value="${key}" ${key===requested?'selected':''}>${esc(gainPurposeLabel(key.toUpperCase()))}</option>`).join('')}</select></label>`:''}</div><div class="workspace-actions"><button type="button" class="button" data-response-save-joint ${fields.length?'':'disabled'}>${busyText('审阅本关节改动','Review this joint')}</button><button type="button" class="button" data-response-view="parameters">${busyText('完整参数与应用','Parameters and application')}</button></div></div>${fields.length?`<div class="response-quick-fields">${fields.map(item=>profileField(item.path,profileGet(editor,item.path),item.label)).join('')}</div>`:`<p class="hint">${busyText('先在完整参数页补齐响应参数','Complete response parameters in the parameter view first')}</p>`}<p class="response-draft-note">${busyText('修改会同步到参数草稿，运行中的参数保持不变','Shared draft · editing does not automatically change running values')}</p></section>`;
 }
 function tuningPanelHtml() {
     const csp=referenceBehavior()==='CSP',editor=state.profileEditor,view=responseWorkspaceView();
@@ -7650,8 +7650,8 @@ function teachDraftRecord() {
     else if (visits.some(v=>v.q.length!==draft.joint_names.length || !v.q.every(Number.isFinite)))
         problem=busyText('姿态与当前模型不匹配','A pose does not match this model');
     else if (visits.some(v=>!Number.isFinite(v.dwell_s) || v.dwell_s < 0))
-        problem=busyText('请填写非负驻留秒数','Enter a nonnegative dwell time');
-    else if (visits.every(v=>v.q.every((q,i)=>q===visits[0].q[i]))) problem=busyText('至少两个姿态需要不同','Use at least two distinct poses');
+        problem=busyText('驻留时间必须大于或等于 0 秒','Enter a nonnegative dwell time');
+    else if (visits.every(v=>v.q.every((q,i)=>q===visits[0].q[i]))) problem=busyText('请添加至少两个不同的姿态','Use at least two distinct poses');
     return {id:'pose-draft',name:busyText('本次组合','Pose sequence'),unsaved:true,draft,algorithm,visits,
         input_type:'waypoints',time_source:'untimed',samples:visits.length,content_revision:revision,
         compatible:!problem,incompatibility_reason:problem,start:visits[0]?.q,end:visits.at(-1)?.q};
@@ -8084,7 +8084,7 @@ function refreshTeachTimeline() {
     if ($('teach-preview-values')) $('teach-preview-values').innerHTML = `<div class="chip-row">${frame.joint_names.map((name,i)=>`<span class="chip">${esc(name)}　${esc(!frame.model_preview_available ? Number(frame.positions[i]).toPrecision(6)+' SI' : jointDisplayValue(frame.positions[i],name))}</span>`).join('')}</div>`;
     const timing = teachTimeSourceLabel(frame.time_source || plan?.time_source || record.time_source || 'nominal');
     const waypoints=record.input_type==='waypoints';
-    const summary = [waypoints?record.samples+' '+busyText('次访问','visits'):busyText('录制','Recorded') + ' ' + seconds(generated ? record.duration_s : frame.duration_s) + ' · ' + timing];
+    const summary = [waypoints?record.samples+' '+busyText('个路点','visits'):busyText('录制','Recorded') + ' ' + seconds(generated ? record.duration_s : frame.duration_s) + ' · ' + timing];
     if (!generated) {
         setReplayText('teach-plan-total',waypoints?busyText('原始路点','Original waypoints'):busyText('原始记录','Original recording'));
         setReplayText('teach-plan-parts',summary[0]);setReplayText('teach-visit-timing','');
@@ -8096,10 +8096,10 @@ function refreshTeachTimeline() {
         else if (plan.timing_policy==='recorded') policy=record.timing_edited
             ? busyText('已编辑停顿 · 按修改后时标回放','Edited pauses · adjusted timing')
             : busyText('跟随示教节奏','Recorded rhythm');
-        else if (waypoints && record.algorithm) policy=busyText('姿态组合','Pose sequence');
+        else if (waypoints && record.algorithm) policy=teachJointMode(record.algorithm);
         setReplayText('teach-plan-total',busyText('生成计划　','Plan  ')+seconds(plan.duration_s));
         const base=record.algorithm && Number.isFinite(plan.base_motion_s)
-            ? summary[0]+'　·　'+busyText('基准运动 ','Base motion ')+seconds(plan.base_motion_s)
+            ? teachJointMode(record.algorithm)+'　·　'+summary[0]+'　·　'+busyText('基准运动 ','Base motion ')+seconds(plan.base_motion_s)
             : policy+'　·　'+summary[0];
         setReplayText('teach-plan-parts',[base,...summary.slice(1)].join('　·　'));
         if (record.visits && Array.isArray(plan.visits)) setReplayText('teach-visit-timing',plan.visits.map(v=>{
@@ -8252,11 +8252,20 @@ function teachModeTabsHtml(name,label,options,selected,busy) {
         ${options.map(([key,text])=>`<button type="button" data-teach-${name}="${key}" aria-pressed="${key===selected}"
             class="${key===selected?'active':''}" ${busy?'disabled':''}>${text}</button>`).join('')}</nav>`;
 }
+function teachJointMode(algorithm) {
+    return algorithm==='stop'?busyText('逐点停稳','Stop at each pose'):busyText('连续过点','Smooth through poses');
+}
 function teachCompositionHtml(record,busy) {
     const tx=busyText, config=state.modelData?.native?.config, draft=record.draft, visits=record.visits;
     const poses=draft && config?.joint_names ? window.workbenchModel.poses(config).items : [];
     const disabled=busy?'disabled':'', algorithm=record.algorithm;
     const dwell=visits.some(item=>item.dwell_s>0);
+    const allStops=visits.length>2 && visits.slice(1,-1).every(v=>v.stop||v.dwell_s>0);
+    const hint=algorithm==='stop'
+        ? tx('各关节按五次曲线同步运动，每个姿态都停稳，TCP 可能走弧线','Synchronized quintic joint motion stops at each pose. The TCP path can curve')
+        : allStops
+            ? tx('所有中间点都要停稳，路径与「逐点停稳」相同，TCP 仍可能走弧线','All intermediate poses require a stop. The path matches Stop at each pose and the TCP can still curve')
+            : tx('关节平滑通过中间点，在停稳、驻留或折返处停下，TCP 可能走弧线','Joint motion blends through poses and stops at marks, dwells and reversals. The TCP path can curve');
     const editor=draft?visits.map((visit,index)=>{
         const stop=algorithm==='stop'||visit.dwell_s>0||!index||index===visits.length-1;
         const action=(key,label,disable=false)=>`<button type="button" class="button small${key==='remove'?' danger':''}" data-visit-action="${key}" ${disable||busy?'disabled':''}>${label}</button>`;
@@ -8270,10 +8279,10 @@ function teachCompositionHtml(record,busy) {
     const saved=draft?'':visits.map(v=>esc(v.name)+(v.dwell_s?' · '+v.dwell_s+' s':'')).join(' → ');
     return `<div class="teach-composition">
         <div class="teach-flex">
-            ${teachModeTabsHtml('algorithm',tx('轨迹算法','Trajectory algorithm'),[['stop',tx('逐点停稳','Stop at each pose')],['smooth',tx('连续过点','Smooth through poses')]],algorithm,busy||(!draft&&record.compatible===false))}
+            ${teachModeTabsHtml('algorithm',tx('关节过点方式','Joint waypoint mode'),[['stop',teachJointMode('stop')],['smooth',teachJointMode('smooth')]],algorithm,busy||(!draft&&record.compatible===false))}
             ${draft?`<button type="button" id="teach-composition-save" class="button primary" ${!record.compatible||busy?'disabled':''}>${tx('命名并保存','Name and save')}</button>`:`<button type="button" id="teach-composition-copy" class="button" ${busy||record.compatible===false?'disabled':''}>${tx('编辑副本','Edit a copy')}</button>`}
         </div>
-        <p class="hint">${algorithm==='stop'?tx('五次插值，每个姿态停稳后再前往下一点','Quintic interpolation with a full stop at every pose'):tx('连续通过中间姿态，在标记停稳、驻留和折返处停车','Blend through intermediate poses and stop at marks, dwells and reversals')}</p>
+        <p class="hint">${hint}</p>
         ${draft?`<div class="teach-flex teach-pose-picker"><label>${tx('姿态库','Pose library')}
             <select id="teach-pose-choice" ${busy||!poses.length?'disabled':''}>${poses.map((pose,i)=>`<option value="${i}">${esc(pose.name)}</option>`).join('')||`<option>${tx('先在模型查看中保存姿态','Save poses in Model View first')}</option>`}</select></label>
             <button type="button" class="button" id="teach-visit-add" ${busy||!poses.length?'disabled':''}>${tx('添加姿态','Add pose')}</button></div>
@@ -8315,11 +8324,11 @@ function teachReplayPanelHtml() {
     const {recording,playing,busy,canSave,canEdit,canStop}=teachControls(status);
     const seconds=value=>Number.isFinite(value)?value.toFixed(3)+' s':'';
     const title=recording?tx('正在录制','Recording'):selected?.name||tx('等待示教','Ready to teach');
-    const caption=selected?[seconds(selected.duration_s),selected.samples+' '+(composition?tx('次访问','visits'):tx('点','samples')),
+    const caption=selected?[seconds(selected.duration_s),selected.samples+' '+(composition?tx('个路点','visits'):tx('点','samples')),
         selected.unsaved?tx('未保存','Unsaved'):tx('已保存','Saved'),selected.input_type==='waypoints'&&!composition?tx('旧版路点 · 自动配时','Legacy waypoints · automatic timing'):''].filter(Boolean).join('　·　')
         :tx('使能后开始拖拽示教，按实际节奏记录关节运动','Activate to record joint motion at your own pace');
     const actions=items=>items.map(([id,label,disabled,variant,hidden])=>`<button type="button" class="button ${variant||''}" id="${id}" ${disabled?'disabled':''} ${hidden?'hidden':''}>${label}</button>`).join('');
-    const itemRows=state.teachTrajectories.map(x=>`<button type="button" class="teach-trajectory-item ${!draft&&state.teachSelectedId===x.id?'selected':''}" data-teach-select="${esc(x.id)}" ${busy?'disabled':''}><b>${esc(x.name)}</b>${x.compatible===false?`<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>`:''}<small>${x.samples} ${tx('点','samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('当前机械臂尚无已保存的示教轨迹','No saved trajectories for this robot')}</p>`;
+    const itemRows=state.teachTrajectories.map(x=>`<button type="button" class="teach-trajectory-item ${!draft&&state.teachSelectedId===x.id?'selected':''}" data-teach-select="${esc(x.id)}" ${busy?'disabled':''}><b>${esc(x.name)}</b>${x.compatible===false?`<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>`:''}<small>${x.samples} ${tx('点','samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('这台机械臂还没有保存的轨迹','No saved trajectories for this robot')}</p>`;
     return `<div class="workspace-panel teach-replay-panel">
       <div class="teach-flex teach-toolbar">
         ${teachModeTabsHtml('source',tx('轨迹来源','Trajectory source'),[['record',tx('拖拽示教','Drag teaching')],['compose',tx('姿态组合','Pose sequence')]],composition?'compose':'record',busy)}
@@ -8331,7 +8340,7 @@ function teachReplayPanelHtml() {
             <p class="hint" id="teach-caption">${esc(caption)}</p></div>
           ${composition?'':`<div class="workspace-actions">${actions([
               ['teach-record',selected?tx('重新示教','New teaching'):tx('开始示教','Start teaching'),!active||busy,selected?'':'primary',recording||playing],
-              ['teach-event-live',tx('标记当前访问','Mark current visit'),!recording,'',!recording],
+              ['teach-event-live',tx('标记当前路点','Mark current visit'),!recording,'',!recording],
               ['teach-record-stop',tx('结束记录','Stop recording'),!recording,'primary',!recording],
               ['teach-save',tx('命名并保存','Name and save'),!canSave,'primary',!selected?.unsaved||recording||playing]
           ])}</div>`}</div>
@@ -8343,7 +8352,7 @@ function teachReplayPanelHtml() {
           ${teachTimelineHtml()}
           <button type="button" class="button" id="teach-retry-rate" hidden></button>
           ${saved?`<div class="teach-flex teach-record-links">
-            ${!composition?actions([['teach-event-edit',tx('访问与停顿','Visits and pauses'),!canEdit,'']]):''}
+            ${!composition?actions([['teach-event-edit',tx('路点与停顿','Visits and pauses'),!canEdit,'']]):''}
             ${actions([['teach-open-detail',tx('打开所选记录详情','Open selected record'),false,'']])}
           </div>`:''}
         </div>
@@ -8491,7 +8500,7 @@ async function teachEventDialog(live) {
     const field=(id,label,input)=>`<div class="teach-event-field"><label for="${id}">${label}</label>${input}</div>`;
     const num=(id,max)=>`<input id="${id}" type="number" min="0" max="${max}" step="1" value="${here}">`;
     const max=record?.samples?record.samples-1:0;
-    dialog.innerHTML=`<h3>${live?busyText('标记本次示教访问','Mark a visit during recording'):busyText('访问与停顿','Visits and pauses')}</h3>
+    dialog.innerHTML=`<h3>${live?busyText('标记本次示教访问','Mark a visit during recording'):busyText('路点与停顿','Visits and pauses')}</h3>
       <div class="teach-event-fields">${field('teach-event-type',busyText('事件','Event'),`<select id="teach-event-type">${choices}</select>`)}
       ${!live?field('teach-event-first',busyText('起始样本（从 0 计）','First sample (zero based)'),num('teach-event-first',max))+field('teach-event-last',busyText('结束样本','Last sample'),num('teach-event-last',max)):''}
       ${field('teach-event-seconds',busyText('驻留秒数','Dwell seconds'),'<input id="teach-event-seconds" type="number" min="0.001" step="any" value="1">')}</div>
@@ -9783,7 +9792,7 @@ function controlOperationProblem(action) {
     if (!workbenchConnected()) return msg('请先连接工作台', 'Connect the workspace first');
     const emergency = action === 'deactivate';
     if (!emergency && !['park','hold','rigid_hold'].includes(action) && state.modelReloadPending) return msg('配置已更新，请断开并重新连接', 'Configuration changed; disconnect and reconnect');
-    if (!emergency && (x.write_enabled ?? state.readiness?.connection_readiness?.write_enabled) === false) return msg('当前使用离线后端，不读取电机反馈；在执行路径与连接中核对硬件访问配置并重新连接', 'This is an offline backend without motor feedback; review hardware access in Execution path and connection, then reconnect');
+    if (!emergency && (x.write_enabled ?? state.readiness?.connection_readiness?.write_enabled) === false) return msg('离线会话无法读取电机反馈，请在「执行路径与连接」核对硬件写入设置，保存后重新连接', 'This is an offline backend without motor feedback; review hardware access in Execution path and connection, then reconnect');
     const fault = x.robot_state === 'FAULT', active = x.robot_state === 'ACTIVE', inactive = x.robot_state === 'INACTIVE';
     const configured = mode => gainModeConfigured(mode);
     if (action === 'deactivate') return active || fault ? '' : msg('机械臂已失能', 'The robot is already disabled');
@@ -11721,7 +11730,7 @@ function bindPage() {
             state.modelCalibrationCandidateSource = 'online';
             state.modelCalibrationDirectory = result.directory;
             render();
-            toast('轨迹已导入，但尚未执行任何自动运动；请先检查并对齐起点');
+            toast('轨迹已导入，机械臂尚未移动，请先检查并对齐起点');
         });
         document.querySelectorAll('[data-candidate-undo]').forEach(b => b.onclick = () => temporaryCandidateAction('restore', b.dataset.candidateUndo));
         if ($('calibration-gain-load-live')) $('calibration-gain-load-live').onclick = () => blockingOperation(busyText('正在读取当前增益任务', 'Loading current gain task'), async () => {
@@ -11882,7 +11891,7 @@ function bindPage() {
             state.modelCalibrationCandidateSource = 'online';
             state.modelCalibrationDirectory = restored.directory || '';
             render();
-            toast(state.language === 'en' ? 'Trajectory imported. Confirm replay separately to move' : '轨迹已恢复，机械臂尚未回放，请检查预计时间后单独确认');
+            toast(state.language === 'en' ? 'Trajectory imported. Confirm replay separately to move' : '轨迹已恢复，请先核对预计时长，再确认回放');
         });
         if ($('model-cal-load')) $('model-cal-load').oninput = event => { state.modelCalibrationOptions.load_description = event.target.value; };
         if ($('model-calibration-objective')) $('model-calibration-objective').onchange = event => { state.modelCalibrationObjective = event.target.value; };

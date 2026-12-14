@@ -201,7 +201,7 @@ window.workbenchModel = (() => {
                     const fields=[...grid.querySelectorAll('[data-model-joint]')];
                     const values=config.joint_names.map((name,i)=>item.q[i]*jointDisplaySpec(name).factor);
                     if(fields.length!==values.length||values.some((v,i)=>v<+fields[i].min-1e-6||v>+fields[i].max+1e-6)){
-                        toast(text('已存姿态超出模型预览范围','Saved pose is outside the model limits'),true);return;
+                        toast(text('这个姿态超出了当前模型的预览范围','Saved pose is outside the model limits'),true);return;
                     }
                     applyPreviewPositions(item.q);
                     for(const b of list.children)b.setAttribute('aria-pressed',String(b===entry));
@@ -220,7 +220,7 @@ window.workbenchModel = (() => {
             const name=input.value.trim(), q=state.modelPositions.slice();
             if(!name||profileSelectionLocked()||shelf.getAttribute('aria-busy')==='true')return;
             if(!same(q,state.modelData.native.state.positions)||!modelView?.drawable()||modelView.container!==$('model-viewport')){
-                toast(text('请等待模型完成预览','Wait for the model preview to finish'));return;
+                toast(text('模型预览完成后才能保存姿态','Wait for the model preview to finish'));return;
             }
             const {key,items}=poses(config);
             try {
@@ -274,7 +274,7 @@ window.workbenchModel = (() => {
                 </div>
                 <svg class="stage-axis" viewBox="0 0 62 62" aria-hidden="true">${axes}</svg>
                 <div class="stage-point" hidden><span>TCP</span></div>
-                <div class="ref-warning" role="status" hidden>${text('已到达预览范围边界，往回拖动可继续','Preview limit reached, drag back to continue')}</div>
+                <div class="ref-warning" role="status" hidden>${text('已到预览边界，请往回拖','Preview limit reached, drag back to continue')}</div>
                 <div class="stage-coordinates stage-float" title="${text('基座坐标系','Base frame')}">
                     ${wbIcon('crosshair')}<b>TCP</b>
                     ${['X','Y','Z'].map(axis=>`<span>${axis}<output>—</output></span>`).join('')}<small>mm</small>

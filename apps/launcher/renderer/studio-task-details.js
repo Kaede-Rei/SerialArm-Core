@@ -171,13 +171,13 @@ function studioCalibrationCaptureHtml(selected) {
     ];
     let hint;
     if (!selected) {
-        hint = workbenchConnected() ? busyText('浏览任务记录可查看已采集的轨迹','Browse task records to review a saved trajectory') :
-            busyText('浏览任务记录可查看已采集的轨迹，录制新轨迹需要先连接工作台','Browse task records to review a saved trajectory, or connect the workspace to start recording');
+        hint = workbenchConnected() ? busyText('在任务记录中查看已采集的轨迹','Browse task records to review a saved trajectory') :
+            busyText('离线时可查看已有轨迹，录制前请连接工作台','Browse task records to review a saved trajectory, or connect the workspace to start recording');
     } else if (!trajectory?.valid) {
         hint = busyText('这条记录没有可预览的轨迹','No trajectory is available for this record');
     } else {
         hint = modelCanPreview(selected) ? busyText('在模型对照中拖动时间轴，查看已记录的关节姿态','Scrub the timeline in Model reference to inspect recorded poses') :
-            busyText('当前模型与记录不匹配，仍可查看采样数据','The model differs from the recording, but sample data remains available');
+            busyText('模型与记录不匹配，仍可查看采样数据','The model differs from the recording, but sample data remains available');
     }
     return `<section class="calibration-capture">
         <h3>${busyText('采集会话','Capture session')}</h3>
@@ -230,7 +230,7 @@ function studioGainDraftChanges(candidate = state.calibrationToolSelected.gain?.
     if(purposes.some(key=>!['rigid','compliant','drag'].includes(key)))throw Error(busyText('请选择刚性、柔性或拖拽用途','Select rigid, compliant or drag gains'));
     if(JSON.stringify(candidate.joint_names)!==JSON.stringify(names))throw Error(busyText('候选关节顺序与当前机械臂不一致','Candidate joint order differs from the current robot'));
     const currentFingerprint=state.modelData?.native?.config?.urdf_fingerprint;
-    if(currentFingerprint&&candidate.urdf_fingerprint&&currentFingerprint!==candidate.urdf_fingerprint)throw Error(busyText('候选来自不同模型，请使用对应机械臂的标定记录','The candidate belongs to a different model; choose its matching robot'));
+    if(currentFingerprint&&candidate.urdf_fingerprint&&currentFingerprint!==candidate.urdf_fingerprint)throw Error(busyText('模型不匹配，请选择这台机械臂的标定记录','The candidate belongs to a different model; choose its matching robot'));
     const changes=[],groups=gainCandidateGroups(candidate);
     const add=(path,value)=>{if(typeof value==='number')validateProfileConstraint(path,value);changes.push({path,value});};
     for(const purpose of purposes){
