@@ -31,7 +31,7 @@ body::before{background:
  radial-gradient(ellipse 72% 86% at 88% 77%,var(--amber),color-mix(in srgb,var(--amber) 67%,transparent) 33%,color-mix(in srgb,var(--amber) 14%,transparent) 75%,transparent 100%),
  linear-gradient(140deg,var(--page-bg),var(--canvas) 52%,var(--page-bg))}
 #bar{background:color-mix(in srgb,var(--surface) 17%,transparent);border-bottom:1px solid var(--edge)}
-#railbody{padding-inline:13px 4px}
+#railbody{padding-inline:13px 4px;--tree-guide:18px;--tree-indent:15px}
 #studio-navigation .group{margin:20px 9px 7px;letter-spacing:.07em;font-size:12px}
 #studio-navigation .tree-line{display:flex;align-items:center;margin:2px 0;border-radius:8px;transition:background-color .17s var(--out),color .17s var(--out)}
 @media (hover:hover) and (pointer:fine) {
@@ -42,13 +42,15 @@ body::before{background:
 #studio-navigation .tree-line button.tree-label{flex:1 1 0;gap:9px;padding:0 6px 0 10px;background:none;min-width:0}
 #studio-navigation .in-path button.tree-label{font-weight:550}
 #studio-navigation .tree-line .tree-label span{overflow:hidden;text-overflow:ellipsis}
-#studio-navigation .tree-children .tree-line>.tree-label{padding:5px 6px 5px calc(17px + 13px * var(--depth));font-size:13px;height:auto}
+/* Hover, focus and the sliding selection share the row bounds inside the parent guide. */
+#studio-navigation .tree-children .tree-line{margin-inline-start:calc(var(--tree-guide) + (var(--depth) - 1) * var(--tree-indent) + 4px)}
+#studio-navigation .tree-children .tree-line>.tree-label{padding:5px 6px 5px 8px;font-size:13px;height:auto}
 #studio-navigation .tree-expander:has(svg){flex:0 0 27px;width:27px;height:27px;min-height:27px;justify-content:center;margin-right:4px;padding:0;color:var(--muted)}
 #studio-navigation .tree-expander svg{width:14px;height:14px;transition:rotate 270ms var(--spring)}
 #studio-navigation .opened>.tree-line>.tree-expander svg{rotate:90deg}
 #studio-navigation .tree-children{display:grid;grid-template-rows:0fr;transition:grid-template-rows 255ms var(--motion-ease),opacity .16s var(--motion-ease);opacity:0}
 #studio-navigation .tree-children>div{min-height:0;overflow:hidden;position:relative}
-#studio-navigation .tree-children>div:before{content:"";position:absolute;inset:4px auto 4px calc(18px + var(--depth)*15px);width:1px;background:var(--edge);pointer-events:none}
+#studio-navigation .tree-children>div:before{content:"";position:absolute;inset:4px auto 4px calc(var(--tree-guide) + var(--depth)*var(--tree-indent));width:1px;background:var(--edge);pointer-events:none}
 #studio-navigation .opened>.tree-children{grid-template-rows:1fr;opacity:1}
 #studio-navigation button:focus-visible{outline-offset:-2px}
 #breadcrumb #crumbpath,#arrows{display:flex;align-items:center;gap:1px}
