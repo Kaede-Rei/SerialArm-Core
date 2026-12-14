@@ -7581,13 +7581,13 @@ function refreshReplaySelection(context, status) {
     }
     if (context !== 'teach') return;
     const controls = teachControls(status), current=activeTrajectoryRecord();
-    for(const node of document.querySelectorAll('[data-teach-source], [data-teach-algorithm], [data-visit-action], [data-visit-stop], [data-visit-dwell], #teach-pose-choice, #teach-visit-add, #teach-composition-copy, #teach-composition-save')) {
+    for(const node of document.querySelectorAll('[data-teach-source], [data-teach-path], [data-teach-method], [data-visit-action], [data-visit-stop], [data-visit-dwell], #teach-pose-choice, #teach-visit-add, #teach-composition-copy, #teach-composition-save')) {
         const index=Number(node.closest('[data-visit-index]')?.dataset.visitIndex);
-        const fixedStop=node.hasAttribute('data-visit-stop') && (current?.algorithm==='stop'||!index||index===current?.visits?.length-1||current?.visits?.[index]?.dwell_s>0);
+        const fixedStop=node.hasAttribute('data-visit-stop') && (!current?.visits || teachFixedStop(current,index));
         const blocked=node.dataset.visitAction==='up'&&!index || node.dataset.visitAction==='down'&&index===current?.visits?.length-1
             || node.id==='teach-composition-save' && !current?.compatible
             || ['teach-visit-add','teach-pose-choice'].includes(node.id) && !$('teach-pose-choice')?.value
-            || (node.id==='teach-composition-copy'||node.hasAttribute('data-teach-algorithm')) && !current?.draft && current?.compatible===false;
+            || (node.id==='teach-composition-copy'||node.matches('[data-teach-path],[data-teach-method]')) && !current?.draft && current?.compatible===false;
         setReplayDisabled(node,controls.busy || fixedStop || blocked);
     }
     for (const node of document.querySelectorAll('#teach-rate-slider,[data-teach-rate],#teach-retry-rate')) setReplayDisabled(node,running||teachStrictTiming());
@@ -7634,7 +7634,7 @@ function teachCompositionState() {
             state.teachRate = 1;
             teachElasticRecord = '';
         }
-        teachComposition = {key, editing:false, revision:0, visits:[], algorithm:'stop'};
+        teachComposition = {key, editing:false, revision:0, visits:[], algorithm:'stop', radius:5};
     }
     return teachComposition;
 }
@@ -7644,15 +7644,21 @@ function teachDraftRecord() {
     const config=state.modelData?.native?.config, {visits,algorithm,revision}=composition;
     const draft={visits,algorithm,joint_names:config?.joint_names,urdf_fingerprint:config?.urdf_fingerprint,
         base_frame:config?.base_frame,tool_frame:config?.tool_frame};
+    const {path,passing}=teachPathMethod(algorithm);
+    if (passing==='blend') draft.blend_radius_mm=composition.radius;
     let problem='';
     if (!draft.joint_names?.length || !draft.urdf_fingerprint) problem=busyText('请先载入机械臂模型','Load a robot model first');
     else if (visits.length < 2) problem=busyText('从姿态库依次添加至少两个姿态','Add at least two poses from the pose library');
+    else if (path==='circ' && visits.length%2===0)
+        problem=busyText('请再加一个姿态，首段圆弧需要三个点，续接每段再加两个点','Add a pose. The first arc needs three poses and each additional arc needs two');
+    else if (passing==='blend' && !(Number.isFinite(composition.radius)&&composition.radius>0))
+        problem=busyText('圆角半径必须大于 0 mm','Enter a corner radius above 0 mm');
     else if (visits.some(v=>v.q.length!==draft.joint_names.length || !v.q.every(Number.isFinite)))
         problem=busyText('姿态与当前模型不匹配','A pose does not match this model');
     else if (visits.some(v=>!Number.isFinite(v.dwell_s) || v.dwell_s < 0))
         problem=busyText('驻留时间必须大于或等于 0 秒','Enter a nonnegative dwell time');
     else if (visits.every(v=>v.q.every((q,i)=>q===visits[0].q[i]))) problem=busyText('请添加至少两个不同的姿态','Use at least two distinct poses');
-    return {id:'pose-draft',name:busyText('本次组合','Pose sequence'),unsaved:true,draft,algorithm,visits,
+    return {id:'pose-draft',name:busyText('本次组合','Pose sequence'),unsaved:true,draft,algorithm,visits,blend_radius_mm:draft.blend_radius_mm,
         input_type:'waypoints',time_source:'untimed',samples:visits.length,content_revision:revision,
         compatible:!problem,incompatibility_reason:problem,start:visits[0]?.q,end:visits.at(-1)?.q};
 }
@@ -7879,7 +7885,10 @@ function teachViewContext(direction) {
         const {rate, cycles} = replayPlan(direction);
         options = {direction, rate, cycles, ...replaySelection('teach')};
         if (record?.input_type === 'timed') options.retime = !teachStrictTiming();
-        if (record?.input_type === 'waypoints' && record.algorithm) options.algorithm = record.algorithm;
+        if (record?.input_type === 'waypoints' && record.algorithm) {
+            options.algorithm = record.algorithm;
+            if (record.blend_radius_mm!=null) options.blend_radius_mm = record.blend_radius_mm;
+        }
     }
     const key = JSON.stringify([route, id, record?.content_revision, options, geometry ? null : teachArrivalDrafts.get(arrivalDraftKey()),
         context.epoch, state.info?.fingerprint, state.session?.session_id, execution, execution && state.replaySource.revision]);
@@ -8016,8 +8025,25 @@ function teachSessionReviewHtml(status) {
     ].map(name=>'<th>'+name+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
     return html;
 }
+function teachPathError(raw) {
+    if (state.language==='en') return raw;
+    const n=raw.match(/(?:waypoint|segment) (\d+)/)?.[1];
+    if (raw.includes('CIRC needs three')) return `从第 ${n} 个姿态开始的三个 TCP 点重合或共线，无法确定圆弧`;
+    if (raw.includes('CIRC requires')) return '请按起点、途经点和终点组成圆弧，每续接一段再加两个点';
+    if (raw.includes('blend radius too large')) return `第 ${n} 段放不下圆角，请减小半径或拉开相邻点`;
+    if (raw.includes('TCP inverse kinematics failed')) return `到第 ${n} 个姿态前找不到满足关节限位的逆解，请调整点位或朝向`;
+    if (raw.includes('discontinuous TCP inverse')) return `第 ${n} 个姿态附近关节变化过大，请检查关节姿态或增加过渡点`;
+    if (raw.includes('same TCP pose on different')) return '相邻姿态的 TCP 位姿相同，关节构型不同，请检查姿态或改用关节路径';
+    if (raw.includes('TCP path tolerance exceeded')) return `从第 ${n} 个姿态出发的路径偏差超出容差，请调整姿态或增加过渡点`;
+    if (raw.includes('Cartesian sampling limit') || raw.includes('Cartesian path too long')) return '路径过长或相邻点过近，请分段规划或合并重复点';
+    const outOfRange=raw.match(/source outside joint command range: (.+?) at sample (\d+)/);
+    if (outOfRange) return `第 ${Number(outOfRange[2])+1} 个点的 ${outOfRange[1]} 超出关节限位，请检查姿态`;
+    if (raw.includes('Cartesian waypoint outside')) return '有姿态超出关节限位，请检查各轴角度';
+    return raw;
+}
 function teachViewError(error) {
-    const message=error?.message || String(error || '');
+    const raw=error?.message || String(error || '');
+    const message=raw && activeTrajectoryRecord()?.algorithm ? teachPathError(raw) : raw;
     const match=message.match(/\[verified_rate=(\d+(?:\.\d+)?)\]/);
     const retry=$('teach-retry-rate');
     if (retry) {
@@ -8079,7 +8105,7 @@ function refreshTeachTimeline() {
     const generated = frame.view_source === 'generated', plan = frame.plan, record = activeTrajectoryRecord();
     const clock = [seconds(frame.time_s) + ' / ' + seconds(frame.duration_s)];
     if (Number.isInteger(frame.sample_index)) clock.push((frame.sample_index + 1) + ' / ' + frame.samples);
-    if (frame.event_id) clock.push(busyText('事件','Event') + ' ' + frame.event_id);
+    if (frame.event_id && !record?.visits) clock.push(busyText('事件','Event') + ' ' + frame.event_id);
     if ($('teach-preview-clock')) $('teach-preview-clock').textContent = clock.join('　');
     if ($('teach-preview-values')) $('teach-preview-values').innerHTML = `<div class="chip-row">${frame.joint_names.map((name,i)=>`<span class="chip">${esc(name)}　${esc(!frame.model_preview_available ? Number(frame.positions[i]).toPrecision(6)+' SI' : jointDisplayValue(frame.positions[i],name))}</span>`).join('')}</div>`;
     const timing = teachTimeSourceLabel(frame.time_source || plan?.time_source || record.time_source || 'nominal');
@@ -8096,21 +8122,27 @@ function refreshTeachTimeline() {
         else if (plan.timing_policy==='recorded') policy=record.timing_edited
             ? busyText('已编辑停顿 · 按修改后时标回放','Edited pauses · adjusted timing')
             : busyText('跟随示教节奏','Recorded rhythm');
-        else if (waypoints && record.algorithm) policy=teachJointMode(record.algorithm);
+        else if (waypoints && record.algorithm) policy=teachPathSummary(record);
         setReplayText('teach-plan-total',busyText('生成计划　','Plan  ')+seconds(plan.duration_s));
-        const base=record.algorithm && Number.isFinite(plan.base_motion_s)
-            ? teachJointMode(record.algorithm)+'　·　'+summary[0]+'　·　'+busyText('基准运动 ','Base motion ')+seconds(plan.base_motion_s)
-            : policy+'　·　'+summary[0];
-        setReplayText('teach-plan-parts',[base,...summary.slice(1)].join('　·　'));
+        const diag=plan.diagnostics;
+        const mm=diag?.tcp_error_observed_m*1000;
+        const peakError=diag?.cartesian_checked && Number.isFinite(mm)
+            ? busyText('TCP 采样最大偏差 ','Peak sampled TCP error ')+(mm<.001?'< 0.001':mm.toFixed(3))+'\u00a0mm' : '';
+        const parts=record.algorithm ? [
+            Number.isFinite(plan.base_motion_s) && Math.abs(plan.base_motion_s-plan.motion_s)>.0005
+                ? busyText('基准运动 ','Base motion ')+seconds(plan.base_motion_s) : '',
+            plan.dwell_s>0 ? summary[1] : '',plan.dwell_s>0 ? summary[2] : '',peakError || policy
+        ] : [policy,...summary];
+        setReplayText('teach-plan-parts',parts.filter(Boolean).join('　·　'));
         if (record.visits && Array.isArray(plan.visits)) setReplayText('teach-visit-timing',plan.visits.map(v=>{
             const name=record.visits[v.source_index]?.name || ('#'+(v.source_index+1));
-            return name+' '+seconds(v.time_s)+(v.stop?busyText(' 停稳',' Stop'):'')+(v.dwell_s>0?' + '+seconds(v.dwell_s):'');
+            return name+' '+seconds(v.time_s)+(v.rounded?busyText(' 圆角',' Fillet'):v.stop?busyText(' 停稳',' Stop'):'')+(v.dwell_s>0?' + '+seconds(v.dwell_s):'');
         }).join('　→　'));
         const facts = [(plan.preview_context === 'native' ? busyText('当前设备','Connected configuration') : busyText('离线配置','Offline configuration'))+' · '+plan.plan_id,
             policy];
-        const diag=plan.diagnostics;
-        if (record.algorithm) facts.push(busyText('关节空间规划 · 1.00× 的运动用时为通过校核的 2.00× 参考用时的两倍，驻留按设定秒数计算',
-            'Joint-space plan · 1.00× takes twice the validated 2.00× motion time. Dwells keep their set duration.'));
+        if (peakError) facts.push(peakError);
+        if (record.algorithm) facts.push(busyText('1.00× 的运动用时为通过校核的 2.00× 参考用时的两倍，驻留按设定秒数计算',
+            '1.00× takes twice the validated 2.00× motion time. Dwells keep their set duration.'));
         if (diag) {
             if (diag.jerk_limit_known===false) facts.push(busyText('jerk 限值未核验','Jerk limit unchecked'));
             if (diag.reserve_known===false) facts.push(busyText('驱动力余量未核验','Effort reserve unchecked'));
@@ -8252,22 +8284,76 @@ function teachModeTabsHtml(name,label,options,selected,busy) {
         ${options.map(([key,text])=>`<button type="button" data-teach-${name}="${key}" aria-pressed="${key===selected}"
             class="${key===selected?'active':''}" ${busy?'disabled':''}>${text}</button>`).join('')}</nav>`;
 }
-function teachJointMode(algorithm) {
-    return algorithm==='stop'?busyText('逐点停稳','Stop at each pose'):busyText('连续过点','Smooth through poses');
+// Keep legacy stop/smooth identifiers when saving their equivalent PTP plans.
+function teachPathMethod(algorithm) {
+    if (algorithm==='stop') return {path:'ptp',passing:'stop',timing:'quintic'};
+    if (algorithm==='smooth') return {path:'ptp',passing:'smooth',timing:'minimum_jerk'};
+    const [path,passing,timing]=algorithm.split(':');
+    return {path,passing,timing};
+}
+function teachPathLabels() {
+    const tx=busyText;
+    return {
+        path:{ptp:tx('关节 PTP','Joint PTP'),lin:tx('直线 LIN','Line LIN'),circ:tx('圆弧 CIRC','Arc CIRC')},
+        passing:{stop:tx('逐点停稳','Stop at each pose'),smooth:tx('连续过点','Pass through'),blend:tx('圆角过渡','Round corners')},
+        timing:{quintic:tx('五次多项式','Quintic'),scurve:tx('S 曲线','S-curve'),
+            trapezoid:tx('平滑梯形','Ramped trapezoid'),minimum_jerk:tx('最小加加速度','Minimum jerk')}
+    };
+}
+function teachPathSummary(record) {
+    const {path,passing,timing}=teachPathMethod(record.algorithm), labels=teachPathLabels();
+    const radius=passing==='blend'?' R'+record.blend_radius_mm+' mm':'';
+    return [labels.path[path],labels.passing[passing]+radius,labels.timing[timing]].join(' · ');
+}
+function teachFixedStop(record,index) {
+    const {path,passing}=teachPathMethod(record.algorithm);
+    return passing==='stop'||index===0||index===record.visits.length-1||record.visits[index]?.dwell_s>0||
+        (path==='circ'&&index%2===0);
+}
+function teachPathHint(method,visits) {
+    const tx=busyText, {path,passing}=method;
+    if (path==='circ') return tx('每段圆弧依次取起点、途经点和终点，下一段从上个终点起步，接弧处停稳',
+        'Each arc runs from start through a via pose to the end. Joined arcs stop at their shared endpoint');
+    if (path==='lin') {
+        if (passing==='blend') return tx('TCP 沿圆角绕过拐点，需要到达指定姿态时请勾选停稳或设置驻留',
+            'The TCP rounds each corner. Mark a stop or dwell to reach the exact pose');
+        if (passing==='smooth') return tx('TCP 沿直线通过同向共线点，转弯或折返时自动停稳',
+            'The TCP passes through aligned poses and stops at turns and reversals');
+        return tx('TCP 逐段走直线，在每个姿态停稳','The TCP follows straight segments and stops at every pose');
+    }
+    if (passing==='stop') return tx('各关节同步到达，每个姿态都停稳，TCP 路径可能弯曲',
+        'Joints arrive together and stop at each pose. The TCP path can curve');
+    if (visits.length>2 && visits.slice(1,-1).every(v=>v.stop||v.dwell_s>0))
+        return tx('所有中间点都设了停稳或驻留，取消标记后才会连续过点','Every intermediate pose has a stop or dwell. Clear a mark to pass through');
+    return tx('关节连续过点时采用最小加加速度规划，TCP 路径可能弯曲，停稳、驻留和折返处会停车',
+        'Continuous joint motion uses minimum jerk. The TCP path can curve. Stops, dwells and reversals interrupt the motion');
+}
+function teachPathFields(record,locked) {
+    const {path,passing,timing}=teachPathMethod(record.algorithm), labels=teachPathLabels(), tx=busyText;
+    const jointSpline=path==='ptp' && passing==='smooth';
+    const field=(key,title,options,active)=>`<label><span>${title}</span>
+        <select id="teach-method-${key}" data-teach-method="${key}" ${locked?'disabled':''}>${options.map(id=>
+            `<option value="${id}" ${id===active?'selected':''}>${labels[key][id]}</option>`).join('')}</select></label>`;
+    return `<div class="teach-path-fields">
+        <div class="teach-path-selector"><span>${tx('路径类型','Path')}</span>
+            ${teachModeTabsHtml('path',tx('路径类型','Path'),Object.entries(labels.path),path,locked)}
+        </div>
+        ${field('passing',tx('过点方式','Waypoints'),path==='lin'?['stop','smooth','blend']:['stop','smooth'],passing)}
+        ${jointSpline?`<div><span>${tx('时间规划','Timing')}</span><strong>${labels.timing.minimum_jerk}</strong></div>`:
+            field('timing',tx('时间规划','Timing'),['quintic','scurve','trapezoid'],timing)}
+        ${passing==='blend'?`<label class="teach-radius"><span>${tx('圆角半径','Radius')}</span>
+            <input type="number" id="teach-method-radius" data-teach-method="radius" min="0" step="any" value="${Number.isFinite(record.blend_radius_mm)?record.blend_radius_mm:''}" ${locked?'disabled':''}> mm</label>`:''}
+    </div>`;
 }
 function teachCompositionHtml(record,busy) {
     const tx=busyText, config=state.modelData?.native?.config, draft=record.draft, visits=record.visits;
     const poses=draft && config?.joint_names ? window.workbenchModel.poses(config).items : [];
     const disabled=busy?'disabled':'', algorithm=record.algorithm;
     const dwell=visits.some(item=>item.dwell_s>0);
-    const allStops=visits.length>2 && visits.slice(1,-1).every(v=>v.stop||v.dwell_s>0);
-    const hint=algorithm==='stop'
-        ? tx('各关节按五次曲线同步运动，每个姿态都停稳，TCP 可能走弧线','Synchronized quintic joint motion stops at each pose. The TCP path can curve')
-        : allStops
-            ? tx('所有中间点都要停稳，路径与「逐点停稳」相同，TCP 仍可能走弧线','All intermediate poses require a stop. The path matches Stop at each pose and the TCP can still curve')
-            : tx('关节平滑通过中间点，在停稳、驻留或折返处停下，TCP 可能走弧线','Joint motion blends through poses and stops at marks, dwells and reversals. The TCP path can curve');
+    const locked=busy||(!draft&&record.compatible===false);
+    const method=teachPathMethod(algorithm);
     const editor=draft?visits.map((visit,index)=>{
-        const stop=algorithm==='stop'||visit.dwell_s>0||!index||index===visits.length-1;
+        const stop=teachFixedStop(record,index);
         const action=(key,label,disable=false)=>`<button type="button" class="button small${key==='remove'?' danger':''}" data-visit-action="${key}" ${disable||busy?'disabled':''}>${label}</button>`;
         return `<li data-visit-id="${esc(visit.id)}" data-visit-index="${index}">
             <strong>${index+1}　${esc(visit.name)}</strong>
@@ -8278,11 +8364,8 @@ function teachCompositionHtml(record,busy) {
     }).join(''):'';
     const saved=draft?'':visits.map(v=>esc(v.name)+(v.dwell_s?' · '+v.dwell_s+' s':'')).join(' → ');
     return `<div class="teach-composition">
-        <div class="teach-flex">
-            ${teachModeTabsHtml('algorithm',tx('关节过点方式','Joint waypoint mode'),[['stop',teachJointMode('stop')],['smooth',teachJointMode('smooth')]],algorithm,busy||(!draft&&record.compatible===false))}
-            ${draft?`<button type="button" id="teach-composition-save" class="button primary" ${!record.compatible||busy?'disabled':''}>${tx('命名并保存','Name and save')}</button>`:`<button type="button" id="teach-composition-copy" class="button" ${busy||record.compatible===false?'disabled':''}>${tx('编辑副本','Edit a copy')}</button>`}
-        </div>
-        <p class="hint">${hint}</p>
+        ${teachPathFields(record,locked)}
+        <p class="hint">${teachPathHint(method,visits)}</p>
         ${draft?`<div class="teach-flex teach-pose-picker"><label>${tx('姿态库','Pose library')}
             <select id="teach-pose-choice" ${busy||!poses.length?'disabled':''}>${poses.map((pose,i)=>`<option value="${i}">${esc(pose.name)}</option>`).join('')||`<option>${tx('先在模型查看中保存姿态','Save poses in Model View first')}</option>`}</select></label>
             <button type="button" class="button" id="teach-visit-add" ${busy||!poses.length?'disabled':''}>${tx('添加姿态','Add pose')}</button></div>
@@ -8325,7 +8408,7 @@ function teachReplayPanelHtml() {
     const seconds=value=>Number.isFinite(value)?value.toFixed(3)+' s':'';
     const title=recording?tx('正在录制','Recording'):selected?.name||tx('等待示教','Ready to teach');
     const caption=selected?[seconds(selected.duration_s),selected.samples+' '+(composition?tx('个路点','visits'):tx('点','samples')),
-        selected.unsaved?tx('未保存','Unsaved'):tx('已保存','Saved'),selected.input_type==='waypoints'&&!composition?tx('旧版路点 · 自动配时','Legacy waypoints · automatic timing'):''].filter(Boolean).join('　·　')
+        composition?'':selected.unsaved?tx('未保存','Unsaved'):tx('已保存','Saved'),selected.input_type==='waypoints'&&!composition?tx('旧版路点 · 自动配时','Legacy waypoints · automatic timing'):''].filter(Boolean).join('　·　')
         :tx('使能后开始拖拽示教，按实际节奏记录关节运动','Activate to record joint motion at your own pace');
     const actions=items=>items.map(([id,label,disabled,variant,hidden])=>`<button type="button" class="button ${variant||''}" id="${id}" ${disabled?'disabled':''} ${hidden?'hidden':''}>${label}</button>`).join('');
     const itemRows=state.teachTrajectories.map(x=>`<button type="button" class="teach-trajectory-item ${!draft&&state.teachSelectedId===x.id?'selected':''}" data-teach-select="${esc(x.id)}" ${busy?'disabled':''}><b>${esc(x.name)}</b>${x.compatible===false?`<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>`:''}<small>${x.samples} ${tx('点','samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('这台机械臂还没有保存的轨迹','No saved trajectories for this robot')}</p>`;
@@ -8338,7 +8421,10 @@ function teachReplayPanelHtml() {
       <section class="teach-record-preview">
         <div class="teach-flex teach-record-head"><div><h3>${esc(title)}</h3>
             <p class="hint" id="teach-caption">${esc(caption)}</p></div>
-          ${composition?'':`<div class="workspace-actions">${actions([
+          ${composition ? actions([draft
+              ? ['teach-composition-save',tx('命名并保存','Name and save'),!selected.compatible||busy,'primary']
+              : ['teach-composition-copy',tx('编辑副本','Edit a copy'),busy||selected.compatible===false]
+          ]) : `<div class="workspace-actions">${actions([
               ['teach-record',selected?tx('重新示教','New teaching'):tx('开始示教','Start teaching'),!active||busy,selected?'':'primary',recording||playing],
               ['teach-event-live',tx('标记当前路点','Mark current visit'),!recording,'',!recording],
               ['teach-record-stop',tx('结束记录','Stop recording'),!recording,'primary',!recording],
@@ -8444,6 +8530,7 @@ async function teachSafetyConfirm(direction) {
         (previous?.record_id===context.id && previous.plan_id!==reviewed.plan_id ? '<p class="parameter-guidance">'+busyText('计划已重新生成，请核对变更','Plan regenerated; review the changes')+' · '+esc(previous.plan_id)+' → '+esc(reviewed.plan_id)+' · '+esc(previous.duration_s)+' → '+esc(reviewed.duration_s)+' s</p>' : '')+
         (teachTraceNotice?'<p class="parameter-guidance">'+esc(teachTraceNotice)+'</p>':'')+
         '<p>'+busyText('当前设备计划','Connected plan')+' '+esc(reviewed.plan_id)+' · '+esc(reviewed.duration_s)+' s</p>'+
+        (context.record.algorithm?'<p>'+esc(teachPathSummary(context.record))+'</p>':'')+
         '<p>'+esc(context.record.name)+'　'+esc(labels[direction])+'　'+esc(reviewed.options.cycles)+busyText(' 次',' time(s)')+
         '　'+busyText('速度 ','Speed ')+esc(reviewed.options.rate)+'×　'+busyText('计划驻留 ','Planned dwell ')+esc(reviewed.dwell_s ?? 0)+' s</p>'+
         replayEndpointHtml(direction)+'<p>'+busyText('检查整条路径、负载、线缆和周围空间后确认执行','Check the complete path, payload, cables and workspace before starting')+'</p>'+
@@ -8590,16 +8677,32 @@ function wireTeachComposition(call) {
     const copySaved=()=>{
         composition.visits=structuredClone(selected.visits);
         composition.algorithm=selected.algorithm;
+        composition.radius=selected.blend_radius_mm??5;
         composition.editing=true;
     };
     call('teach-composition-copy',()=>update(copySaved));
-    for (const button of document.querySelectorAll('[data-teach-algorithm]')) button.onclick=()=>{
-        if (button.dataset.teachAlgorithm===selected.algorithm) return;
+    if (!selected?.visits) return;
+    const method=teachPathMethod(selected.algorithm);
+    function changeMethod(key,value) {
         update(()=>{
-            if(!selected.draft)copySaved();
-            composition.algorithm=button.dataset.teachAlgorithm;
+            if (!selected.draft) copySaved();
+            if (key==='radius') { composition.radius=value; return; }
+            const next={...method,[key]:value};
+            if (next.path!=='lin' && next.passing==='blend') next.passing='smooth';
+            if (next.timing==='minimum_jerk') next.timing='quintic';
+            if (next.path==='ptp' && next.passing==='smooth') composition.algorithm='smooth';
+            else if (next.path==='ptp' && next.timing==='quintic') composition.algorithm='stop';
+            else composition.algorithm=[next.path,next.passing,next.timing].join(':');
         });
+    }
+    for (const button of document.querySelectorAll('[data-teach-path]')) button.onclick=()=>{
+        if (button.dataset.teachPath!==method.path) changeMethod('path',button.dataset.teachPath);
     };
+    for (const field of document.querySelectorAll('[data-teach-method]')) {
+        const key=field.dataset.teachMethod;
+        if (key==='radius') field.oninput=clearTeachPlanPreview;
+        field.onchange=()=>changeMethod(key,key==='radius'?field.valueAsNumber:field.value);
+    }
     if(!selected?.draft)return;
     const config=state.modelData?.native?.config, choice=$('teach-pose-choice');
     const poses=config?.joint_names?window.workbenchModel.poses(config).items:[];

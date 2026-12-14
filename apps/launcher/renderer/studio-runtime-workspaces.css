@@ -125,7 +125,44 @@
 #page .teach-replay-panel .teach-metrics strong { color:var(--accent-text); font-size:17px; }
 #page .teach-replay-panel :is(.teach-metrics span,#teach-visit-timing) { color:var(--muted); font-size:13px; }
 #page .teach-replay-panel :is(.teach-record-links,.teach-saved-visits) { justify-content:flex-end; }
-#page .teach-replay-panel .teach-pose-picker { justify-content:flex-start; }
+#page .teach-replay-panel .teach-composition { container:teach-editor / inline-size; }
+#page .teach-replay-panel .teach-path-fields {
+  display:grid; grid-template-columns:310px repeat(2,minmax(0,1fr));
+  gap:12px 16px; align-items:end; max-width:900px;
+}
+#page .teach-replay-panel .teach-path-fields:has(.teach-radius) {
+  grid-template-columns:310px repeat(2,minmax(0,1fr)) minmax(114px,.72fr);
+}
+#page .teach-path-selector .teach-choices { padding:3px; gap:3px; }
+#page .teach-path-selector .teach-choices button { white-space:nowrap; min-height:28px; padding:3px 6px; }
+@container teach-editor (max-width:760px) {
+  #page .teach-replay-panel .teach-path-fields { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #page .teach-replay-panel .teach-path-fields:has(.teach-radius) {
+    grid-template-columns:repeat(2,minmax(0,1fr)) minmax(110px,.72fr);
+  }
+  #page .teach-path-fields .teach-path-selector { grid-column:1/-1; }
+  #page .teach-path-selector .teach-choices { width:min(100%,310px); }
+}
+@container teach-editor (max-width:500px) {
+  #page .teach-replay-panel .teach-path-fields:has(.teach-radius) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #page .teach-path-fields .teach-radius { grid-column:1/-1; max-width:184px; }
+  #page .teach-path-selector .teach-choices button { white-space:normal; }
+}
+@container teach-editor (max-width:340px) {
+  #page .teach-replay-panel .teach-path-fields,
+  #page .teach-replay-panel .teach-path-fields:has(.teach-radius) { grid-template-columns:minmax(0,1fr); }
+}
+#page .teach-path-fields > :is(label,div) {
+  display:grid; min-width:0; gap:6px; align-items:center;
+}
+#page .teach-path-fields > :is(label,div) > span { color:var(--muted); font-size:13px; }
+#page .teach-path-fields :is(.studio-select,select,input) { width:100%; min-width:0; }
+#page .teach-path-fields strong { min-height:36px; display:flex; align-items:center; font-weight:500; }
+#page .teach-path-fields .teach-radius { grid-template-columns:minmax(0,1fr) auto; column-gap:8px; }
+#page .teach-path-fields .teach-radius span { grid-column:1/-1; }
+#page .teach-replay-panel .teach-pose-picker {
+  justify-content:flex-start; margin-top:2px; padding-top:14px; border-top:1px solid var(--line);
+}
 #page .teach-replay-panel .teach-pose-picker label { flex:0 1 310px; }
 #page .teach-replay-panel .teach-pose-picker .studio-select { flex:1 1 150px; min-width:0; }
 #page .teach-replay-panel .teach-visits { display:grid; gap:2px; margin:0; padding:0; list-style:none; }
