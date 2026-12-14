@@ -24,6 +24,7 @@ from profiles import Inspector, command_for, config_values, profile_chain_entry,
 from runtime import Supervisor
 from machine import NativeSession
 from model_runtime import ModelRuntime
+from pose_library import pose_library
 from workspace_scene import SceneRuntime
 from persistence import (CalibrationTrajectoryPreview, export_friction_candidate, export_telemetry, export_candidate_urdf, load_model_calibration_summary, list_model_calibration_records, preview_gravity_correction, restore_gravity_correction, save_gravity_correction, update_candidate_urdf_verification, preview as preview_config, save as save_config)
 from profile_library import ProfileLibrary, gravity_sample_review
@@ -596,7 +597,7 @@ def main():
                 request = json.loads(line)
                 method, params = request['method'], request.get('params', {})
                 if not isinstance(params, dict): raise ValueError('params must be an object')
-                if len(line) > 1024 * 1024 and not (method in ('workbench_export', 'calibration_gain_validate_trajectory') and isinstance(params.get('response_window'), dict)):
+                if len(line) > 1024 * 1024 and method != 'pose_library' and not (method in ('workbench_export', 'calibration_gain_validate_trajectory') and isinstance(params.get('response_window'), dict)):
                     raise ValueError('request too large')
                 if method == 'stop' and native.status().get('state') in ('running', 'stopping'):
                     method = 'workbench_stop'
@@ -701,6 +702,8 @@ def main():
                 elif method == 'profile_hardware_import': result = profile_library.hardware_import(config_values(params.get('config', {})), params.get('path', ''), params.get('plugin'))
                 elif method == 'inspect': result = inspector.inspect(params)
                 elif method == 'model': result = model_runtime.model(inspector, params.get('config', params), params.get('positions'))
+                elif method == 'pose_library':
+                    result = pose_library(inspector.inspect_preview(params['config']), ROOT, params)
                 elif method == 'model_preview': result = model_runtime.preview(inspector, params.get('config', params), params.get('positions'))
                 elif method == 'rl_compare':
                     if any(session.status().get('state') in ('running', 'stopping') for session in (native, manager)):

@@ -307,10 +307,15 @@ C++／Python Terminal 退出前要求先失能，可显式执行停放；ROS2 �
 | --- | --- |
 | 应用偏好 | `~/.config/serial-arm/launcher.json` |
 | 安装日志 | `log/unified/` |
+| 姿态库 | Profile 数据目录 `.serialarm/poses.json` |
 | 轨迹 | Profile 数据目录 `.serialarm/teach-replay/` |
 | 检查与验收 | Profile 数据目录 `.serialarm/readiness/` |
 | 会话导出 | Profile 数据目录 `.serialarm/exports/` |
 | 标定任务 | metadata、原始采样、轨迹、结果及 `source/` |
+
+模型查看、模型对照和示教组合共用当前机械臂的姿态库，按 URDF 指纹、关节顺序和工具坐标系区分姿态
+
+打开对应模型时，工作台会自动迁移旧版姿态，写入并回读核对后才清除旧记录，遇到同名但内容不同的姿态会加上编号，保留两份
 
 用「审阅与保存」选择要写入文件的改动，用「审阅本组改动」限定当前组
 

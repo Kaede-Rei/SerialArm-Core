@@ -199,7 +199,7 @@
             <div class="ref-coordinate"><span>TCP</span>${['X','Y','Z'].map(v=>'<span><b>'+v+'</b><output></output></span>').join('')}<small>mm</small></div>
             <div class="ref-editor"><div><label for="refRange" id="refLabel"></label><label class="ref-value"><input id="refAngle" aria-labelledby="refLabel" type="number" step="any"><small></small></label></div><input id="refRange" type="range" step="0.01"></div>
             <button type="button" id="refLegends" data-ref="ghost" data-motion="press" hidden><span></span><output></output></button>
-            <div class="ref-buttons">${button('poses','bookmark',text('本机预览姿态库','Local preview poses'),text('姿态库','Poses'),'button')}
+            <div class="ref-buttons">${button('poses','bookmark',text('当前机械臂的姿态库','Poses for this robot'),text('姿态库','Poses'),'button')}
             ${button('reset','undo-2',text('放弃试调','Discard changes'),text('还原','Reset'))}
             ${button('apply','check',text('仅应用于模型预览','Use in the model preview only'),text('应用姿态','Apply pose'),'button primary')}</div>
             <div id="ref-library" class="ref-library" hidden></div>`;
@@ -438,15 +438,19 @@
                 return;
             }
             function rebuild(){
-                const {key,items:saved}=window.workbenchModel.poses(data.native.config);
+                const library=window.workbenchModel.poses(data.native.config);
                 list.innerHTML=`<div><input maxlength="40" aria-label="${text('姿态名称','Pose name')}" placeholder="${text('姿态名称','Pose name')}"><button type="button" class="button">${text('保存姿态','Save pose')}</button></div>`;
-                list.querySelector('button').onclick=()=>{
+                const save=list.querySelector('button');
+                save.onclick=async()=>{
                     const name=list.querySelector('input').value.trim();
-                    if(!name||!editable())return;
-                    const updated=[{name,q:draft||pose.state.positions},...saved.filter(x=>x.name!==name)].slice(0,20);
-                    try{localStorage.setItem(key,JSON.stringify(updated));rebuild();}catch(error){toast(error,true);}
+                    if(!name||!editable()||!matches())return;
+                    save.disabled=true;
+                    try {
+                        if(await window.workbenchModel.savePose(library,{name,q:(draft||pose.state.positions).slice()})&&matches())rebuild();
+                    } catch(error){toast(error,true);}
+                    finally { save.disabled=false; }
                 };
-                for(const [i,item] of saved.entries()){
+                for(const [i,item] of library.items.entries()){
                     const row=document.createElement('div');
                     row.innerHTML='<button type="button">'+esc(item.name)+'</button>'+button('remove','x',text('删除姿态','Delete pose'),'','button danger icon');
                     row.firstChild.onclick=()=>{window.serialArmStudio.togglePanel(poses,list,false);change(item.q);};

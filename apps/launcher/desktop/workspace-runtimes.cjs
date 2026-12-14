@@ -1,6 +1,6 @@
 'use strict';
 
-const scopedMethods = /^(?:status$|logs$|start$|stop$|input$|resize$|workbench_|readiness(?:$|_)|geometry_|trajectory_|calibration_|model_calibration_)/;
+const scopedMethods = /^(?:status$|logs$|start$|stop$|input$|resize$|workbench_|readiness(?:$|_)|geometry_|pose_library$|trajectory_|calibration_|model_calibration_)/;
 const existingSessionMethods = new Set(['workbench_request', 'workbench_stop', 'input', 'resize', 'stop']);
 
 function hasRuntimeSession(runtime) {

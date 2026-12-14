@@ -18,6 +18,7 @@ OPERATIONS = {
     'workbench_config_preview': '工作台参数预览',
     'profile_editor_save': '机器人配置保存',
     'profile_editor_load': '机器人配置读取',
+    'pose_library': '姿态库读写',
     'geometry_fixed_export_tcp': 'TCP 标定结果导出',
     'model_calibration_export_urdf': '模型候选导出',
     'workbench_request': '机械臂操作',

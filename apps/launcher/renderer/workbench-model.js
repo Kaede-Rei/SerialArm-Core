@@ -47,18 +47,53 @@ window.workbenchModel = (() => {
             ${Number.isFinite(limit?.lower)&&Number.isFinite(limit?.upper) ? row(text('运动范围','Range'),[limit.lower,limit.upper].map(v=>jointDisplayValue(v,joint.name,'position',1)).join(' ~ ')) : ''}
             </div><details class="stage-details"><summary>${text('详细属性','Detailed properties')}</summary>${modelInspectorHtml()}</details>`;
     }
-    function poseKey({joint_names:names,tool_frame:tool,urdf_fingerprint:urdf}) {
-        return 'serialarm-preview-poses:'+JSON.stringify([profileWorkspaceIdentity(),urdf,names,tool]);
+    // Tie a revision to the loaded model, not the transient native preview frame.
+    const libraries=new WeakMap();
+    function poseKey({joint_names:names,tool_frame:tool,urdf_fingerprint:urdf},config=state.config) {
+        return JSON.stringify([profileWorkspaceIdentity(config),urdf,names,tool]);
+    }
+    function poseModel({joint_names,tool_frame,urdf_fingerprint}) {
+        return {joint_names,tool_frame,urdf_fingerprint};
+    }
+    async function loadPoses(data,config) {
+        const model=poseModel(data.native.config),key=poseKey(model,config);
+        const legacyKey='serialarm-preview-poses:'+key;
+        const request={config,model};
+        // Only this upgrade path touches the old browser store. Import is idempotent
+        // and the backend verifies the file before acknowledging the migration.
+        let raw;
+        try { raw=localStorage.getItem(legacyKey); } catch { /* File storage works without browser storage */ }
+        if(raw!=null){
+            try {
+                const result=await api.request('pose_library',{...request,action:'import',items:JSON.parse(raw)});
+                libraries.set(data,{key,...result});
+                if(localStorage.getItem(legacyKey)===raw)localStorage.removeItem(legacyKey);
+                return;
+            } catch(error) {
+                toast(text('旧姿态仍保留在本机，重新加载模型可重试迁移','Previous poses kept locally. Reload the model to retry migration')+' · '+error.message,true);
+            }
+        }
+        try {
+            const result=await api.request('pose_library',request);
+            libraries.set(data,{key,...result});
+        } catch(error) { toast(error,true); }
     }
     function poses(config) {
-        const key=poseKey(config),names=config.joint_names;
-        let items=[];
-        try {
-            const stored=JSON.parse(localStorage.getItem(key)||'[]');
-            if(Array.isArray(stored))items=stored.filter(p=>typeof p?.name==='string'&&Array.isArray(p.q)&&
-                p.q.length===names.length&&p.q.every(Number.isFinite)).slice(0,20);
-        } catch { /* Malformed local drafts should not prevent model inspection */ }
-        return {key,items};
+        const key=poseKey(config),library=libraries.get(state.modelData);
+        return library?.key===key?library:{key,items:[]};
+    }
+    async function savePoses(library,items) {
+        const data=state.modelData;
+        if(profileSelectionLocked()||!data||!library.revision||library!==poses(data.native.config))
+            throw new Error(text('姿态库不可写，请重新加载模型','Pose library unavailable. Reload the model'));
+        const result=await api.request('pose_library',{config:{...state.config},model:poseModel(data.native.config),
+            action:'save',revision:library.revision,items});
+        libraries.set(data,{key:library.key,...result});
+        return data===state.modelData;
+    }
+    function savePose(library,item) {
+        const others=library.items.filter(p=>p.name!==item.name);
+        return savePoses(library,[item,...others].slice(0,Math.max(20,library.items.length)));
     }
     function bindPoseActions(entry,config,index,item,refresh,removeButton) {
         const scope=poseKey(config);
@@ -87,22 +122,27 @@ window.workbenchModel = (() => {
                 input.value=item.name;
                 input.oninput=()=>{error.hidden=true;input.removeAttribute('aria-invalid');};
             }
-            form.onsubmit=event=>{
+            form.onsubmit=async event=>{
                 event.preventDefault();
-                const {key,items}=poses(config),name=input?.value.trim();
-                if(profileSelectionLocked()||!entry.isConnected||key!==scope||JSON.stringify(items[index])!==JSON.stringify(item))
+                const library=poses(config),name=input?.value.trim(),submit=form.querySelector('[type=submit]');
+                if(submit.disabled)return;
+                if(profileSelectionLocked()||!entry.isConnected||library.key!==scope||library.items[index]!==item)
                     return fail(text('姿态库已变更，请关闭后重新选择姿态','The library changed. Close and select the pose again'));
+                const items=library.items.slice();
                 if(deleting)items.splice(index,1);
                 else {
                     if(!name)return fail(text('请输入姿态名称','Enter a pose name'));
                     if(items.some((p,i)=>i!==index&&p.name===name))
                         return fail(text('姿态库里已有这个名称，请换一个','This name is in use. Choose another'));
-                    items[index].name=name;
+                    items[index]={...item,name};
                 }
-                try { localStorage.setItem(key,JSON.stringify(items)); }
-                catch { return fail(text('无法保存改动，请检查本机存储空间','Could not save changes. Check local storage')); }
-                dialog.close();
-                refresh(Math.min(index,items.length-1));
+                submit.disabled=cancel.disabled=true;
+                try {
+                    if(!await savePoses(library,items))return;
+                    if(form.isConnected)dialog.close();
+                    if(entry.isConnected)refresh(Math.min(index,items.length-1));
+                } catch(error) { fail(error.message); }
+                finally { submit.disabled=cancel.disabled=false; }
             };
             showWorkspaceDialog(dialog);
             if(input)input.select();else cancel.focus();
@@ -215,14 +255,15 @@ window.workbenchModel = (() => {
             }
             list.hidden=!items.length;
         };
-        shelf.onsubmit=event=>{
+        let saving=false;
+        shelf.onsubmit=async event=>{
             event.preventDefault();
             const name=input.value.trim(), q=state.modelPositions.slice();
-            if(!name||profileSelectionLocked()||shelf.getAttribute('aria-busy')==='true')return;
+            if(saving||!name||profileSelectionLocked()||shelf.getAttribute('aria-busy')==='true')return;
             if(!same(q,state.modelData.native.state.positions)||!modelView?.drawable()||modelView.container!==$('model-viewport')){
                 toast(text('模型预览完成后才能保存姿态','Wait for the model preview to finish'));return;
             }
-            const {key,items}=poses(config);
+            saving=true;
             try {
                 const canvas=document.createElement('canvas');
                 canvas.width=168;canvas.height=120;
@@ -231,9 +272,11 @@ window.workbenchModel = (() => {
                 if(!modelView.renderOnce())return;
                 canvas.getContext('2d').drawImage(modelView.canvas,(168-width)/2,(120-height)/2,width,height);
                 const preview=canvas.toDataURL('image/webp',.86);
-                localStorage.setItem(key,JSON.stringify([{name,q,preview},...items.filter(item=>item.name!==name)].slice(0,20)));
-                input.value='';populate();
+                if(!await savePose(poses(config),{name,q,preview})||!shelf.isConnected)return;
+                if(input.value.trim()===name)input.value='';
+                populate();
             } catch(error){toast(error,true);}
+            finally { saving=false; }
         };
         grid.addEventListener('input',event=>{
             if(event.target.matches('[data-model-number],[data-model-joint]'))list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
@@ -561,5 +604,5 @@ window.workbenchModel = (() => {
         $('model-pose-preview').querySelector('.model-pose-body').scrollTop=0;
         $('model-joint-number-0')?.focus({preventScroll:true});
     }
-    return {html,layout,objectInfo,bind,attach,poses,bindPoseActions,editPose,previewPending,applyPreviewPositions};
+    return {html,layout,objectInfo,bind,attach,loadPoses,poses,savePose,bindPoseActions,editPose,previewPending,applyPreviewPositions};
 })();

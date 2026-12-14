@@ -3588,6 +3588,11 @@ let modelLoadGeneration = 0;
 function modelSourceKey() {
     return JSON.stringify([state.source,...profileWorkspaceIdentity(),state.config.resource_paths || '']);
 }
+async function requestPreviewModel(config, positions, current) {
+    const data = await api.request('model', {config, positions});
+    if (current()) await window.workbenchModel.loadPoses(data, config);
+    return data;
+}
 async function loadModelData(positions = null) {
     if (!state.info) await inspect();
     if (!state.info?.available?.model) throw new Error(t('modelUnavailable'));
@@ -3596,8 +3601,9 @@ async function loadModelData(positions = null) {
     graphicsState.records.clear(); graphicsState.current = null;
     state.modelData = null; state.modelLoading = true;
     try {
-        const data = await api.request('model', {config, positions: positions || undefined});
-        if (generation !== modelLoadGeneration || source !== modelSourceKey() || identity !== JSON.stringify(state.modelIdentity)) return null;
+        const current = () => generation === modelLoadGeneration && source === modelSourceKey() && identity === JSON.stringify(state.modelIdentity);
+        const data = await requestPreviewModel(config, positions || undefined, current);
+        if (!current()) return null;
         state.modelData = data; state.modelPreviewSourceKey = source;
         state.modelPositions = data.native.state.positions.slice();
         if ($('model-rl-check')) refreshRlComparison();
@@ -3881,10 +3887,11 @@ async function retryModelPreview() {
     try {
         if (reloadModel) {
             const description = page === 'description';
-            const payload = await api.request(description ? 'description_inspect' : 'model', description
-                ? {source: state.descriptionDraft.source, model_relative: state.descriptionDraft.model_relative || ''}
-                : {config: state.config, positions: state.modelPositions.slice()});
-            if (graphicsState.current !== record || state.page !== page || state.workbenchEpoch !== epoch) return;
+            const current = () => graphicsState.current === record && state.page === page && state.workbenchEpoch === epoch;
+            const payload = description
+                ? await api.request('description_inspect', {source: state.descriptionDraft.source, model_relative: state.descriptionDraft.model_relative || ''})
+                : await requestPreviewModel({...state.config}, state.modelPositions.slice(), current);
+            if (!current()) return;
             if (description) state.descriptionAnalysis = payload;
             else state.modelData = payload;
             // Keep the camera, layers and selection when retrying the same preview.

@@ -68,6 +68,7 @@ function fixtureApi(){
    if(name==='geometry_repeat_status')return {supported:false,reason:'Read-only fixture'};
    if(name==='model'){if(flags.modelError)throw Error('Fixture native model load failure');return {...structuredClone(data.model),profile:arg.config.profile};}
    if(name==='model_preview')return ipcRenderer.invoke('fixture-model-preview',arg.positions);
+   if(name==='pose_library')return ipcRenderer.invoke('fixture-pose-library',arg);
    if(name==='scene_configure'){
     while(flags.holdScene)await new Promise(resolve=>setTimeout(resolve,10));
     if(flags.sceneError)throw Error('Fixture scene configuration failure');
@@ -119,6 +120,10 @@ async function verifyLifecycle(workbenchModelOnly=false){
  const goto=async page=>{await navigate(page);await mountCurrentPreview();await settle();};
  const clickStudioRoute=async route=>{await studioNavigate(route);await settlePreview();};
  const total=s=>Object.values(s.reads).reduce((a,b)=>a+b,0);
+ const cfg=studioUiData.model.native.config;
+ const oldKey='serialarm-preview-poses:'+JSON.stringify([['',studioUiData.editor.profile],cfg.urdf_fingerprint,cfg.joint_names,cfg.tool_frame]);
+ const zeroName='Offline zero pose';
+ if(workbenchModelOnly)localStorage.setItem(oldKey,JSON.stringify([{name:zeroName,q:cfg.joint_names.map(()=>0)}]));
  const promise=blockingOperation('Opening Profile...',()=>openLibraryEntry('first'));
  await new Promise(r=>setTimeout(r,45));
  let value={visible:!document.querySelector('#operation-overlay').hidden,text:document.querySelector('#operation-message').textContent};
@@ -419,8 +424,10 @@ async function verifyLifecycle(workbenchModelOnly=false){
   const previewReady=()=>!previewInFlight&&!previewDirty&&!previewFrame&&shelf.getAttribute('aria-busy')==='false';
   check(find('#model-pose-preview').open&&field.clientWidth>0&&state.modelPositions.every(q=>q===0),'Offline zero pose is editable');
   const config=state.modelData.native.config;
-  const zeroName='Offline zero pose';
+  check(localStorage.getItem(oldKey)===null&&workbenchModel.poses(config).items[0]?.name===zeroName,
+    'Legacy shelf imported before the first model render');
   shelf.querySelector('input').value=zeroName;shelf.requestSubmit();
+  await wait(()=>workbenchModel.poses(config).items[0]?.preview,'save thumbnail');
   const {items,key}=workbenchModel.poses(config);
   check(items[0]?.name===zeroName&&items[0].q.every(q=>q===0)&&items[0].preview?.startsWith('data:image/webp;base64,'),
    'Offline zero pose saves native coordinates and a thumbnail from the active canvas');
@@ -430,12 +437,14 @@ async function verifyLifecycle(workbenchModelOnly=false){
    return find('.pose-menu:popover-open');
   };
   shelf.querySelector('input').value='Extra pose';shelf.requestSubmit();
+  await wait(()=>workbenchModel.poses(config).items.length===2,'save second pose');
   poseMenu().querySelector('button').click();
   const rename=find('#pose-rename');
   rename.value=zeroName;rename.form.requestSubmit();
   check(!find('#pose-error').hidden&&workbenchModel.poses(config).items.length===2,'Duplicate name never replaces another pose');
   const beforeRename=workbenchModel.poses(config).items[0];
   rename.value='  Renamed  ';rename.form.requestSubmit();
+  await wait(()=>!find('#confirm-dialog').open,'rename pose');
   check(JSON.stringify(workbenchModel.poses(config).items[0])===JSON.stringify({...beforeRename,name:'Renamed'}),
     'Rename preserves thumbnail and coordinates');
   poseMenu().querySelector('.danger').click();
@@ -443,7 +452,12 @@ async function verifyLifecycle(workbenchModelOnly=false){
   check(workbenchModel.poses(config).items.length===2,'Cancelling leaves both poses intact');
   poseMenu().querySelector('.danger').click();
   find('#confirm-dialog [type=submit]').click();
+  await wait(()=>!find('#confirm-dialog').open,'delete pose');
   check(JSON.stringify(workbenchModel.poses(config).items)===JSON.stringify(items),'Deletion only removes the confirmed pose');
+  const {urdf_fingerprint,joint_names,tool_frame}=config;
+  const stored=await api.request('pose_library',{config:state.config,model:{urdf_fingerprint,joint_names,tool_frame}});
+  check(JSON.stringify(stored.items)===JSON.stringify(items)&&localStorage.getItem(oldKey)===null,
+    'A new reader sees only the remaining disk pose and the legacy key stays absent');
   field.parentElement.querySelector('.stage-step:last-child').click();
   check(Number(field.value)===1&&state.modelPositions[0]>0&&shelf.querySelector('[type="submit"]').disabled,
    'Joint step updates the editor and blocks a stale thumbnail while the preview is pending');
@@ -727,6 +741,22 @@ async function verifyLifecycle(workbenchModelOnly=false){
    heartbeat(false);
    const stats=await serialArm.fixtureStats();
    check(!stats.calls.some(c=>/command|enable|move|start_session/.test(c.name)),'No hardware actions while previewing the connected fixture');
+  }else{
+   await serialArm.fixtureViewport({width:1700,height:1040});
+   state.commissioningContext=null;
+   state.workbenchTab='control';await goto('workbench');await settlePreview();
+   click('[data-ref="poses"]');
+   const library=find('#ref-library');
+   check(library.children[1]?.firstChild.textContent===zeroName,'Reference panel reads the model shelf');
+   library.querySelector('input').value='Reference pose';
+   library.querySelector('button').click();
+   await wait(()=>workbenchModel.poses(config).items.length===2,'reference pose save');
+   const editor=document.createElement('div');
+   editor.innerHTML=teachCompositionHtml({draft:true,visits:[],algorithm:'stop'},false);
+   const names=[...editor.querySelectorAll('#teach-pose-choice option')].map(option=>option.textContent);
+   check(names.join('|')==='Reference pose|'+zeroName,'Teach composition reads both sources in the same order');
+   await goto('model');
+   check(find('.stage-poses button')?.title==='Reference pose','Reference pose returns to the model shelf');
   }
   const stats=await serialArm.fixtureStats();
   check(JSON.stringify(stats.reads)===JSON.stringify(initial.reads)&&stats.calls.filter(c=>c.name==='model_preview').length>=2,
@@ -736,6 +766,21 @@ async function verifyLifecycle(workbenchModelOnly=false){
  function positionsZero(){return studioUiData.editor.joint_names.map(()=>0);}
 }
 app.whenReady().then(async()=>{
+ const poseRoot=fs.mkdtempSync(path.join(fixture.directory,'pose-store-'));
+ ipcMain.handle('fixture-pose-library',(_event,params)=>{
+  const result=spawnSync(backend.python,['-B','-c',`
+import json, sys
+from pathlib import Path
+from pose_library import pose_library
+root = Path(sys.argv[1])
+params, model = json.load(sys.stdin)
+info = dict(profile=params['config']['profile'], profile_file=root/'profiles.yaml', model_identity=model)
+print(json.dumps(pose_library(info, root, params)))
+`,poseRoot],{cwd:path.join(launcher,'backend'),env:backend.env,encoding:'utf8',timeout:10000,
+    input:JSON.stringify([params,data.model.native.config])});
+  if(result.status!==0)throw Error(result.stderr);
+  return JSON.parse(result.stdout);
+ });
  const win=new BrowserWindow({width:1200,height:900,frame:false,show:true,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
  ipcMain.handle('fixture-model-pointer',(_event,type,x,y)=>{
   win.webContents.sendInputEvent({type,x,y,button:'left',clickCount:1,modifiers:type==='mouseMove'?['leftButtonDown']:[]});
