@@ -226,7 +226,7 @@ serial_arm_enable_warnings(serial_arm_dynamics)
 list(APPEND SERIAL_ARM_INSTALL_TARGETS serial_arm_dynamics)
 
 # Both the offline model probe and the control cycle evaluate this Core plan.
-add_library(serial_arm_teach_plan src/trajectory/plan.cpp)
+add_library(serial_arm_teach_plan src/trajectory/plan.cpp src/trajectory/waypoint_path.cpp)
 add_library(serial_arm::teach_plan ALIAS serial_arm_teach_plan)
 set_target_properties(serial_arm_teach_plan PROPERTIES EXPORT_NAME teach_plan)
 target_link_libraries(serial_arm_teach_plan PUBLIC serial_arm_dynamics serial_arm_config)

@@ -23,14 +23,15 @@ struct Boundary {
 struct PlanVisit {
     std::size_t source_index{};
     double time_s{}, dwell_s{};
-    bool stop{};
+    bool stop{}, rounded{};
 };
 
 struct ReplayPlan {
     struct Data;
     std::shared_ptr<const Data> data;
     std::string id, source, tool_frame, timing_policy, algorithm, time_source;
-    double rate{1}, base_motion_s{};
+    double rate{1}, base_motion_s{}, blend_radius_mm{};
+    bool cartesian_checked{};
     Eigen::Isometry3d tool_offset{Eigen::Isometry3d::Identity()};
     // Absolute timestamps in first-pass order, including holds and both endpoints.
     std::vector<double> trace_knots;

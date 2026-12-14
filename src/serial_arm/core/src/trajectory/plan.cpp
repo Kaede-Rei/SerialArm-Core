@@ -5,6 +5,7 @@
 #include "polynomial.hpp"
 #include "feed_law.hpp"
 #include "minimum_jerk.hpp"
+#include "waypoint_path.hpp"
 
 #include <filesystem>
 #include <fstream>
@@ -542,21 +543,6 @@ double time_scale(const Measures &m, const Constraint &c) {
     }
     return scale;
 }
-Eigen::MatrixXd tcp_jacobian(Dynamics &model, const GeometryOptions &geo) {
-    // The Jacobian uses world-aligned axes, the TCP offset uses tool axes.
-    const auto world = model.get_frame_pose("universe");
-    const auto base = model.get_frame_jacobian(model.get_info().base_frame);
-    require(bool(world) && bool(base), "missing base/world transform for TCP speed");
-    const auto &pose = model.get_tool_pose();
-    const Eigen::Vector3d offset = pose.linear() * geo.tool_offset.translation();
-    const auto &j = model.get_tool_jacobian();
-    Eigen::MatrixXd trans = world->linear() * (j.topRows(3) - base->topRows(3));
-    for (Eigen::Index i = 0; i < trans.cols(); ++i) {
-        trans.col(i) += (world->linear() * j.col(i).tail<3>()).cross(offset) -
-                        (world->linear() * base->col(i).tail<3>()).cross(pose.translation() + offset);
-    }
-    return trans;
-}
 void sample_model(Measures &m, const State &st, Dynamics &model, const RobotCfg &cfg, const Constraint &c) {
     const auto n = st.q.size();
     const JointVector zero(n);
@@ -586,7 +572,7 @@ void sample_model(Measures &m, const State &st, Dynamics &model, const RobotCfg 
     }
     if (!c.tcp_speed && !c.normal_acc)
         return;
-    const auto J = tcp_jacobian(model, c.geo);
+    const auto J = waypoints::jacobian(model, c.geo, false);
     const Eigen::Map<const Eigen::VectorXd> v(st.v.data(), n), a(st.a.data(), n);
     const Eigen::Vector3d velocity = J * v;
     const double speed = velocity.norm();
@@ -598,7 +584,7 @@ void sample_model(Measures &m, const State &st, Dynamics &model, const RobotCfg 
             for (std::size_t j = 0; j < n; ++j)
                 q[j] += dt * st.v[j];
             require(bool(model.update_state({q, zero, zero}, zero)), "TCP acceleration FK failed");
-            return tcp_jacobian(model, c.geo);
+            return waypoints::jacobian(model, c.geo, false);
         };
         const auto plus = shifted(h), minus = shifted(-h);
         const Eigen::Vector3d acc = J * a + ((plus - minus) / (2 * h)) * v;
@@ -730,6 +716,48 @@ void update_report(GeometryReport &dst, const GeometryReport &src) {
     dst.joint_ratio = std::max(dst.joint_ratio, src.joint_ratio);
     dst.position_bound_m = std::max(dst.position_bound_m, src.position_bound_m);
     dst.orientation_bound_rad = std::max(dst.orientation_bound_rad, src.orientation_bound_rad);
+}
+
+// Fit in normalized time. Sampling and FK verification happen before the
+// existing common retimer, which scales every cell of this block together.
+Block shaped_block(const waypoints::Method &method, const waypoints::Path &path,
+                   const teach_record::Rows &rows, std::size_t first, Dynamics &model,
+                   const GeometryOptions &g, GeometryReport &report) {
+    for (unsigned refinement : {1u, 2u, 4u, 8u}) {
+        auto samples = waypoints::sample(method, path, first, rows, model, g, refinement);
+        auto &r = samples.knots;
+        if (method.path != "ptp")
+            minimum_jerk(r);
+        auto block = timed_block(r, 0, r.positions.size() - 1);
+        block.first = first;
+        block.last = first + rows.size() - 1;
+        for (auto mark : samples.marks)
+            block.sample_times.push_back(r.times_s[mark]);
+        GeometryReport trial;
+        bool valid = true;
+        std::size_t visit = 0;
+        for (std::size_t k = 0; valid && k < block.cells.size(); ++k) {
+            auto &cell = block.cells[k];
+            cell.first = first + visit;
+            if (method.path != "ptp")
+                for (unsigned j = 0; j < 3; ++j) {
+                    auto q = cell.at(.25 * (j + 1), r.times_s[k + 1] - r.times_s[k]).q;
+                    if (!waypoints::check(samples.checks[3 * k + j], q, model, g, trial)) {
+                        valid = false;
+                        break;
+                    }
+                }
+            if (k + 1 == samples.marks[visit + 1])
+                ++visit;
+            cell.last = first + visit;
+        }
+        if (valid) {
+            update_report(report, trial);
+            stretch(block, .05);
+            return block;
+        }
+    }
+    throw std::runtime_error("TCP path tolerance exceeded at waypoint " + std::to_string(first + 1));
 }
 
 // Accumulate tool-local twist about the declared cutter z axis in source order.
@@ -881,12 +909,18 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
     const auto algorithm = o["algorithm"].as<std::string>(input.algorithm);
     require(input.algorithm.empty() || !algorithm.empty(), "missing waypoint algorithm");
     const bool composed = !algorithm.empty();
-    require(!composed || (input.input_type == "waypoints" && (algorithm == "stop" || algorithm == "smooth") &&
-                          !o["feed"] && !contact), "invalid waypoint algorithm or source");
+    const double radius = o["blend_radius_mm"] ? o["blend_radius_mm"].as<double>() : input.blend_radius_mm;
+    const auto method = waypoints::parse(algorithm, radius);
+    require(input.algorithm.empty() || (input.algorithm == algorithm && input.blend_radius_mm == radius),
+            "saved waypoint method mismatch");
+    require(!composed || (input.input_type == "waypoints" && !o["feed"] && !contact),
+            "invalid waypoint algorithm or source");
     plan->strict = strict;
     plan->timing_policy = policy;
     plan->time_source = input.time_source;
     plan->algorithm = algorithm;
+    plan->blend_radius_mm = radius;
+    plan->cartesian_checked = method.path != "ptp";
     plan->rate = rate;
     plan->tool_offset = c.geo.tool_offset;
     if (recorded) {
@@ -1079,12 +1113,16 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
         require(std::any_of(q.begin(), q.end(), [&](const auto &row) { return row != q.front(); }),
                 "waypoint sequence has no motion");
         for (std::size_t i = 1; i < count; ++i) {
-            if (algorithm == "stop" || q[i] == q[i - 1] || (i + 1 < count && q[i - 1] == q[i + 1]))
+            if (method.passing == "stop" || q[i] == q[i - 1] || (i + 1 < count && q[i - 1] == q[i + 1]))
                 cuts.insert(i);
             if (q[i] == q[i - 1])
                 cuts.insert(i - 1);
         }
     }
+    if (plan->cartesian_checked)
+        for (const auto &e : events)
+            require(e.first == e.last && e.type != "remove_pause", "invalid Cartesian waypoint event");
+    const auto path = waypoints::geometry(method, q, model, c.geo, cuts);
     // A retained hold can contain operator point marks. Keep their source visit
     // order while subdividing the existing stationary time, including on return.
     std::map<std::size_t, std::vector<Event>> hold_marks;
@@ -1132,6 +1170,7 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
         double dwell{};
     };
     std::vector<Part> parts;
+    std::size_t cartesian_cells = 0;
     for (auto it = cuts.begin(); it != cuts.end(); ++it) {
         const auto first = *it;
         if (auto e = stops.find(first); e != stops.end()) {
@@ -1169,6 +1208,13 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
                 GeometryReport report;
                 *block = recorded_block(rows, times, anchors, first, model, c.geo, report);
                 update_report(plan->geometry, report);
+            } else if (composed && algorithm != "stop" && algorithm != "smooth") {
+                *block = shaped_block(method, path, rows, first, model, c.geo, plan->geometry);
+                if (plan->cartesian_checked) {
+                    cartesian_cells += block->cells.size();
+                    require(cartesian_cells <= 65536, "Cartesian sampling limit exceeded");
+                }
+                times = block->sample_times;
             } else if (composed) {
                 *block = waypoint_block(rows, first, c, algorithm == "smooth");
                 times.push_back(0);
@@ -1349,7 +1395,8 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
         plan->visits.resize(count);
         for (std::size_t i = 0; i < count; ++i) {
             const std::size_t index = passes.first_reverse ? count - 1 - i : i;
-            plan->visits[i] = {index, -1., 0., cuts.count(index) != 0};
+            plan->visits[i] = {index, -1., 0., cuts.count(index) != 0,
+                               !path.rounded.empty() && path.rounded[index]};
         }
     }
     auto visit = [&](std::size_t index, double t, double dwell = 0.) {
@@ -1364,13 +1411,19 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
         if (span.pass)
             break;
         if (span.block) {
+            const auto &marks = span.block->sample_times;
+            if (composed)
+                for (std::size_t j = 0; j < marks.size(); ++j)
+                    visit(span.block->first + j, span.reverse ? span.end - marks[j] : span.begin + marks[j]);
             const auto &cells = span.block->cells;
             for (std::size_t k = 0; k < cells.size(); ++k) {
                 const auto i = span.reverse ? cells.size() - 1 - k : k;
                 const auto &cell = cells[i];
                 const double end = span.reverse ? span.end - (i ? cells[i - 1].end : 0.) : span.begin + cell.end;
-                visit(span.reverse ? cell.last : cell.first, plan->trace_knots.back());
-                visit(span.reverse ? cell.first : cell.last, end);
+                if (marks.empty()) {
+                    visit(span.reverse ? cell.last : cell.first, plan->trace_knots.back());
+                    visit(span.reverse ? cell.first : cell.last, end);
+                }
                 plan->trace_knots.push_back(end);
             }
         } else {
@@ -1390,6 +1443,8 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
     hash.str("rhythm-quintic-v2");
     hash.str(plan->timing_policy);
     hash.str(plan->algorithm);
+    if (radius > 0)
+        hash.vector({radius});
     if (o["execution_identity"])
         hash.str(o["execution_identity"].as<std::string>());
     hash.str(input.input_type);
@@ -1555,16 +1610,18 @@ std::string summary_json(const ReplayPlan &p) {
         << ",\"motion_s\":" << p.motion_s << ",\"dwell_s\":" << p.dwell_s << ",\"source\":" << quoted(p.source)
         << ",\"rate\":" << p.rate << ",\"base_motion_s\":" << p.base_motion_s
         << ",\"time_source\":" << quoted(p.time_source) << ",\"timing_policy\":" << quoted(p.timing_policy)
-        << ",\"algorithm\":" << quoted(p.algorithm) << ",\"visits\":[";
+        << ",\"algorithm\":" << quoted(p.algorithm) << ",\"blend_radius_mm\":" << p.blend_radius_mm
+        << ",\"visits\":[";
     for (std::size_t i = 0; i < p.visits.size(); ++i) {
         const auto &v = p.visits[i];
         if (i)
             out << ',';
         out << "{\"source_index\":" << v.source_index << ",\"time_s\":" << v.time_s
-            << ",\"stop\":" << v.stop << ",\"dwell_s\":" << v.dwell_s << "}";
+            << ",\"stop\":" << v.stop << ",\"rounded\":" << v.rounded << ",\"dwell_s\":" << v.dwell_s << "}";
     }
     out << "]" << ",\"strict\":" << p.strict << ",\"diagnostics\":{"
         << "\"tool_frame\":" << quoted(p.tool_frame) << ",\"tcp_offset_applied\":" << p.tcp_offset_applied
+        << ",\"cartesian_checked\":" << p.cartesian_checked
         << ",\"geometric_error_evaluated\":" << (!p.strict && p.algorithm.empty()) << ",\"roll_checked\":" << p.roll_checked
         << ",\"sampled_roll_error_rad\":" << p.roll_error_rad << ","
         << "\"joint_max_error_ratio\":" << p.geometry.joint_ratio

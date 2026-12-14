@@ -36,6 +36,7 @@ struct Record {
     std::vector<Timing> timing;
     double sample_dt{0.02};
     std::string algorithm;
+    double blend_radius_mm{};
 };
 inline constexpr std::size_t max_samples = 300000;
 inline void require(bool condition, const std::string& message) {
@@ -164,7 +165,8 @@ inline Record read_record(const std::filesystem::path& csv_path,const std::files
         r.input_type=meta["input_type"].as<std::string>();
         if(r.input_type=="waypoints" && meta["visits"]) {
             r.algorithm=meta["algorithm"].as<std::string>("");
-            require(r.algorithm=="stop" || r.algorithm=="smooth","invalid saved waypoint algorithm");
+            require(!r.algorithm.empty(),"invalid saved waypoint algorithm");
+            if (meta["blend_radius_mm"]) r.blend_radius_mm=meta["blend_radius_mm"].as<double>();
         }
         const auto filename=r.input_type=="teaching"?"trajectory.csv":r.input_type=="waypoints"?"waypoints.csv":r.input_type=="timed"?"timed.csv":"";
         require(*filename && meta["data_file"].as<std::string>()==filename && csv_path.filename()==filename,"trajectory manifest type/file mismatch");
