@@ -1,12 +1,12 @@
 /* Rose actions, apricot work surfaces and separate chart / hardware semantics. */
 html:root[data-theme]:is(.dark,.light){
- --rose:#e8a9c251;--amber:#f2ad7724;--canvas:#fff8f3;
+ --rose:#e8a9c251;--amber:#ff927326;--canvas:#fff9f7;
  --brand-solid:#965a70;--brand-foreground:#874660;--brand-surface:#f2e5ea;
  --brand-border:#d6adbd;--focus-ring:#bd7891;--solid-foreground:#fff;
  --brand-hover:#81455e;--page-bg:#fff9f3;--surface:#fffdf9;
- --soft:#fff5ec;--tune:#fff0e6;--sidebar:#fff7ef;--ink:#38232f;
+ --soft:#fff4f0;--tune:var(--bg-subtle-2);--sidebar:#fff7ef;--ink:#38232f;
  --second:#654437;--muted:#76523e;--line:#90554438;
- --divide:#944e3724;--rail:#f4dccd;--hover:#f8e7de;
+ --divide:#944e3724;--rail:#f6d7cd;--hover:var(--peach-hover);
  --float:#fffdf9f5;--sky:var(--viz-canvas);--success:#236e4a;
  --danger:#b33930;--shadow:0 1px 2px #4c303108,0 4px 12px #35233108;--pop-shadow:0 2px 4px #4122210b,0 13px 42px #21172024;
  --out:var(--motion-ease);--spring:linear(0,.34 9%,.8 18%,1.07 27%,1.13 36%,1.08 45%,1.018 57%,.986 70%,.995 85%,1);--window-gap:13px;
@@ -14,13 +14,13 @@ html:root[data-theme]:is(.dark,.light){
  --card-shadow:0 0 0 .7px #57333c12,inset 0 0 0 1px #ffffff69,0 2px 7px #432c3206;--brand-active:#71364e;
 }
 html:root.dark[data-theme=dark]{
- --rose:#77405d59;--amber:#ad694922;--canvas:#2a1d23;
+ --rose:#77405d59;--amber:#e36c5722;--canvas:#2a1d23;
  --brand-solid:#e6abbf;--brand-foreground:#f1bed0;--brand-surface:#503041;
  --brand-border:#895f73;--focus-ring:#e0aabf;--solid-foreground:#371625;
  --brand-hover:#e6b8c8;--page-bg:#24191f;--surface:#312127;
  --soft:#33242a;--tune:#3b2929;--sidebar:#2a1c22;--ink:#fff4ec;
  --second:#f4d5c0;--muted:#ecc4a4;--line:#edb2944a;
- --divide:#f6c1a127;--rail:#5d3b38;--hover:#523336;
+ --divide:#f6c1a127;--rail:#5d3b38;--hover:var(--peach-hover);
  --float:#312127fa;--sky:var(--viz-canvas);--success:#8adbb5;
  --danger:#ff9383;--shadow:0 2px 6px #0c0a0e16;--pop-shadow:0 16px 50px #0006;
  --horizon:#402929;--edge:#efb48e38;--paper:#40283299;
@@ -34,7 +34,10 @@ body::before{background:
 #railbody{padding-inline:13px 4px}
 #studio-navigation .group{margin:20px 9px 7px;letter-spacing:.07em;font-size:12px}
 #studio-navigation .tree-line{display:flex;align-items:center;margin:2px 0;border-radius:8px;transition:background-color .17s var(--out),color .17s var(--out)}
-#studio-navigation .tree-line:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+@media (hover:hover) and (pointer:fine) {
+ #studio-navigation .tree-line:not(.active):hover{background:var(--nav-hover-bg)}
+ #studio-navigation #railbody .tree-line:hover button.tree-label{background:transparent}
+}
 #studio-navigation .tree-line button{margin:0;min-height:32px;height:35px;line-height:1.35}
 #studio-navigation .tree-line button.tree-label{flex:1 1 0;gap:9px;padding:0 6px 0 10px;background:none;min-width:0}
 #studio-navigation .in-path button.tree-label{font-weight:550}
@@ -91,7 +94,7 @@ html[data-theme] dialog{background:var(--surface);color:var(--ink)}
 html[data-theme] .button.primary{background:var(--brand-solid);color:var(--solid-foreground);border-color:transparent}
 html[data-theme] .button.primary:enabled:hover{background:var(--brand-hover)}
 html[data-theme] .button.primary:enabled:active{background:var(--brand-active)}
-#studio-navigation .tree-line button.tree-label:enabled:active{background:var(--nav-active-pressed)}
+#studio-navigation .tree-line:not(.active):has(> .tree-label:enabled:active){background:var(--nav-active-pressed)}
 html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px solid var(--focus-ring);outline-offset:1px}
 :is(#bar,#tabs,#studio-navigation,.wb-menu,#wb-search) button{
  -webkit-app-region:no-drag;display:inline-flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--ink);cursor:pointer;min-width:0;
@@ -263,7 +266,7 @@ html[data-theme] :is(button,input,select,textarea):focus-visible{outline:2px sol
 #studio-navigation #railbody .tree-children .tree-label{min-height:32px}
 #studio-navigation .tree-line .tree-label svg{flex:none}
 #studio-navigation .tree-line .tree-label:disabled{opacity:.58;cursor:default}
-#studio-navigation .tree-line .tree-expander:enabled:hover{background:var(--brand-surface);color:var(--brand-foreground)}
+#studio-navigation .tree-line .tree-expander:enabled:hover{background:var(--paper);color:var(--brand-foreground)}
 #studio-navigation .tree-expander[aria-disabled=true]{visibility:hidden}
 #page .studio-catalog .studio-catalog-entry { position:relative; transition:background-color .14s var(--out),color .14s var(--out) }
 #page .studio-catalog-entry::before{content:"";position:absolute;top:0;left:14px;right:14px;background:var(--divide);height:1px;pointer-events:none}

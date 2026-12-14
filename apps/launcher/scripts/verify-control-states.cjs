@@ -32,8 +32,15 @@ app.whenReady().then(async () => {
     const press = async selector => { const point = await move(selector, false); win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(160); return point; };
     const release = async point => { win.webContents.sendInputEvent({ type: 'mouseMove', x: 0, y: 0 }); win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: 0, y: 0 }); await js('getSelection()?.removeAllRanges()'); await settle(); };
     const geometry = () => js(`(()=>{const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};},title=document.querySelector('#profile-guide-title'),status=document.querySelector('.profile-guide-count'),settings=document.querySelector('.profile-settings');return {width:innerWidth,height:innerHeight,rootWidth:document.documentElement.scrollWidth,bodyOverflow:document.querySelector('.studio-page-body').scrollWidth>document.querySelector('.studio-page-body').clientWidth+1,settings:box(settings),editor:box(document.querySelector('.setup-main')),model:box(document.querySelector('.profile-model-fields')),head:box(document.querySelector('.profile-page-head .page-heading')),title:box(title),status:box(status),tools:[...document.querySelectorAll('.profile-disclosure-trigger')].map(n=>({id:n.id,...box(n)})),first:box(document.querySelector('.setup-main input:not(:disabled):not([type=checkbox]),.setup-main select:not(:disabled)')),grids:[...document.querySelectorAll('.setup-main .parameter-fields')].filter(n=>n.getBoundingClientRect().width).map(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),paths:[...document.querySelectorAll('.parameter-field-wide')].filter(n=>n.parentElement.matches('.parameter-fields')).map(n=>({field:box(n),grid:box(n.parentElement)}))};})()`);
+    const luminance = rgb => rgb.reduce((sum, value, i) => {
+        const c = value / 255;
+        return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
     for (const [width, height, theme, language] of [[1300, 900, 'light', 'zh-CN'], [1000, 720, 'light', 'zh-CN'], [2400, 1100, 'light', 'en'], [1300, 900, 'dark', 'en'], [1000, 720, 'dark', 'en'], [2400, 1100, 'dark', 'zh-CN']]) {
         win.setContentSize(width, height); await set('parameters-model', theme, language);
+        const count = await style('.button.primary [data-profile-change-count]');
+        const ink = luminance(count.colorRgb), fill = luminance(count.backgroundRgb);
+        check((Math.max(ink, fill) + 0.05) / (Math.min(ink, fill) + 0.05) >= 4.5, 'Review count contrast ' + theme);
         const initial = await geometry(); check(initial.rootWidth <= width && !initial.bodyOverflow, 'No outer overflow ' + [width, theme, language]);
         // The workspace spans the page, while the model editor owns the reading width
         check(Math.abs(initial.model.width - Math.min(initial.editor.width, 1120)) < 1, 'Model fields use the available width up to 1120 px ' + [width, theme, language]);
@@ -87,7 +94,7 @@ app.whenReady().then(async () => {
         win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(170);
         const pressed = await style(checkbox), pressedPixels = await bitmap(checkbox); await shot(`checkbox-${checked ? 'checked' : 'unchecked'}-pressed`); await release(point);
         check(normal.background === (checked ? 'rgb(150, 90, 112)' : 'rgb(255, 253, 249)'), 'Checkbox default fill ' + checked);
-        check(hover.background === (checked ? 'rgb(129, 69, 94)' : 'rgb(248, 231, 222)'), 'Label hover reaches checkbox interior ' + checked);
+        check(hover.background === (checked ? 'rgb(129, 69, 94)' : 'rgb(255, 219, 206)'), 'Label hover reaches checkbox interior ' + checked);
         check(pressed.background === (checked ? 'rgb(113, 54, 78)' : 'rgb(242, 229, 234)'), 'Label pressed reaches checkbox interior ' + checked);
         if (checked) check(pixels.white >= 5 && pixels.accent >= 50 && hoverPixels.white >= 5 && hoverPixels.hover >= 50 && pressedPixels.white >= 5 && pressedPixels.pressed >= 50, 'Rendered checkbox has white tick with the three exact rose fills');
         report.controls.push({ component: 'checkbox', checked, normal, hover, pressed, pixels, hoverPixels, pressedPixels });
@@ -108,7 +115,7 @@ app.whenReady().then(async () => {
         report.controls.push({ component: 'selection-card', selected, normal, hover, pressed });
     }
     await set('parameters-model');
-    for (const [component, selector] of [['primary', '.button.primary[data-profile-review]'], ['secondary', '#profile-reload'], ['navigation', '.nav-item:not(.active)'], ['navigation-selected', '.nav-item.active'], ['disclosure', '.setup-main details > summary']]) {
+    for (const [component, selector] of [['primary', '.button.primary[data-profile-review]'], ['secondary', '#profile-reload'], ['navigation', '.tree-line:not(.active):has(> .nav-item:enabled)'], ['navigation-selected', '.nav-item.active'], ['disclosure', '.setup-main details > summary']]) {
         await locate(selector); await resetPointer(); const normal = await style(selector); await move(selector, false); const hover = await style(selector), point = await press(selector), pressed = await style(selector); await shot(component + '-pressed'); await release(point); report.controls.push({ component, normal, hover, pressed });
         if (['secondary', 'navigation', 'disclosure'].includes(component)) check(hover.backgroundRgb.join() !== pressed.backgroundRgb.join(), component + ' has distinct hover and pressed');
         if (component === 'primary') check(normal.color === 'rgb(255, 255, 255)' && hover.background === 'rgb(129, 69, 94)' && pressed.background === 'rgb(113, 54, 78)', 'Primary uses approved fill and white ink in all states');

@@ -397,7 +397,11 @@
 @media(max-width:900px){.response-quick-fields{grid-template-columns:minmax(0,1fr)}.response-record-item{align-items:flex-start;gap:12px}.response-record-item>span:last-child{max-width:120px;white-space:normal}}
 @media(prefers-reduced-motion:reduce){.response-workspace-tabs>button,.response-record-item{transition:none}}
 .profile-header-actions { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:8px; }
-.profile-header-actions [data-profile-change-count] { background:color-mix(in srgb,currentColor 18%,transparent); color:inherit; }
+.button.primary [data-profile-change-count] {
+  background:var(--solid-foreground);
+  color:var(--brand-foreground);
+  font-weight:650;
+}
 .profile-center .parameter-field { min-width:0; }
 .profile-center .parameter-field > span:first-child { max-width:100%; overflow-wrap:anywhere; }
 .response-workflow #response-workspace-panel[data-response-workspace-view="experiment"] > .response-draft-strip { order:0; }
