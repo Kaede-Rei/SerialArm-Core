@@ -1,4 +1,4 @@
-# 初始增益沿用首次导入时的名义值，软指装配修正后未重新整定
+# 六轴 MIT 增益与 B601-DM-Soft 的实机配置一致
 # 非受控夹指固定于中立位，实际开度不会更新模型
 # 软指惯性与 soft_gripper_tcp 为估算值，按装配情况复核
 model:
@@ -36,14 +36,14 @@ control:
   controller:
     allow_full_cmd: false
     rigid:
-      kp: {joint1: 14.52991452991453, joint2: 30.036630036630036, joint3: 65.93406593406593, joint4: 22.344322344322343, joint5: 3.4188034188034186, joint6: 0.1221001221001221}
-      kd: {joint1: 1.448107448107448, joint2: 2.247863247863248, joint3: 5.0, joint4: 0.8363858363858364, joint5: 0.21611721611721613, joint6: 0.009768009768009768}
+      kp: {joint1: 80, joint2: 120, joint3: 150, joint4: 50, joint5: 30, joint6: 15}
+      kd: {joint1: 2, joint2: 3, joint3: 4, joint4: 1, joint5: 0.8, joint6: 0.3}
     compliant:
-      kp: {joint1: 3.663003663003663, joint2: 7.57020757020757, joint3: 16.483516483516482, joint4: 5.616605616605616, joint5: 0.8547008547008547, joint6: 0.1221001221001221}
-      kd: {joint1: 0.724053724053724, joint2: 1.1233211233211233, joint3: 2.6556776556776556, joint4: 0.4175824175824176, joint5: 0.10866910866910867, joint6: 0.004884004884004884}
+      kp: {joint1: 20, joint2: 30, joint3: 40, joint4: 12, joint5: 8, joint6: 4}
+      kd: {joint1: 0.8, joint2: 1, joint3: 1.2, joint4: 0.3, joint5: 0.3, joint6: 0.1}
     drag:
       kp: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
-      kd: {joint1: 1.448107448107448, joint2: 2.247863247863248, joint3: 5.0, joint4: 0.8363858363858364, joint5: 0.21611721611721613, joint6: 0.009768009768009768}
+      kd: {joint1: 0.8, joint2: 1.5, joint3: 1.2, joint4: 0.4, joint5: 0.2, joint6: 0.08}
 safety_policy:
   position_margin: {joint1: 0.0, joint2: 0.0, joint3: 0.0, joint4: 0.0, joint5: 0.0, joint6: 0.0}
   cmd_vel_scale: 0.25

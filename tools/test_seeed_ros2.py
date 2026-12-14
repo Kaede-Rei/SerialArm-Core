@@ -82,6 +82,21 @@ class SeeedRos2(unittest.TestCase):
             self.assertTrue(uri.startswith(prefix), uri)
             self.assertTrue((DESCRIPTION / uri[len(prefix):]).is_file(), uri)
 
+    def test_builtin_arm_defaults(self):
+        def load(path):
+            return yaml.safe_load(path.read_text())
+
+        config = DESCRIPTION / "config"
+        standard, soft = (load(config / "core" / f"Seeed-B601-DM{suffix}.yaml")
+                          for suffix in ("", "-Soft"))
+        for key in ("urdf_path", "tool_frame"):
+            self.assertNotEqual(standard["model"].pop(key), soft["model"].pop(key))
+        self.assertEqual(standard, soft)
+        self.assertEqual(load(config / "hardware.yaml"), load(config / "hardware_soft.yaml"))
+        dm = load(SRC / "robot_supports/robots/dm_arm/description/config/core/dm_arm.yaml")
+        for mode in ("rigid", "compliant", "drag"):
+            self.assertEqual(dm["control"]["controller"][mode], soft["control"]["controller"][mode])
+
     def test_profiles(self):
         for profile, hardware, tool in (
             ("Seeed-B601-DM", "hardware.yaml", "end_link"),
