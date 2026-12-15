@@ -317,12 +317,12 @@
 #page .gravity-scale-editor { padding-top:18px; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr); justify-items:stretch; gap:10px; margin-top:6px }
 #page .gravity-scale-editor > .button { justify-self:start }
 #page .gravity-verify-grid { gap:6px; font-variant-numeric:tabular-nums }
-#page .gravity-verify-joint { grid-template-columns:minmax(68px,1fr) minmax(45px,3fr) minmax(72px,.82fr) minmax(56px,.72fr) minmax(52px,.72fr); gap:12px }
+#page .gravity-verify-joint { grid-template-columns:minmax(68px,1fr) minmax(45px,3fr) minmax(184px,.82fr) minmax(56px,.72fr) minmax(52px,.72fr); gap:12px }
 #page .gravity-verify-joint > :is(span,small):nth-child(n+4) { display:block; text-align:right; overflow-wrap:anywhere }
 #page .gravity-verify-joint input { margin:0 }
 #page .gravity-verify-joint input[type=number] { padding:6px 8px; font-size:13px }
 @container gravity (max-width:480px) {
-  #page .gravity-verify-joint { grid-template-columns:minmax(42px,1fr) minmax(60px,1fr) minmax(44px,.85fr) minmax(42px,.8fr); gap:8px }
+  #page .gravity-verify-joint { grid-template-columns:minmax(42px,1fr) minmax(66px,min(184px,100% - 152px)) minmax(44px,.85fr) minmax(42px,.8fr); gap:8px }
   #page .gravity-verify-joint > :nth-child(2) { display:none }
 }
 #confirm-dialog .gravity-scale-review { width:100%; font-variant-numeric:tabular-nums }

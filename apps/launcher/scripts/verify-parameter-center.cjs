@@ -206,6 +206,14 @@ app.whenReady().then(async()=>{
    renderedPage='';renderedPageViewKey='';shell();
    const scaleInput=document.querySelector('[data-verify-scale-index="0"]');
    assert(scaleInput&&!scaleInput.disabled&&$('gravity-verify-activate').hidden,'Offline scales remain visible without inactive workflow actions');
+   scaleInput.value='1.1234567890123457';
+   const measure=document.createElement('span');
+   measure.style.cssText='position:absolute;white-space:pre;visibility:hidden';
+   measure.style.font=getComputedStyle(scaleInput).font;
+   measure.textContent=scaleInput.value;
+   scaleInput.after(measure);
+   assert(scaleInput.clientWidth>=measure.getBoundingClientRect().width+32,'Full precision fits beside the number control and padding');
+   measure.remove();
    scaleInput.value='0.92';scaleInput.dispatchEvent(new Event('input'));
    const cancelled=saveVerificationScales();
    assert($('confirm-dialog').open&&document.querySelector('.gravity-scale-review').textContent.includes('0.92'),'Scale save reviews the requested target');
