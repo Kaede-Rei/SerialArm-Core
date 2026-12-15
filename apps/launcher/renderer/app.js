@@ -7122,14 +7122,13 @@ function gainProbeStatusHtml(status = {}, prefix = 'gain-probe') {
 }
 
 const gainProbeEvidenceMarkup = new WeakMap();
-function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {}) {
-    for (const prefix of ['gain-probe','gain-task-probe']) {
-        const block = $(prefix); if (!block) continue;
-        // Clearing a non-model task's modal must not erase the completed gain
-        // task still shown on the calibration page underneath it.
-        const current = prefix === 'gain-probe' && !status.workflow_kind ? state.telemetry?.model_calibration || status : status;
+function refreshGainProbeStatus(current, prefix) {
+    const block = $(prefix);
+    if (block) {
+        const show = current?.workflow_kind === 'gain' && !['idle','waiting_replay_confirmation'].includes(current.phase);
+        if (block.hidden === show) block.hidden = !show;
+        if (!show) return;
         const value = gainProbeStatusValues(current);
-        block.hidden = current.workflow_kind !== 'gain' || ['idle','waiting_replay_confirmation'].includes(current.phase)||current.phase==='complete'&&!gainTaskConclusion(current,state.calibrationToolSelected?.gain?.gain_candidate).review;
         for (const key of ['use','joint','phase','elapsed','remaining','candidate','paths','budget','amplitude','frequency','gains','windows','window','message','error']) {
             const node = $(`${prefix}-${key}`); if (node) { if (node.textContent !== value[key]) node.textContent = value[key]; if (key === 'error') node.hidden = !value.error; if(['amplitude','paths'].includes(key)&&node.previousElementSibling)node.previousElementSibling.textContent=key==='amplitude'?value.amplitudeLabel:value.pathsLabel; }
         }
@@ -7143,8 +7142,12 @@ function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {
         const progress = $(`${prefix}-progress`);
         if (progress) { if (value.fraction === null) progress.removeAttribute('value'); else progress.value = value.fraction; }
     }
-    const current = state.telemetry?.model_calibration || status;
-    const phase = $('gain-calibration-phase'); if (phase) phase.textContent = gainCalibrationPhaseText(current,state.calibrationToolSelected.gain?.gain_candidate);
+}
+function refreshGainPageStatus() {
+    const current = state.telemetry?.model_calibration || {};
+    const phase = $('gain-calibration-phase');
+    if (phase) setReplayText('gain-calibration-phase',gainCalibrationPhaseText(current,state.calibrationToolSelected.gain?.gain_candidate));
+    if ($('gain-probe')) refreshGainProbeStatus(current,'gain-probe');
     if (state.page === 'calibration' && state.calibrationEntry === 'gain') {
         const note = document.querySelector('.workbench-model-note'), html = workspaceModelNoteHtml();
         if (note && note.innerHTML !== html) note.innerHTML = html;
@@ -7154,6 +7157,7 @@ function refreshGainProbeStatus(status = state.telemetry?.model_calibration || {
 // first, task timing and results second, identification/candidates in details.
 // Start remains the single primary action in the existing task toolbar.
 function bindGainCandidateSelection() {
+    bindGainTrialLog(document.querySelector('.gain-diagnostics'),state.calibrationToolSelected.gain?.gain_candidate);
     document.querySelectorAll('[data-gain-candidate-purpose]').forEach(input=>input.onchange=()=>{
         const candidate=state.calibrationToolSelected.gain?.gain_candidate;
         const selected=[...document.querySelectorAll('[data-gain-candidate-purpose]:checked')].map(item=>item.dataset.gainCandidatePurpose);
@@ -7327,6 +7331,64 @@ function gainObserverAndBoundsHtml(value, names = []) {
     const available = Array.isArray(bounds) && bounds.length ? `<h4>${en ? 'Local admittance feasibility estimate' : '局部导纳可行范围估计'}</h4><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th><th>${en ? 'Outer frequency ceiling Hz' : '外环频率上限 Hz'}</th><th>${en ? 'Minimum virtual M' : '虚拟 M 下限'}</th><th>${en ? 'Deadband' : '死区'}</th><th>${en ? 'Contact validation' : '接触分析'}</th></tr></thead><tbody>${bounds.map((item,index) => `<tr><th>${label(item,index)}</th><td>${capabilityNumber(item.outer_frequency_max_hz,3)}</td><td>${capabilityNumber(item.mass_min,5)} ${jointMdkUnits(item.joint || names[index]).mass}</td><td>${jointDisplayValue(item.deadband_nm,item.joint || names[index],'effort',5)}</td><td>${gainCheckStatus({status:item.contact_validation})}</td></tr>`).join('')}</tbody></table></div><p class="hint">${en ? 'Estimated from no-contact frequency response and residual noise; contact response requires a separate test' : '根据无接触频响与残差噪声估计，接触响应需另行测试'}</p>` : '';
     return observations + available;
 }
+function gainTrialRecords(candidate) {
+    const recordedExperiments=Array.isArray(candidate.experiments)?candidate.experiments:[];
+    const frequencyDesigns=(Array.isArray(candidate.candidate_comparisons)?candidate.candidate_comparisons:[]).filter(record=>['frequency_response_pd_design','mit_indirect_frequency_autotune','online_trajectory_PD_update','rigid_purpose_local_comparison','compliant_purpose_local_comparison','taught_local_complete_group_comparison','taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped'].includes(record.kind));
+    const axisKey=axis=>axis?.record_path?'path:'+axis.record_path:axis?'unmeasured:'+JSON.stringify([axis.joint,axis.axis_index,axis.reason]):'';
+    const aggregatedAxes=new Set([...recordedExperiments,...frequencyDesigns].filter(record=>record.kind==='frequency_response_pd_design').flatMap(record=>(record.axes||[]).map(axisKey)));
+    return [...recordedExperiments,...frequencyDesigns].filter(record=>record.kind!=='frequency_response_axis_measurement'||!aggregatedAxes.has(axisKey(record.axis)));
+}
+function gainTrialLabel(experiment) {
+    const en=state.language==='en';
+    return ['taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped','taught_path_purpose_dwell','taught_measurement_anchor_visit','rigid_purpose_local_comparison','compliant_purpose_local_comparison','purpose_input_supplement_decision','purpose_input_prior','taught_local_correction_plan','taught_local_complete_group_comparison','interior_purpose_measurement_skipped','drag_actual_zero_stiffness_measurement','drag_demonstrated_motion_release','drag_input_plan','drag_input_window','drag_input_supplement_decision'].includes(experiment.kind)?gainWarningLabel(experiment.kind):experiment.kind==='online_trajectory_PD_update'?(en?'Gain update during motion':'运动中增益更新'):experiment.kind==='mit_closed_loop_controller_experiment'?(en?'Interior frequency experiment':'内部位置频响试验'):experiment.kind==='mit_indirect_frequency_autotune'?(en?'Measured closed-loop tuning':'实测闭环整定'):experiment.kind==='measurement_warning'?(en?'Stage measurement record':'阶段测量记录'):experiment.stage==='trajectory_noise'?(en?'Stationary noise and observed position steps':'静止噪声与已观测位置步进'):experiment.kind==='demonstrated_measurement_center_entry'?(en?'Demonstrated-path measurement-area entry':'沿示教路径进入测量区'):experiment.kind==='frequency_response_pd_design'?(en?'Frequency-response PD design':'频响 PD 设计'):experiment.kind==='frequency_response_axis_measurement'?(en?'Individual-joint frequency measurement':'逐轴频响测量'):experiment.label||experiment.kind||(en?'Measurement':'测量');
+}
+function gainTrialLogHtml(candidate, page = 0) {
+    const records = gainTrialRecords(candidate);
+    if (!records.length) return '';
+    const size = 8, offset = page * size;
+    const items = records.slice(offset,offset+size).map((trial,i) => {
+        const index = offset + i;
+        return `<details class="gain-experiment-detail" data-gain-trial="${index}">
+            <summary>${index+1}　${esc(gainTrialLabel(trial))}</summary></details>`;
+    });
+    const pages = records.length > size ? `<div class="workspace-actions">
+        <button type="button" class="button" data-trial-page="${page-1}" ${page?'':'disabled'}>${busyText('上一页','Previous')}</button>
+        <span aria-live="polite">${offset+1}–${offset+items.length} / ${records.length}</span>
+        <button type="button" class="button" data-trial-page="${page+1}" ${offset+size<records.length?'':'disabled'}>${busyText('下一页','Next')}</button>
+    </div>` : '';
+    return `<section class="gain-trial-log"><h4>${busyText('试验记录','Trials')}</h4>${pages}${items.join('')}</section>`;
+}
+function bindGainTrialLog(root, candidate) {
+    if (!root || !candidate) return;
+    const records = gainTrialRecords(candidate);
+    const load = node => {
+        if (node.childElementCount > 1) return;
+        const trial = records[Number(node.dataset.gainTrial)];
+        if (trial) {
+            const html = gainExperimentHtml(trial,candidate.joint_names);
+            node.insertAdjacentHTML('beforeend',html || `<pre class="gain-record-json">${esc(JSON.stringify(trial,null,2))}</pre>`);
+        } else if (node.hasAttribute('data-gain-comparisons')) {
+            const pre = document.createElement('pre');
+            pre.className = 'gain-record-json';
+            pre.textContent = JSON.stringify(candidate.candidate_comparisons,null,2);
+            node.append(pre);
+        }
+    };
+    // Build only the requested table, before the disclosure measures its height.
+    const details = '[data-gain-trial],[data-gain-comparisons]';
+    root.addEventListener('click',event=>{
+        const node = event.target.closest('summary')?.parentElement;
+        if (node?.matches(details) && !node.open) load(node);
+        const button = event.target.closest('[data-trial-page]');
+        if (!button || button.disabled) return;
+        const page = Number(button.dataset.trialPage);
+        button.closest('.gain-trial-log').outerHTML = gainTrialLogHtml(candidate,page);
+        root.querySelector('[data-trial-page]:enabled')?.focus({preventScroll:true});
+    });
+    root.addEventListener('toggle',event=>{
+        if (event.target.open && event.target.matches(details)) load(event.target);
+    },true);
+}
 function gainCandidateReviewHtml(candidate) {
     const en=state.language === 'en';
     if(!candidate)return `<div class="gain-results-empty"><h4>${en?'Calibration results':'标定结果'}</h4><p>${en?'No calibration results yet':'尚无标定结果'}</p><span>${en?'Choose a demonstrated trajectory and start calibration':'选择示教轨迹并开始标定后，在这里查看四种用途的结果'}</span></div>`;
@@ -7360,17 +7422,10 @@ function gainCandidateReviewHtml(candidate) {
         const details=canInspect?`<details class="gain-purpose-details"><summary>${en?'Parameters and measurements':'参数与测量详情'}</summary>${gainCandidateParameterSourceHtml(candidate,key)}${reasonLabels.length>1?`<ul class="gain-diagnostic-warnings">${reasonLabels.map(label=>`<li>${esc(label)}</li>`).join('')}</ul>`:''}${gainCandidateParametersHtml(value,candidate.joint_names)}${directEvidence}${key==='drag'?gainDragScopeEvidenceHtml(value.drag_validation,candidate.joint_names):key==='compliant'?gainCompliantScopeEvidenceHtml(value.compliant_use_verification,candidate.joint_names):''}${value.native_validation?gainTaughtPathMetricsHtml(value,candidate.joint_names):''}${value.admittance_required?`<h5>${en?'Admittance tracking':'导纳跟踪'}</h5>${gainTaughtPathMetricsHtml({...value,native_validation:value.admittance_validation},candidate.joint_names)}`:''}${hold?`<dl class="gain-purpose-checks"><div><dt>${en?'Hold validation':'保持验证'}</dt><dd>${gainCheckStatus(hold)}</dd></div><div><dt>${en?'Final hold error':'最终保持误差'}</dt><dd>${jointDisplayValue(hold.worst_error_rad,candidate.joint_names?.[0],'position',4)}</dd></div><div><dt>${en?'Position drift':'位置漂移'}</dt><dd>${jointDisplayValue(hold.worst_drift_rad,candidate.joint_names?.[0],'position',4)}</dd></div></dl>${gainFixedReferenceEvidenceHtml(hold,candidate.joint_names)}`:''}<p class="hint">${gainQualificationScopeHtml(value.qualification_scope)}</p>${hasLegacyDiagnostics?`<details class="gain-experiment-detail"><summary>${en?'Recorded response diagnostics':'历史响应诊断'}</summary>${value.response_model?gainResponseModelsHtml(value.response_model,candidate.joint_names):''}${gainObserverAndBoundsHtml(value,candidate.joint_names)}</details>`:''}</details>`:'';
         return `<article class="gain-purpose-result" data-gain-result="${esc(key)}"><div class="gain-purpose-summary"><div class="gain-purpose-name">${reviewReady&&available?`<input type="checkbox" data-gain-candidate-purpose="${esc(key)}" aria-label="${esc((en?'Use ':'采用')+gainPurposeLabel(key))}" ${selected.includes(key)?'checked':''}>`:''}<h5>${esc(gainPurposeLabel(key))}</h5><span class="gain-result-state ${available?'is-reference':'is-pending'}">${stateText}</span></div><div class="gain-purpose-metric">${!canInspect?`<span>${en?'No measured data':'暂无实测数据'}</span>`:key==='drag'?gainDragScopeSummaryHtml(value.drag_validation):key==='compliant'&&value.compliant_use_verification?.axes?.length?gainCompliantScopeSummaryHtml(value.compliant_use_verification):`<span>${key==='compliant'?(en?'Reference-path error (supporting data)':'参考轨迹误差（辅助）'):endpoint?(en?'Final positioning error':'最终到位误差'):(en?'Historical full-path peak':'历史全程峰值')}</span><strong>${metric(value,endpoint?'endpoint_peak_error_rad':'peak_error_rad')}</strong><small>${en?'Motion peak':'过程峰值'} ${metric(value,'peak_error_rad')}　RMS ${metric(value,'rms_error_rad')}</small>`}</div></div>${reason&&reason!=='not_started'?`<p class="gain-purpose-reason" title="${esc(reasonCodes.join(';'))}">${esc(reason)}</p>`:''}${details}</article>`;
     }).join('');
-    const recordedExperiments=Array.isArray(candidate.experiments)?candidate.experiments:[];
-    const frequencyDesigns=(Array.isArray(candidate.candidate_comparisons)?candidate.candidate_comparisons:[]).filter(record=>['frequency_response_pd_design','mit_indirect_frequency_autotune','online_trajectory_PD_update','rigid_purpose_local_comparison','compliant_purpose_local_comparison','taught_local_complete_group_comparison','taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped'].includes(record.kind));
-    const axisKey=axis=>axis?.record_path?'path:'+axis.record_path:axis?'unmeasured:'+JSON.stringify([axis.joint,axis.axis_index,axis.reason]):'';
-    const aggregatedAxes=new Set([...recordedExperiments,...frequencyDesigns].filter(record=>record.kind==='frequency_response_pd_design').flatMap(record=>(record.axes||[]).map(axisKey)));
-    const diagnosticItems=[...recordedExperiments,...frequencyDesigns].filter(record=>record.kind!=='frequency_response_axis_measurement'||!aggregatedAxes.has(axisKey(record.axis))).map((experiment,index)=>{
-        const label=['taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped','taught_path_purpose_dwell','taught_measurement_anchor_visit','rigid_purpose_local_comparison','compliant_purpose_local_comparison','purpose_input_supplement_decision','purpose_input_prior','taught_local_correction_plan','taught_local_complete_group_comparison','interior_purpose_measurement_skipped','drag_actual_zero_stiffness_measurement','drag_demonstrated_motion_release','drag_input_plan','drag_input_window','drag_input_supplement_decision'].includes(experiment.kind)?gainWarningLabel(experiment.kind):experiment.kind==='online_trajectory_PD_update'?(en?'Gain update during motion':'运动中增益更新'):experiment.kind==='mit_closed_loop_controller_experiment'?(en?'Interior frequency experiment':'内部位置频响试验'):experiment.kind==='mit_indirect_frequency_autotune'?(en?'Measured closed-loop tuning':'实测闭环整定'):experiment.kind==='measurement_warning'?(en?'Stage measurement record':'阶段测量记录'):experiment.stage==='trajectory_noise'?(en?'Stationary noise and observed position steps':'静止噪声与已观测位置步进'):experiment.kind==='demonstrated_measurement_center_entry'?(en?'Demonstrated-path measurement-area entry':'沿示教路径进入测量区'):experiment.kind==='frequency_response_pd_design'?(en?'Frequency-response PD design':'频响 PD 设计'):experiment.kind==='frequency_response_axis_measurement'?(en?'Individual-joint frequency measurement':'逐轴频响测量'):experiment.label||experiment.kind||(en?'Measurement':'测量');
-        return `<details class="gain-experiment-detail"><summary>${esc(label)} ${index+1}</summary>${gainExperimentHtml(experiment,candidate.joint_names)}</details>`;
-    }).join('');
+    const diagnosticItems=gainTrialLogHtml(candidate);
     if(!reviewReady)return `<div class="gain-results" data-gain-measurement-incomplete><div class="gain-results-head"><h4>${en?'Measurement progress':'测量进度'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div><div class="gain-result-outcome is-warning" role="status"><strong>${title}</strong>${reviewNotice}<p>${esc(conclusion.reason)}</p></div><div class="gain-purpose-list">${rows}</div><details class="gain-details gain-diagnostics"><summary>${en?'Measurement diagnostics':'测量诊断'}</summary>${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}${diagnosticItems}</details></div>`;
     const budget=gainBudgetValues(candidate,true);
-    return `<div class="gain-results"><div class="gain-results-head"><h4>${en?'Calibration results':'标定结果'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div><div class="gain-result-outcome ${empty?'is-empty':'is-reference'}" role="status"><strong>${title}</strong><p title="${esc(conclusion.rawReason)}">${esc(conclusion.reason||(empty?(en?'No complete parameter set was measured':'尚未测得完整参数组'):(en?'Select measured uses to apply or export':'勾选用途以临时应用或导出')))}</p>${reviewNotice}</div><div class="gain-purpose-list">${rows}</div>${counts.available?`<div class="gain-export-actions workspace-actions"><button class="button" data-tool-export="gain" ${selected.length?'':'disabled'}>${en?'Export selected gains':'导出所选增益'}</button>${state.calibrationRuntimeCandidates?.gain_applied?setupActionHtml({page:'profile_setup',group:'motion',anchor:'preview-config'},en?'Save applied gains as defaults':'将已应用增益保存为默认'):''}</div>`:''}<details class="gain-details gain-diagnostics"><summary>${en?'Task details and diagnostics':'任务详情与诊断'}</summary><dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Four-use quick':'四用途快标'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}${diagnosticItems}${targets.some(([key])=>key!=='drag'&&gainCandidatePurposeAvailable(candidate,key))?`<details class="gain-experiment-detail"><summary>${en?'Optional supplementary path analysis':'补充路径分析（可选）'}</summary>${gainPathValidationHtml(candidate)}</details>`:''}${candidate.candidate_comparisons?.length?`<details class="gain-experiment-detail"><summary>${en?'Candidate comparisons':'候选比较'}</summary>${candidate.candidate_comparisons.map((note,index)=>note.kind==='motion_establishment'?`<details class="gain-experiment-detail"><summary>${en?'Motion establishment':'起动测量决策'} ${index+1}</summary>${gainMotionEstablishmentHtml(note,candidate.joint_names,candidate.experiments)}</details>`:'').join('')}<details class="gain-experiment-detail"><summary>${en?'Original comparison records':'原始比较记录'}</summary><pre class="gain-record-json">${esc(JSON.stringify(candidate.candidate_comparisons,null,2))}</pre></details></details>`:''}</details></div>`;
+    return `<div class="gain-results"><div class="gain-results-head"><h4>${en?'Calibration results':'标定结果'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div><div class="gain-result-outcome ${empty?'is-empty':'is-reference'}" role="status"><strong>${title}</strong><p title="${esc(conclusion.rawReason)}">${esc(conclusion.reason||(empty?(en?'No complete parameter set was measured':'尚未测得完整参数组'):(en?'Select measured uses to apply or export':'勾选用途以临时应用或导出')))}</p>${reviewNotice}</div><div class="gain-purpose-list">${rows}</div>${counts.available?`<div class="gain-export-actions workspace-actions"><button class="button" data-tool-export="gain" ${selected.length?'':'disabled'}>${en?'Export selected gains':'导出所选增益'}</button>${state.calibrationRuntimeCandidates?.gain_applied?setupActionHtml({page:'profile_setup',group:'motion',anchor:'preview-config'},en?'Save applied gains as defaults':'将已应用增益保存为默认'):''}</div>`:''}<details class="gain-details gain-diagnostics"><summary>${en?'Task details and diagnostics':'任务详情与诊断'}</summary><dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Four-use quick':'四用途快标'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}${diagnosticItems}${targets.some(([key])=>key!=='drag'&&gainCandidatePurposeAvailable(candidate,key))?`<details class="gain-experiment-detail"><summary>${en?'Optional supplementary path analysis':'补充路径分析（可选）'}</summary>${gainPathValidationHtml(candidate)}</details>`:''}${candidate.candidate_comparisons?.length?`<details class="gain-experiment-detail"><summary>${en?'Candidate comparisons':'候选比较'}</summary>${candidate.candidate_comparisons.map((note,index)=>note.kind==='motion_establishment'?`<details class="gain-experiment-detail"><summary>${en?'Motion establishment':'起动测量决策'} ${index+1}</summary>${gainMotionEstablishmentHtml(note,candidate.joint_names,candidate.experiments)}</details>`:'').join('')}<details class="gain-experiment-detail" data-gain-comparisons><summary>${en?'Original comparison records':'原始比较记录'}</summary></details></details>`:''}</details></div>`;
 }
 
 function gainPathValidationHtml(candidate) {
@@ -7496,7 +7551,7 @@ function refreshGainApplyControls() {
             ? (state.gainCandidateLoadPending ? (en ? 'Loading measured candidate' : '正在读取已测候选')
                 : state.gainCandidateLoadError || (en ? 'Please review this completed task to load its candidate' : '正在读取候选记录，必要时点击查看本次增益候选'))
             : validated && applied ? (en ? 'A temporary gain candidate is already active. Disable the robot before restoring it' : '临时增益已应用，恢复原参数前请先使机械臂失能') : '';
-    hint.textContent = message;
+    if (hint.textContent !== message) hint.textContent = message;
     hint.hidden = !message;
     document.querySelectorAll('[data-tool-export="gain"]').forEach(button => { button.disabled = !validated; button.title = validated ? '' : busyText('请先勾选已完成测量的用途','Select measured gain uses first'); });
     const confirm = $('model-calibration-replay-confirm');
@@ -10657,7 +10712,7 @@ function updateModelCalibrationComparison() {
     state.modelCalibrationComparisonKey = key;
 }
 function updateModelCalibrationLive() {
-    refreshGainProbeStatus();
+    refreshGainPageStatus();
     if (state.page !== 'calibration' || state.modelCalibrationOffline) return;
     const status = state.telemetry?.model_calibration; if (!status) return;
     // Offline assessment runs after a saved record is loaded, never in a live control session
@@ -10834,6 +10889,7 @@ function updateModelCalibrationTaskOverlay() {
     overlay.hidden = !show; overlay.setAttribute('aria-hidden', show ? 'false' : 'true');
     const adapting = status?.phase === 'gain_adaptation';
     setCalibrationTaskModalState(show, !ended);
+    if (!show) return;
     const window=overlay.querySelector('.model-calibration-task-window');window.classList.toggle('is-ended',ended);
     $('model-calibration-task-close').hidden=!ended;
     if ($('model-calibration-task-gains')) $('model-calibration-task-gains').hidden=status?.workflow_kind!=='gain' && !adapting;
@@ -10842,8 +10898,7 @@ function updateModelCalibrationTaskOverlay() {
     $('model-calibration-task-candidate').textContent=candidate?.directory===status?.directory&&gainCandidateResultCounts(candidate?.gain_candidate).available?busyText('查看已测候选','Review measured candidates'):busyText('查看候选与记录','Review candidates and records');
     $('model-calibration-task-conclusion').hidden=!ended;
     overlay.querySelector('.task-joint-values').hidden=ended;
-    refreshGainProbeStatus(task?.kind === 'model' ? status : {});
-    if (!show) return;
+    refreshGainProbeStatus(task.kind === 'model' ? status : null, 'gain-task-probe');
     const rows = $('model-calibration-task-joints'); if (rows) rows.innerHTML = calibrationTaskJointRows();
     if (task.kind !== 'model') { updateAuxiliaryCalibrationTaskWindow(task); return; }
     const conclusion=status.workflow_kind==='gain'?gainTaskConclusion(status,state.calibrationToolSelected?.gain?.gain_candidate):null;

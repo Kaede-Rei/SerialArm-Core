@@ -139,7 +139,7 @@ Object.assign(context,{t:key=>key,localizedError:String,gainProbeMessageLabel:St
   gainPathValidationHtml:()=>'',gainTaughtPathMetricsHtml:()=>'',gainObserverAndBoundsHtml:()=>'',
   gainQualificationScopeHtml:()=>'',selectedGainPurposes:()=>['rigid'],setupActionHtml:()=>'',gainCalibrationPhaseText:()=>'任务已结束'});
 context.state.calibrationRuntimeCandidates={};
-for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainCandidateReviewHtml'])vm.runInContext(extract(name),context);
+for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainTrialRecords','gainTrialLabel','gainTrialLogHtml','gainCandidateReviewHtml'])vm.runInContext(extract(name),context);
 assert(vm.runInContext("gainProbeMessageLabel('bounded_endpoint_transition')",context).includes('最新实测位置平滑过渡'));
 assert(vm.runInContext("gainProbeStageLabel('trajectory_discovery')",context).includes('沿示教路径建立响应'));
 for(const message of ['taught_path_original_speed_discovery','taught_path_feedback_bounded_discovery','taught_path_candidate_window','taught_path_discovery_complete']) {
@@ -574,13 +574,16 @@ context.candidate.candidate_comparisons=[context.motion];context.candidate.exper
 const compared=vm.runInContext('gainCandidateReviewHtml(candidate)',context);
 assert(compared.includes('起动测量决策 1')&&compared.includes('参考驱动计划峰值 N·m')&&compared.includes('原始比较记录'),'Historical motion decisions are readable alongside the original comparison data');
 context.frequencyCandidate={...warning,joint_names:['J1','J2','J3'],gains:{kp:[3,4,5],kd:[.2,.3,.4]},native_validation:{...tracking,metrics:Array.from({length:3},()=>({...tracking.metrics[0]}))},experiments:[context.partialFrf],candidate_comparisons:[context.frf]};
-const aggregated=vm.runInContext('gainCandidateReviewHtml(frequencyCandidate)',context);
+vm.runInContext(`function expandedTrials(candidate) {
+  return gainTrialRecords(candidate).map(trial=>gainTrialLabel(trial)+gainExperimentHtml(trial,candidate.joint_names)).join('');
+}`,context);
+const aggregated=vm.runInContext('expandedTrials(frequencyCandidate)',context);
 assert.equal((aggregated.match(/data-gain-frf-design/g)||[]).length,1,'Aggregate comparison records display FRF design once and merge matching axis evidence by record_path');
 context.frequencyCandidate.candidate_comparisons=[];
-const interruptedFrequency=vm.runInContext('gainCandidateReviewHtml(frequencyCandidate)',context);
+const interruptedFrequency=vm.runInContext('expandedTrials(frequencyCandidate)',context);
 assert(interruptedFrequency.includes('逐轴频响测量')&&interruptedFrequency.includes('frf-j1.csv'),'Stopping before the aggregate is written retains the completed axis measurement');
 context.frequencyCandidate.candidate_comparisons=[context.frf];context.frequencyCandidate.experiments.push({kind:'frequency_response_axis_measurement',axis:{...context.frf.axes[0],record_path:'frf-j1-next-round.csv'}});
-assert.equal((vm.runInContext('gainCandidateReviewHtml(frequencyCandidate)',context).match(/data-gain-frf-design/g)||[]).length,2,'An unmatched interrupted measurement from a later round is not hidden by a previous aggregate');
+assert.equal((vm.runInContext('expandedTrials(frequencyCandidate)',context).match(/data-gain-frf-design/g)||[]).length,2,'An unmatched interrupted measurement from a later round is not hidden by a previous aggregate');
 // Final positioning scope is explicit; dynamic lag remains visible without being relabeled a positioning failure.
 context.endpointCandidate={...warning,native_validation:{...tracking,acceptance_scope:'final_stationary_target_window_v1',metrics:[{...tracking.metrics[0],peak_error_rad:.3,rms_error_rad:.1,endpoint_window_available:true,endpoint_passed:true,endpoint_peak_error_rad:.0008,endpoint_measurement_samples:80}]}};
 const endpointTable=vm.runInContext('gainTaughtPathMetricsHtml(endpointCandidate,["j1"])',context);
@@ -672,7 +675,7 @@ for(const language of ['zh-CN','en']){
  assert((recordHtml.match(/data-gain-purpose-record=/g)||[]).length===3&&!/操作未完成|Calibration failed|验收通过/.test(recordHtml),'Normal travel, rigid comparison and unscheduled supplement records never become a failure or a pass verdict');
  assert(recordHtml.includes(language==='en'?'Retain the previous measured whole set':'保留原实测整组参数')&&recordHtml.includes('rigid-next.csv')&&recordHtml.includes('rigid-old.csv'),'The actually retained group and both same-input records stay visible');
  context.recordCandidate={...context.referenceOnly,experiments:[context.purposeRecords[0],context.purposeRecords[2]],candidate_comparisons:[context.purposeRecords[1]]};
- const completeHtml=vm.runInContext('gainCandidateReviewHtml(recordCandidate)',context);
+ const completeHtml=vm.runInContext('expandedTrials(recordCandidate)',context);
  assert((completeHtml.match(/data-gain-purpose-record=/g)||[]).length===3,'Saved rigid comparisons are included in typed result diagnostics instead of silently hidden');
 }
 assert.equal(JSON.stringify(context.purposeRecords),purposeBefore,'Purpose diagnostics are read-only');
@@ -719,7 +722,7 @@ assert(vm.runInContext('gainExperimentHtml(onlineUpdate)',context).includes('执
 context.onlineUpdate.candidate_generated=false;
 assert(vm.runInContext('gainExperimentHtml(onlineUpdate)',context).includes('本次未生成增益更新，继续测量'));
 context.onlineCandidate={...warning,candidate_comparisons:[context.onlineUpdate]};
-assert(vm.runInContext('gainCandidateReviewHtml(onlineCandidate)',context).includes('data-gain-online-update'),'Persisted online update comparisons receive typed diagnostics');
+assert(vm.runInContext('expandedTrials(onlineCandidate)',context).includes('data-gain-online-update'),'Persisted online update comparisons receive typed diagnostics');
 for(const reason of ['insufficient_online_measurements','held_out_local_iv_model_supported','independent_input_not_informative_for_local_model','local_iv_model_not_supported_by_next_window_prediction','local_iv_model_not_physically_plausible','no_known_independent_excitation_model_remains_prior','nonuniform_model_time_grid','insufficient_future_taught_reference_model_updates_continue','local_predictor_outside_supported_neighborhood','unresolved_local_gain_sensitivity','online_iv_predictive_small_pd_step_reference_only_external_gain_ramp_required','local_model_has_no_resolved_admissible_gain_step_keep_measured_group_and_continue']){
  context.reason=reason;assert(!vm.runInContext('gainWarningLabel(reason)',context).includes(reason),'Online update reasons have readable explanations');
 }
@@ -773,7 +776,7 @@ for(const language of ['zh-CN','en']){
  assert(html.includes('data-gain-taught-local')&&html.includes('data-gain-local-metrics')&&html.includes('baseline.csv')&&html.includes('candidate-0.csv'));
  assert(html.includes(language==='en'?'Retain the prior complete set':'保留原完整组')&&html.includes(language==='en'?'Not identified; direct comparison':'未辨识，使用直接实测比较'),'A rejected direct comparison neither becomes a fitted model nor a retained gain set');
  assert(!/验收通过|>Passed</.test(html));
- const withSaved=vm.runInContext('gainCandidateReviewHtml({...referenceOnly,candidate_comparisons:[localComparison]})',context);
+ const withSaved=vm.runInContext('expandedTrials({...referenceOnly,candidate_comparisons:[localComparison]})',context);
  assert(withSaved.includes('data-gain-taught-local'),'Persisted local comparison diagnostics remain accessible');
 }
 assert.equal(JSON.stringify(context.localComparison),localOriginal,'Local comparison display never rewrites the measured record');
@@ -788,7 +791,7 @@ for(const language of ['zh-CN','en']){
  context.withComparisonReason={...context.localComparison,comparison_reason:'taught_local_unchanged_axis_entry_bias_requires_matched_repeat'};
  const local=vm.runInContext('gainExperimentHtml(withComparisonReason,["J1"])',context);
  assert(local.includes(language==='en'?'Comparison conclusion':'比较结论')&&local.includes(language==='en'?'different offset':'入口偏差不同'),'Actual comparison reasons are separate from proposal directions');
- const html=vm.runInContext('gainCandidateReviewHtml({...referenceOnly,candidate_comparisons:comparisonContexts})',context);
+ const html=vm.runInContext('expandedTrials({...referenceOnly,candidate_comparisons:comparisonContexts})',context);
  assert((html.match(/data-gain-comparison-context/g)||[]).length===3&&html.includes('original-baseline.csv')&&html.includes('original-candidate.csv'),'Matched-repeat source evidence and actual drag conditions stay accessible');
  assert(html.includes(language==='en'?'Not comparable':'不可直接比较')&&html.includes('0.075')&&!html.includes('purpose_comparison_inertia_changed_beyond_experiment_tolerance</'));
 }

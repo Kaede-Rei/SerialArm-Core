@@ -212,6 +212,26 @@ app.whenReady().then(async()=>{
  window.studioFixtureSetScene('calibration-result','light');
  const candidate=state.calibrationToolSelected.gain.gain_candidate;
  {
+  candidate.experiments=Array.from({length:120},(_,index)=>({kind:'measurement_warning',phase:'native-training',reason:'measurement_pending',continued:true,trial:index}));
+  candidate.candidate_comparisons=[{kind:'raw',test:'hidden-large-comparison'}];
+  render(); await settle();
+  const selectedTrial=()=>document.querySelector('[data-gain-trial]');
+  assert(document.querySelectorAll('[data-gain-trial]').length===8 && !document.querySelector('[data-gain-trial] .calibration-step') && !document.querySelector('[data-gain-comparisons] pre'),'Large experiment tables and raw comparisons stay unmounted');
+  const hiddenProbe=$('gain-task-probe-diagnostic');
+  const mutations=new MutationObserver(()=>{});
+  mutations.observe(hiddenProbe,{childList:true,subtree:true});
+  updateModelCalibrationLive();updateModelCalibrationTaskOverlay();
+  updateModelCalibrationLive();updateModelCalibrationTaskOverlay();
+  assert(!mutations.takeRecords().length,'Telemetry does not rewrite hidden task diagnostics after completion');
+  mutations.disconnect();
+  document.querySelector('[data-trial-page="1"]').click();
+  assert(selectedTrial().dataset.gainTrial==='8'&&document.querySelectorAll('[data-gain-trial]').length===8,'Changing pages replaces the old experiment list');
+  selectedTrial().querySelector('summary').click();
+  assert(selectedTrial().querySelector('[data-gain-measurement-warning]') && !selectedTrial().nextElementSibling.querySelector('section'),'Only the requested trial loads its measurements');
+  const comparison=document.querySelector('[data-gain-comparisons]');
+  comparison.querySelector('summary').click();
+  assert(comparison.querySelector('pre')?.textContent.includes('hidden-large-comparison'),'Original comparison data is readable on demand');
+  document.querySelector('[data-trial-page="0"]').click();
   const results=document.querySelector('.gain-results');
   document.querySelector('.gain-calibration-page [data-task-stage=result]').click();
   results.querySelectorAll('details').forEach(item=>{item.open=true;});
