@@ -7607,6 +7607,7 @@ function refreshReplaySelection(context, status) {
     setReplayDisabled($('teach-record-stop'), !controls.recording || workbenchRecoveryRequired());
     setReplayDisabled($('teach-event-live'), !controls.recording || workbenchRecoveryRequired());
     setReplayDisabled($('teach-save'), !controls.canSave);
+    if (current?.draft) setReplayText('teach-composition-save',compositionSaveLabel());
     setReplayDisabled($('teach-stop'), !controls.canStop);
     setReplayDisabled($('teach-import'), controls.busy);
     setReplayDisabled($('teach-rename'), controls.busy || !state.teachSelectedId);
@@ -8194,7 +8195,6 @@ function refreshTeachTimeline() {
         else if (plan.timing_policy==='recorded') policy=record.timing_edited
             ? busyText('已编辑停顿 · 按修改后时标回放','Edited pauses · adjusted timing')
             : busyText('跟随示教节奏','Recorded rhythm');
-        else if (waypoints && record.algorithm) policy=teachPathSummary(record);
         setReplayText('teach-plan-total',busyText('生成计划　','Plan  ')+seconds(plan.duration_s));
         const diag=plan.diagnostics;
         const mm=diag?.tcp_error_observed_m*1000;
@@ -8203,7 +8203,7 @@ function refreshTeachTimeline() {
         const parts=record.algorithm ? [
             Number.isFinite(plan.base_motion_s) && Math.abs(plan.base_motion_s-plan.motion_s)>.0005
                 ? busyText('基准运动 ','Base motion ')+seconds(plan.base_motion_s) : '',
-            plan.dwell_s>0 ? summary[1] : '',plan.dwell_s>0 ? summary[2] : '',peakError || policy
+            plan.dwell_s>0 ? summary[1] : '',plan.dwell_s>0 ? summary[2] : '',peakError
         ] : [policy,...summary];
         setReplayText('teach-plan-parts',parts.filter(Boolean).join('　·　'));
         if (record.visits && Array.isArray(plan.visits)) setReplayText('teach-visit-timing',plan.visits.map(v=>{
@@ -8418,6 +8418,13 @@ function teachPathFields(record,locked) {
             <input type="number" id="teach-method-radius" data-teach-method="radius" min="0" step="any" value="${Number.isFinite(record.blend_radius_mm)?record.blend_radius_mm:''}" ${locked?'disabled':''}> mm</label>`:''}
     </div>`;
 }
+function loadAfterCompositionSave() {
+    const status=state.telemetry?.teach_replay || state.teachRuntime;
+    return workbenchConnected() && !modelCalibrationActive() && !(state.replaySource?.id==='' && status?.has_trajectory);
+}
+function compositionSaveLabel() {
+    return loadAfterCompositionSave() ? busyText('保存并载入','Save and load') : busyText('保存组合','Save sequence');
+}
 function teachCompositionHtml(record,busy) {
     const tx=busyText, config=state.modelData?.native?.config, draft=record.draft, visits=record.visits;
     const poses=draft && config?.joint_names ? window.workbenchModel.poses(config).items : [];
@@ -8436,16 +8443,21 @@ function teachCompositionHtml(record,busy) {
         </li>`;
     }).join(''):'';
     const saved=draft?'':visits.map(v=>esc(v.name)+(v.dwell_s?' · '+v.dwell_s+' s':'')).join(' → ');
+    const path=`${teachPathFields(record,locked)}<p class="hint">${teachPathHint(method,visits)}</p>`;
     return `<div class="teach-composition">
-        ${teachPathFields(record,locked)}
-        <p class="hint">${teachPathHint(method,visits)}</p>
+        ${draft ? path : `<p class="teach-saved-visits">${saved}</p>
+            <details class="teach-path-details">
+                <summary>${tx('路径参数','Path settings')}<span>${esc(teachPathSummary(record))}</span></summary>
+                ${path}
+                <output id="teach-visit-timing"></output>
+            </details>`}
         ${draft?`<div class="teach-flex teach-pose-picker"><label>${tx('姿态库','Pose library')}
             <select id="teach-pose-choice" ${busy||!poses.length?'disabled':''}>${poses.map((pose,i)=>`<option value="${i}">${esc(pose.name)}</option>`).join('')||`<option>${tx('先在模型查看中保存姿态','Save poses in Model View first')}</option>`}</select></label>
             <button type="button" class="button" id="teach-visit-add" ${busy||!poses.length?'disabled':''}>${tx('添加姿态','Add pose')}</button></div>
-            <ol class="teach-visits">${editor}</ol>`:`<p class="teach-saved-visits">${saved}</p>`}
+            <ol class="teach-visits">${editor}</ol><output id="teach-visit-timing"></output>`:''}
         ${record.incompatibility_reason?`<p class="hint">${esc(record.incompatibility_reason)}</p>`:''}
-        ${dwell?`<p class="parameter-guidance">${tx('驻留点需要到位条件，请在下方填写逐轴位置和速度容差、稳定时间及超时','For dwell points set joint position and velocity tolerances, settling time and timeout below')}</p>`:''}
-        <output id="teach-visit-timing"></output></div>`;
+        ${dwell?`<p class="parameter-guidance">${tx('驻留点需要到位条件，请在回放设置中填写逐轴容差、稳定时间和超时','For dwell points set joint position and velocity tolerances, settling time and timeout below')}</p>`:''}
+    </div>`;
 }
 function teachRateControlsHtml(selected,busy) {
     const tx=busyText, locked=teachStrictTiming(), value=locked?1:Number(state.teachRate);
@@ -8489,7 +8501,7 @@ function teachReplayPanelHtml() {
       <div class="teach-flex teach-toolbar">
         ${teachModeTabsHtml('source',tx('轨迹来源','Trajectory source'),[['record',tx('拖拽示教','Drag teaching')],['compose',tx('姿态组合','Pose sequence')]],composition?'compose':'record',busy)}
         ${composition ? actions([draft
-              ? ['teach-composition-save',tx('命名并保存','Name and save'),!selected.compatible||busy,'primary']
+              ? ['teach-composition-save',compositionSaveLabel(),!selected.compatible||busy,'primary']
               : ['teach-composition-copy',tx('编辑副本','Edit a copy'),busy||selected.compatible===false]
           ]) : `<div class="workspace-actions">${actions([
               ['teach-record',selected?tx('重新示教','New teaching'):tx('开始示教','Start teaching'),!active||busy,selected?'':'primary',recording||playing],
@@ -8849,6 +8861,7 @@ function wireTeachComposition(call) {
     call('teach-composition-save',()=>{
         const current=teachDraftRecord(), epoch=state.workbenchEpoch;
         if(!current?.compatible || !ready())return;
+        const load=loadAfterCompositionSave();
         teachNameDialog(busyText('保存姿态组合','Save pose sequence'),'',async name=>{
             if (!ready() || epoch!==state.workbenchEpoch || teachCompositionState()!==composition || composition.revision!==current.content_revision) return;
             const result=await api.request('trajectory_waypoints_save',{config:state.config,name,draft:current.draft});
@@ -8859,8 +8872,17 @@ function wireTeachComposition(call) {
             state.teachSelectedId=result.id;
             state.teachLoadedId='';
             if (arrival) teachArrivalDrafts.set(arrivalDraftKey(),{...arrival});
+            teachViewSource='generated';
+            if (load && loadAfterCompositionSave()) {
+                try {
+                    if (await loadTeachSelection()) return;
+                } catch (error) {
+                    refreshTeachReplayPanel();
+                    throw new Error(busyText('组合已保存，载入失败　','Sequence saved, loading failed　')+localizedError(error.message));
+                }
+            }
             refreshTeachReplayPanel();
-        });
+        },{action:compositionSaveLabel()});
     });
 }
 function clearTeachPlanPreview() {

@@ -146,7 +146,13 @@
 #page .teach-replay-panel .teach-metrics { padding:10px 14px; background:var(--subtle); border-radius:8px; }
 #page .teach-replay-panel .teach-metrics strong { color:var(--accent-text); font-size:17px; }
 #page .teach-replay-panel :is(.teach-metrics span,#teach-visit-timing) { color:var(--muted); font-size:13px; }
-#page .teach-replay-panel :is(.teach-record-links,.teach-saved-visits) { justify-content:flex-end; }
+#page .teach-replay-panel .teach-record-links { justify-content:flex-end; }
+#page .teach-replay-panel .teach-saved-visits { font-size:14px; font-weight:500; line-height:1.6; }
+#page .teach-replay-panel .teach-path-details { min-width:0; }
+#page .teach-replay-panel .teach-path-details > summary { cursor:pointer; font-size:13px; }
+#page .teach-path-details > summary span { margin-inline-start:12px; color:var(--muted); overflow-wrap:anywhere; }
+#page .teach-path-details[open] > :not(summary) { margin-block-start:12px; }
+#page .teach-path-details output:not(:empty) { display:block; }
 #page .teach-replay-panel .teach-composition { container:teach-editor / inline-size; }
 #page .teach-replay-panel .teach-path-fields {
   display:grid; grid-template-columns:310px repeat(2,minmax(0,1fr));

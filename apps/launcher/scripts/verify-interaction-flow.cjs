@@ -128,6 +128,9 @@ async function verify(){
  const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
  api.request=async (method,p)=>{
     if(method==='geometry_repeat_load')return new Promise(resolve=>{finishLoad=()=>resolve(phase(p.id));});
+    if(method==='trajectory_waypoints_save')return {id:'poses'};
+    if(method==='trajectory_list'&&teachComposition?.editing)return {items:[{...records[0],id:'poses',kind:'general',content_revision:'vposes',
+        name:'取放',visits:structuredClone(teachComposition.visits),input_type:'waypoints',algorithm:'stop',samples:2,duration_s:null}]};
     if(method==='trajectory_load')return phase(p.id,'general');
     if(method==='trajectory_preview'){
       const frame={joint_names:names,positions:names.map(()=>p.id==='A'?.1:.2),model_preview_available:true,time_s:1,duration_s:2};
@@ -218,6 +221,7 @@ async function verify(){
     state.telemetry.write_enabled=true;state.telemetryReceivedAt=Date.now();refreshReplayActions();
     assert(!$('teach-play').closest('details')&&!$('teach-play').disabled&&$('teach-play').textContent==='真机回放','Robot playback is a primary action outside settings');
     const beforeLoad=sent.length;
+    state.telemetryReceivedAt=Date.now();
     $('teach-play').click();await tick();
     assert($('confirm-dialog').open&&state.teachLoadedId==='A'&&sent.length===beforeLoad&&$('teach-confirm-start').disabled,'Saved trajectory loads into a single review without motion');
     $('teach-confirm-cancel').click();await tick();
@@ -259,17 +263,32 @@ async function verify(){
     document.querySelector('[data-workspace-preview]').open=true;
     refreshReplayActions();
     assert(!$('teach-play').disabled,'Execution button unlocks on fresh telemetry');
+    state.telemetryReceivedAt=Date.now();
     $('teach-play').click();await tick();
     assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed '+JSON.stringify([$('confirm-dialog').open,plan.options.rate,replayStartProblem(),$('confirm-dialog').innerText.slice(0,160)]));
     state.telemetryReceivedAt=Date.now();
     $('teach-released').click();
     assert(!$('teach-confirm-start').disabled,'Current review and fresh telemetry enable confirmed execution '+replayStartProblem());
+    state.telemetryReceivedAt=Date.now();
     $('teach-confirm-start').click();await tick();
     assert(sent.at(-1)?.id===''&&sent.at(-1)?.plan_id===plan.plan_id,'Unsaved recording submits its own verified plan '+JSON.stringify(sent.at(-1)));
     state.telemetry.teach_replay=phase('','general');
     state.session.replay_unknown=true;refreshReplayActions();
     assert($('teach-play').disabled&&$('teach-start-reason').textContent.includes('未知'),'Unknown admission blocks duplicate starts');
     delete state.session.replay_unknown;
+    const originalModel=state.modelData, priorStarts=sent.length;
+    state.modelData={native:{config:{joint_names:names,urdf_fingerprint:'mock'}},model:{joints:[]}};
+    const draft=teachCompositionState();
+    draft.editing=true;draft.visits=[0,.02].map((q,i)=>({name:['取','放'][i],q:names.map(()=>q),id:'v'+i,stop:false,dwell_s:0}));
+    assert(!loadAfterCompositionSave(),'Saving a sequence preserves any unsaved teaching record');
+    state.telemetry.teach_replay={phase:'idle'};state.replaySource=null;
+    refreshTeachReplayPanel();await tick();
+    assert($('teach-composition-save').textContent==='保存并载入','Sequence names its connected save action');
+    $('teach-composition-save').click();
+    $('teach-name-input').value='取放';$('teach-name-input').dispatchEvent(new Event('input'));$('teach-name-okay').click();await tick();
+    assert(state.teachSelectedId==='poses'&&state.teachLoadedId==='poses'&&sent.length===priorStarts,'Saving loads the sequence without starting it');
+    assert(!document.querySelector('.teach-path-details').open&&document.querySelector('.teach-saved-visits').textContent.includes('取 → 放'),'Sequence review prioritizes the ordered poses');
+    state.modelData=originalModel;
   }
  } finally {
     delete document.documentElement.dataset.reduceMotion;
