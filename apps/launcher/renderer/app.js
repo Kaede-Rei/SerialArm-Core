@@ -214,13 +214,21 @@ function acknowledgePriorityError() {
         setOperationOverlay($('operation-message')?.textContent);
     if (!priorityErrorOpen) updateModelCalibrationTaskOverlay();
 }
-function toast(message, error = false, file = '') {
+function toast(message, error = false, file = '', action = null) {
     if (error) { showPriorityError(message); return; }
     const node = document.createElement('div'); node.className = 'toast'; node.textContent = message;
     if(file)node.insertAdjacentHTML('beforeend',studioFilePathHtml(file));
+    if (action) {
+        node.classList.add('action-toast');
+        node.setAttribute('role','status');
+        const link=document.createElement('button');
+        link.type='button';link.textContent=action.label;link.className='button';
+        link.onclick=()=>{node.remove();operation(action.run);};
+        node.append(link);
+    }
     $('toasts').append(node); window.serialArmStudio?.enterSurface(node);
-    const expire=()=>file&&node.matches(':hover,:focus-within')?setTimeout(expire,1000):node.remove();
-    setTimeout(expire,8000);
+    const expire=()=>(file || action)&&node.matches(':hover,:focus-within')?setTimeout(expire,1000):node.remove();
+    setTimeout(expire,action?.duration ?? 8000);
 }
 function describeRuntimeFault(snapshot) {
     const f = snapshot?.fault || {};
@@ -4656,16 +4664,128 @@ function gravitySampleHint(v) {
     return v.pose_distinct ? tx('当前姿态稳定，可以记录','Stable pose ready to record') :
         tx('当前姿态已记录，请移至另一姿态','Pose already recorded. Move to another pose');
 }
+function gravityScaleDraft() {
+    const x=state.telemetry || {}, v=x.gravity_verification || {}, saved=profileSavedValues().core?.model || {};
+    const names=workbenchConnected() && x.joint_names?.length ? x.joint_names : saved.joint_names || [];
+    const key=JSON.stringify([profileWorkspaceIdentity(),state.session?.session_id,state.workbenchEpoch,names,state.profileEditor?.core_sha]);
+    const baseline=names.map(name=>saved.gravity_scale?.[name]);
+    const target=workbenchConnected() && v.target?.length===names.length && v.phase!=='cancelled' ? v.target :
+        workbenchConnected() && x.gravity_scale?.length===names.length ? x.gravity_scale : baseline;
+    return {key,names,baseline,values:state.gravityVerifyDraft?.key===key ? state.gravityVerifyDraft.values : target};
+}
+function verificationScales() {
+    const inputs=[...document.querySelectorAll('[data-verify-scale-index]')];
+    const values=inputs.map(input=>input.value===''?NaN:Number(input.value));
+    if (!values.length || values.some(value=>!Number.isFinite(value) || value<0 || value>2))
+        throw Error(busyText('请为每个关节填写 0 至 2 之间的补偿比例','Enter a scale from 0 to 2 for each joint'));
+    return values;
+}
+function gravityVerificationActions(x) {
+    const v=x.gravity_verification || {}, active=!!v.active, phase=v.phase || 'idle', connected=workbenchConnected();
+    const inactive=x.robot_state==='INACTIVE', enabled=x.robot_state==='ACTIVE', csp=referenceBehavior()==='CSP';
+    const ready=state.readiness?.operation_readiness?.gravity_verification;
+    const allowed=ready?.ready ?? readinessConnectionState().basic_calibration_ready;
+    const drag=active && phase==='dragging' && x.impedance_mode==='DRAG';
+    const sampling=active && ['sampling','dragging'].includes(phase);
+    const tx=busyText;
+    // Show only the next step and the exits valid for this phase. Keep IDs stable for live feedback.
+    return {
+        begin:[!active,connected && inactive && allowed,phase==='completed'?tx('重新验证','Verify again'):tx('准备验证','Prepare verification')],
+        activate:[active && phase==='prepared' && inactive,true,csp?tx('使能刚性保持','Activate rigid hold'):tx('使能并建立补偿','Activate and build compensation')],
+        'enter-drag':[active && phase==='prepared' && enabled,csp || v.ramp_settled,csp?tx('开始刚性模型采样','Start rigid model sampling'):tx('进入受控拖拽','Enter controlled drag')],
+        sample:[sampling,gravityCanSample(x,csp),tx('记录稳定姿态','Record stable pose')],
+        park:[active && enabled,true,tx('支撑后失能','Support, then disable')],
+        finish:[active && inactive && phase==='stopped',v.sample_count>=3,tx('恢复设置并完成','Restore settings and finish')],
+        cancel:[active && inactive,true,tx('取消并恢复','Cancel and restore')],
+        evidence:[phase==='completed',true,gravityEvidenceLabel(v)],
+        apply:[drag,drag,tx('平滑应用比例','Apply target scales')]
+    };
+}
 function gravityVerificationPanelHtml() {
     const x=state.telemetry || {},v=x.gravity_verification || {},phase=v.phase || 'idle',csp=referenceBehavior()==='CSP';
-    const connected=workbenchConnected(),active=v.active===true,inactive=x.robot_state==='INACTIVE';
-    const dragging=active&&phase==='dragging'&&x.impedance_mode==='DRAG';
-    const ready=state.readiness?.operation_readiness?.gravity_verification;
-    const prerequisites=ready?.ready ?? readinessConnectionState().basic_calibration_ready;
-    const count=Number(v.sample_count || 0),canSample=gravityCanSample(x,csp);
-    const scales=v.target?.length?v.target:x.gravity_scale || [];
-    const requested=state.gravityVerifyDraft || scales;
-    return `<section class="workspace-section gravity-verification"><div class="workspace-section-head"><h3>${busyText('重力模型验证','Gravity model verification')}</h3><span id="gravity-verify-phase" class="readiness-chip">${esc(gravityVerificationPhaseText(phase,v))}</span></div><p class="parameter-guidance">${csp?busyText('CSP 维持刚性位置控制，不输出重力补偿斜坡；准备可靠支撑，低速定位到至少 3 个稳定姿态后采样','CSP keeps rigid position control without a gravity-output ramp; prepare reliable support, move slowly to at least three stable poses and sample'):busyText('准备机械支撑与急停；使能后等补偿平滑到位，再进入受控拖拽并记录至少 3 个稳定姿态','Prepare support and emergency stop; after activation, let compensation settle, enter controlled drag and record at least three stable poses')}</p>${!active&&ready?.ready===false?`<p class="parameter-guidance">${esc(ready.reason)}</p>`:''}<div class="workspace-actions"><button id="gravity-verify-begin" class="button primary" ${connected&&prerequisites&&inactive&&!active?'':'disabled'}>${busyText('准备验证','Prepare verification')}</button><button id="gravity-verify-activate" class="button" ${active&&inactive&&phase==='prepared'?'':'disabled'}>${csp?busyText('使能刚性保持','Activate rigid hold'):busyText('使能并建立补偿','Activate and build compensation')}</button><button id="gravity-verify-enter-drag" class="button" ${active&&phase==='prepared'&&x.robot_state==='ACTIVE'&&(csp||v.ramp_settled)?'':'disabled'}>${csp?busyText('开始刚性模型采样','Start rigid model sampling'):busyText('进入受控拖拽','Enter controlled drag')}</button></div>${csp?`${active?controlPanelHtml():''}<p class="hint">${busyText('采样阶段目标定位强制不超过 10%；每次到位稳定后记录姿态','Sampling moves are capped at 10%; record each pose after the robot settles')}</p>`:`<div class="gravity-verify-grid">${(x.joint_names || []).map((name,i)=>`<div class="gravity-verify-joint"><label>${esc(name)}</label><input type="range" data-verify-scale-slider="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><input type="number" data-verify-scale-index="${i}" min="0" max="2" step="0.01" value="${requested[i] ?? 1}" ${dragging?'':'disabled'}><small>${Number(x.gravity_scale?.[i] ?? 0).toFixed(3)}</small></div>`).join('')}</div><button id="gravity-verify-apply" class="button" ${dragging?'':'disabled'}>${busyText('平滑应用比例','Apply target scales')}</button>`}<div class="workspace-actions"><button id="gravity-verify-sample" class="button" ${canSample?'':'disabled'}>${busyText('记录稳定姿态','Record stable pose')}</button><span id="gravity-verify-samples" class="hint">${busyText('已记录姿态','Recorded poses')} ${count} / 3</span><button id="gravity-verify-park" class="button" ${active&&x.robot_state==='ACTIVE'?'':'disabled'}>${busyText('支撑后失能','Support, then disable')}</button><button id="gravity-verify-finish" class="button primary" ${active&&inactive&&phase==='stopped'&&count>=3?'':'disabled'}>${busyText('恢复设置并完成','Restore settings and finish')}</button><button id="gravity-verify-cancel" class="button" ${active&&inactive?'':'disabled'}>${busyText('取消并恢复','Cancel and restore')}</button><button id="gravity-verify-evidence" class="button" ${phase==='completed'?'':'disabled'}>${gravityEvidenceLabel(v)}</button></div><p class="parameter-guidance" id="gravity-verify-review" role="status">${esc(gravitySampleHint(v))}</p></section>`;
+    const ready=state.readiness?.operation_readiness?.gravity_verification, tx=busyText;
+    const actions=gravityVerificationActions(x), {names,baseline,values}=gravityScaleDraft();
+    const button=key=>{
+        const [show,enabled,text]=actions[key];
+        const primary=key==='begin'?phase!=='completed':!['park','cancel','apply'].includes(key);
+        return `<button type="button" id="gravity-verify-${key}" class="button${primary?' primary':''}" ${show?'':'hidden'} ${enabled?'':'disabled'}>${text}</button>`;
+    };
+    const prompt=!workbenchConnected()?tx('连接工作台后可开始验证','Connect the workspace to start verification'):
+        !v.active && ready?.ready===false ? ready.reason :
+        csp?tx('准备可靠支撑，保持刚性控制，采样时以不超过 10% 的速度定位','Provide support and keep rigid control, positioning at up to 10% during sampling'):
+        tx('准备机械支撑与急停，待补偿平滑到位后再进入受控拖拽','Prepare support and an emergency stop, then wait for compensation to settle before dragging');
+    return `<section class="workspace-section gravity-verification">
+        <div class="workspace-section-head"><h3>${tx('姿态验证','Pose verification')}</h3>
+            <span id="gravity-verify-phase" class="readiness-chip">${esc(gravityVerificationPhaseText(phase,v))}</span></div>
+        <p class="hint">${esc(prompt)}</p>
+        <div class="gravity-sample-progress">
+            <span id="gravity-verify-samples">${tx('已记录姿态','Recorded poses')} ${Number(v.sample_count || 0)} / 3</span>
+            <progress id="gravity-verify-progress" max="3" value="${Number(v.sample_count || 0)}" aria-labelledby="gravity-verify-samples"></progress>
+        </div>
+        <p class="parameter-guidance" id="gravity-verify-review" role="status">${esc(gravitySampleHint(v))}</p>
+        <div class="workspace-actions">${['evidence','begin','activate','enter-drag','sample','park','finish','cancel'].map(button).join('')}</div>
+        ${csp ? v.active?controlPanelHtml():'' : `<section class="gravity-scale-editor">
+            <div class="workspace-section-head"><h3>${tx('重力补偿比例','Gravity compensation scales')}</h3>
+                <button class="button" type="button" id="gravity-save-scales" ${names.length?'':'disabled'}>${tx('应用到参数配置','Save to configuration')}</button></div>
+            <p class="hint">${tx('目标值可写入参数配置，受控拖拽时可先平滑应用到本次验证','Save targets to configuration or try them during controlled drag')}</p>
+            ${names.length?`<div class="gravity-verify-grid">
+                <div class="gravity-verify-joint gravity-verify-head"><span>${tx('关节','Joint')}</span><span>${tx('调整比例','Adjust scale')}</span><span>${tx('目标','Target')}</span><span>${tx('已保存','Saved')}</span><span>${tx('实时','Live')}</span></div>
+                ${names.map((name,i)=>`<div class="gravity-verify-joint">
+                    <label for="gravity-target-${i}">${esc(name)}</label>
+                    <input type="range" aria-label="${esc(name)} ${tx('调整比例','Adjust scale')}" data-verify-scale-slider="${i}" min="0" max="2" step="0.01" value="${esc(values[i] ?? '')}">
+                    <input type="number" id="gravity-target-${i}" data-verify-scale-index="${i}" min="0" max="2" step="0.01" value="${esc(values[i] ?? '')}">
+                    <span title="${esc(baseline[i] ?? '')}">${Number.isFinite(baseline[i])?baseline[i].toFixed(3):'—'}</span>
+                    <small>${workbenchConnected() && Number.isFinite(x.gravity_scale?.[i])?x.gravity_scale[i].toFixed(3):'—'}</small></div>`).join('')}
+            </div>`:`<p class="hint">${tx('请先载入机械臂参数','Load robot parameters first')}</p>`}
+            ${button('apply')}
+        </section>`}
+    </section>`;
+}
+async function saveVerificationScales() {
+    const editor=state.profileEditor, context=profileRequestContext();
+    const {key,names,baseline}=gravityScaleDraft(), values=verificationScales(), tx=busyText;
+    const path=['core','model','gravity_scale'];
+    if (!editor || names.length!==values.length || JSON.stringify(names)!==JSON.stringify(editor.joint_names) ||
+        names.some((name,i)=>!Number.isFinite(baseline[i]) || !Object.hasOwn(editor.core.model.gravity_scale,name)))
+        throw Error(tx('当前关节与参数配置不一致，请重新载入机械臂参数','Reload the robot profile to match the current joints'));
+    const changed=names.some((_,i)=>baseline[i]!==values[i]);
+    const hasDraft=profileChanges().some(item=>item.id.startsWith('core.model.gravity_scale.'));
+    if (!changed && !hasDraft) return toast(tx('补偿比例已与参数配置一致','Scales already match the saved configuration'));
+    const rows=names.map((name,i)=>`<tr><td>${esc(name)}</td><td>${baseline[i]}</td><td>${values[i]}</td></tr>`).join('');
+    const details=`<div class="table-scroll"><table class="workspace-table gravity-scale-review">
+        <thead><tr><th>${tx('关节','Joint')}</th><th>${tx('已保存','Saved')}</th><th>${tx('写入值','New value')}</th></tr></thead><tbody>${rows}</tbody>
+        </table></div>${hasDraft?`<p>${tx('将替换参数配置中未保存的补偿比例，其他草稿保留','Unsaved scale edits will be replaced, other drafts will be kept')}</p>`:''}
+        <p>${tx('变更比例后需重新验证重力模型，已连接的会话保持原配置，重新连接后生效','Changed scales require fresh gravity verification and take effect on reconnection')}</p>`;
+    if ($('confirm-dialog')?.open) return;
+    const confirmed=safetyConfirmation(tx('应用到参数配置','Save to configuration'),
+        tx('仅保存以下重力补偿比例','Review and save only these gravity compensation scales')+' · '+state.config.profile,details,[],'general');
+    if ($('safety-accept') && $('confirm-dialog').querySelector('.gravity-scale-review')) $('safety-accept').textContent=tx('确认并保存','Confirm and save');
+    if (!await confirmed) return;
+    if (!profileContextCurrent(context) || editor!==state.profileEditor || key!==gravityScaleDraft().key ||
+        !$('gravity-save-scales') || JSON.stringify(values)!==JSON.stringify(verificationScales()))
+        throw Error(tx('验证参数已变化，请重新核对','Verification settings changed, please review again'));
+    await blockingOperation(tx('正在保存重力补偿比例','Saving gravity scales'),async()=>{
+        const update=structuredClone(editor);
+        update.core.model.gravity_scale=Object.fromEntries(names.map((name,i)=>[name,values[i]]));
+        if (!await persistProfileFields(update,[path])) return;
+        state.gravityVerifyDraft={key:gravityScaleDraft().key,values};
+        state.info=null;
+        try {
+            await inspect();
+            const readiness=await api.request('readiness',{config:state.config});
+            if (!profileContextCurrent(context)) return;
+            state.readiness=readiness;
+            await refreshLibrary();
+        } catch (error) {
+            if(profileContextCurrent(context))toast(tx('补偿比例已保存，刷新配置状态失败','Scales saved, configuration status refresh failed')+' · '+error.message,true);
+        }
+        if (!profileContextCurrent(context)) return;
+        render();
+        toast(tx('重力补偿比例已保存','Gravity scales saved'),false,'',{
+            duration:2000,label:tx('查看参数','View parameters'),
+            run:()=>profileContextCurrent(context) && openSetupTarget({page:'profile_setup',group:'model',field:path.join('.')})
+        });
+    });
 }
 function referenceBehavior() {
     return (workbenchConnected() ? state.telemetry?.control_path : null)
@@ -9658,7 +9778,7 @@ function workspaceContextNoteHtml(kind) {
 function workspaceTaskPresentationHtml() {
     if (state.page === 'calibration') {
         const panel = calibrationPanelHtml(false);
-        return panel + (['observation', 'response'].includes(state.calibrationEntry) ? '' : workspaceContextNoteHtml('calibration'));
+        return panel + (['observation', 'response','gravity_verify'].includes(state.calibrationEntry) ? '' : workspaceContextNoteHtml('calibration'));
     }
     return `<div class="workbench-task-content" id="workbench-task-panel" data-studio-subpage-panel="workbench" data-studio-subpage-key="${esc(state.workbenchTab)}">${workbenchPanelHtml()}</div>`;
 }
@@ -10342,22 +10462,15 @@ function updateWorkbenchLive() {
         if (samples && samples.textContent!==countText) samples.textContent=countText;
         document.querySelectorAll('[data-verify-scale-index]').forEach(input => {
             const actual = input.parentElement?.querySelector('small');
-            if (actual) actual.textContent = Number(x.gravity_scale?.[Number(input.dataset.verifyScaleIndex)] ?? 0).toFixed(3);
+            const value=x.gravity_scale?.[Number(input.dataset.verifyScaleIndex)];
+            if (actual) actual.textContent=workbenchConnected() && Number.isFinite(value)?value.toFixed(3):'—';
         });
-        const enabled = proof.active === true;
-        const stateActive = x.robot_state === 'ACTIVE';
-        const dragging = enabled && proof.phase === 'dragging' && x.impedance_mode === 'DRAG';
-        const csp=referenceBehavior()==='CSP';
-        const states = {
-            'gravity-verify-begin': !enabled && x.robot_state === 'INACTIVE' && (state.readiness?.operation_readiness?.gravity_verification?.ready ?? state.readiness?.connection_readiness?.basic_calibration_ready) === true,
-            'gravity-verify-activate': enabled && x.robot_state === 'INACTIVE' && proof.phase === 'prepared',
-            'gravity-verify-enter-drag': enabled && stateActive && proof.phase === 'prepared' && (csp || proof.ramp_settled),
-            'gravity-verify-apply': dragging, 'gravity-verify-sample': gravityCanSample(x,csp),
-            'gravity-verify-park': enabled && stateActive, 'gravity-verify-finish': enabled && !stateActive && x.robot_state === 'INACTIVE' && proof.phase === 'stopped' && proof.sample_count >= 3,
-            'gravity-verify-cancel': enabled && x.robot_state === 'INACTIVE', 'gravity-verify-evidence': proof.phase === 'completed'
-        };
-        Object.entries(states).forEach(([id, can]) => { const button = $(id); if (button) button.disabled = !can; });
-        document.querySelectorAll('[data-verify-scale-index],[data-verify-scale-slider]').forEach(input => input.disabled = !dragging);
+        const progress=$('gravity-verify-progress');
+        if(progress)progress.value=Number(proof.sample_count || 0);
+        for (const [key,[show,enabled]] of Object.entries(gravityVerificationActions(x))) {
+            const button=$('gravity-verify-'+key);
+            if (button) {button.hidden=!show;button.disabled=!enabled;}
+        }
     }
     refreshWorkbenchStatus(); updateWorkbenchControlState(); refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateWorkbenchModel();
     if (state.page === 'workbench' && state.workbenchTab === 'replay') {
@@ -12075,7 +12188,7 @@ function bindPage() {
         const gravityAction = async (method, params = {}) => {
             const snapshot = await workbenchRequest(method, params);
             if (snapshot && typeof snapshot === 'object') applyWorkbenchSnapshot(snapshot);
-            state.gravityVerifyDraft = null;
+            if (method==='gravity_verify_cancel') state.gravityVerifyDraft=null;
             render();
             return snapshot;
         };
@@ -12089,12 +12202,7 @@ function bindPage() {
                 if (!await safetyConfirmation(referenceBehavior()==='CSP'?busyText('开始刚性模型采样','Start rigid model sampling'):busyText('拖拽定位','Position by dragging'),referenceBehavior()==='CSP'?busyText('保持刚性控制；随后用不超过 10% 的目标定位到不同稳定姿态','Keep rigid control, then use target moves capped at 10% to reach stable poses'):busyText('机械臂会响应外力，请确认已安排机械支撑且人员远离运动空间','The robot will yield to external effort; prepare support and clear the motion area'))) return;
                 return gravityAction('gravity_verify_drag');
             },
-            'gravity-verify-apply': () => {
-                const inputs = [...document.querySelectorAll('[data-verify-scale-index]')].sort((a, b) => Number(a.dataset.verifyScaleIndex) - Number(b.dataset.verifyScaleIndex));
-                const values = inputs.map(x => x.value.trim() === '' ? NaN : Number(x.value));
-                if (!values.length || values.some(x => !Number.isFinite(x) || x < 0 || x > 2)) throw new Error('重力比例必须在 0 至 2 之间且每个关节都填写有限数值');
-                return gravityAction('gravity_verify_target', { values });
-            },
+            'gravity-verify-apply': () => gravityAction('gravity_verify_target',{values:verificationScales()}),
             'gravity-verify-sample': () => gravityAction('gravity_verify_sample'),
             'gravity-verify-park': async () => {
                 if (!await safetyConfirmation('结束重力验证', '请确认机械臂已稳定且获得可靠机械支撑，随后切回刚性保持并失能')) return;
@@ -12105,13 +12213,14 @@ function bindPage() {
         };
         Object.entries(gravityHandlers).forEach(([id, handler]) => { if ($(id)) $(id).onclick = () => blockingOperation('正在确认重力验证状态', handler); });
         if ($('gravity-verify-evidence')) $('gravity-verify-evidence').onclick = () => showReadinessReview('gravity_verification', { fromVerification: true });
-        document.querySelectorAll('[data-verify-scale-slider]').forEach(slider => slider.oninput = () => {
-            const number = document.querySelector(`[data-verify-scale-index="${slider.dataset.verifyScaleSlider}"]`);
-            if (number) number.value = slider.value;
-        });
-        document.querySelectorAll('[data-verify-scale-index]').forEach(number => number.oninput = () => {
-            const slider = document.querySelector(`[data-verify-scale-slider="${number.dataset.verifyScaleIndex}"]`);
-            if (slider && Number.isFinite(Number(number.value))) slider.value = number.value;
+        if ($('gravity-save-scales')) $('gravity-save-scales').onclick=()=>operation(saveVerificationScales);
+        const scaleInputs=[...document.querySelectorAll('[data-verify-scale-index]')];
+        const scaleSliders=[...document.querySelectorAll('[data-verify-scale-slider]')];
+        const rememberScales=()=>{state.gravityVerifyDraft={key:gravityScaleDraft().key,values:scaleInputs.map(input=>input.value)};};
+        scaleInputs.forEach((number,i)=>{
+            const slider=scaleSliders[i];
+            slider.oninput=()=>{number.value=slider.value;rememberScales();};
+            number.oninput=()=>{if (number.value!=='') slider.value=number.value;rememberScales();};
         });
         if ($('diagnostic-frame')) $('diagnostic-frame').onchange = () => { state.selectedFrame = $('diagnostic-frame').value; render(); };
         document.querySelectorAll('[data-calibration-entry]').forEach(button => button.onclick = () => operation(async () => {

@@ -307,10 +307,30 @@
 #page[data-studio-route="calibration:gain"] .studio-workspace-task .calibration-standalone-card { padding-block-start:0; }
 #page[data-studio-route="calibration:gain"] .studio-workspace-task .calibration-standalone-card .task-stage-content { min-width:0; }
 #page[data-studio-route="calibration:gain"] .studio-workspace-task #gain-tuning-mode { max-width:100%; }
-#page[data-studio-route="calibration:gravity_verify"] .gravity-verification { padding-block-start:0; }
-#page[data-studio-route="calibration:gravity_verify"] .gravity-verification .workspace-actions { justify-content:flex-start; gap:8px; }
-#page[data-studio-route="calibration:gravity_verify"] .gravity-verify-grid { margin-block:12px; }
-#page[data-studio-route="calibration:gravity_verify"] .gravity-verify-joint { grid-template-columns:minmax(58px,.5fr) minmax(70px,3fr) minmax(60px,1fr) minmax(48px,auto); }
+#page #calibration-task-panel .gravity-verification { display:grid; grid-template-columns:minmax(0,1fr); padding-block-start:0; gap:12px; container:gravity / inline-size }
+#page .gravity-verification :is(h3,p,.workspace-actions,.workspace-section-head) { margin:0 }
+#page .gravity-verification .workspace-actions { justify-content:flex-start; gap:8px; flex-wrap:wrap }
+#page .gravity-verification :is([hidden],p:empty) { display:none !important }
+#page .gravity-verification .workspace-section-head { align-items:center; gap:10px; flex-wrap:wrap }
+#page .gravity-sample-progress { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; font-variant-numeric:tabular-nums }
+#page .gravity-sample-progress progress { height:8px; width:min(160px,100%); accent-color:var(--brand-solid) }
+#page .gravity-scale-editor { padding-top:18px; border-top:1px solid var(--line); display:grid; grid-template-columns:minmax(0,1fr); justify-items:stretch; gap:10px; margin-top:6px }
+#page .gravity-scale-editor > .button { justify-self:start }
+#page .gravity-verify-grid { gap:6px; font-variant-numeric:tabular-nums }
+#page .gravity-verify-joint { grid-template-columns:minmax(68px,1fr) minmax(45px,3fr) minmax(72px,.82fr) minmax(56px,.72fr) minmax(52px,.72fr); gap:12px }
+#page .gravity-verify-joint > :is(span,small):nth-child(n+4) { display:block; text-align:right; overflow-wrap:anywhere }
+#page .gravity-verify-joint input { margin:0 }
+#page .gravity-verify-joint input[type=number] { padding:6px 8px; font-size:13px }
+@container gravity (max-width:480px) {
+  #page .gravity-verify-joint { grid-template-columns:minmax(42px,1fr) minmax(60px,1fr) minmax(44px,.85fr) minmax(42px,.8fr); gap:8px }
+  #page .gravity-verify-joint > :nth-child(2) { display:none }
+}
+#confirm-dialog .gravity-scale-review { width:100%; font-variant-numeric:tabular-nums }
+#confirm-dialog .gravity-scale-review :is(td,th) { padding:6px 10px; text-align:right }
+#confirm-dialog .gravity-scale-review :is(td,th):first-child { text-align:left }
+#toasts .action-toast { display:flex; align-items:center; gap:16px; max-width:calc(100vw - 44px); background:var(--toast-bg); padding:10px 14px; font-size:14px }
+#toasts .action-toast button { font-size:13px; color:var(--brand-foreground); white-space:nowrap }
+
 #page :is(.observation-workspace,.response-calibration-workspace) { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; }
 .observation-experiment,.observation-support,.response-calibration-support { display:grid; min-width:0; align-content:start; gap:14px; }
 .observation-experiment-intro { max-width:70ch; margin:0; }
