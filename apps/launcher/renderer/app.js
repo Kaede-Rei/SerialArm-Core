@@ -8739,7 +8739,9 @@ async function teachSafetyConfirm(direction) {
             <button class="button ${simulation?'primary':'danger'}" id="teach-confirm-start" disabled>${simulation?tx('开始模拟','Start simulation'):tx('开始真机回放','Start robot playback')}</button>
         </div>`;
     showWorkspaceDialog(dialog);
-    dialog.addEventListener('close',()=>{
+    // The shared dialog can reopen before a queued close event is delivered.
+    // Bind after showModal so the next synchronous toggle belongs to this review.
+    dialog.addEventListener('beforetoggle',()=>{
         state.teachPreviewDirection=null;
         if (!submitted && teachReviewedPlan===reviewed) {
             discardTeachPlan();

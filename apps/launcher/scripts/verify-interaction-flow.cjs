@@ -306,6 +306,10 @@ async function verify(){
     $('teach-play').click();await tick();
     assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed '+JSON.stringify([$('confirm-dialog').open,plan.options.rate,replayStartProblem(),$('confirm-dialog').innerText.slice(0,160)]));
     state.telemetryReceivedAt=Date.now();
+    // HTMLDialogElement queues close events. A previous use of this shared
+    // dialog can finish dispatching after this review is already on screen.
+    $('confirm-dialog').dispatchEvent(new Event('close'));
+    assert(reviewCurrent(current,plan)&&state.teachPreviewDirection===current.direction,'An earlier queued dialog close cannot revoke the current review');
     const table=$('confirm-dialog').querySelector('.table-scroll');
     assert(table.scrollWidth<=table.clientWidth+1,'Review shows all endpoint columns at desktop width');
     state.telemetryReceivedAt=Date.now()-500;refreshTeachEndpointState();
