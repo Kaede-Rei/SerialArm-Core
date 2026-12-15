@@ -249,7 +249,7 @@ async function verify(){
     document.querySelector('[data-teach-rate="1"]').click();await tick();
     teachViewError('source 0..3 joint4 acceleration peak=10.136512 limit=5.400000 [verified_rate=0.61]');
     const alert=$('teach-plan-alert');
-    assert(!alert.hidden&&alert.textContent.includes('joint4 加速度超限')&&alert.textContent.includes('10.137 rad/s²')&&alert.textContent.includes('5.400 rad/s²'),'Plan limit shows joint, measured peak and configured limit');
+    assert(!alert.hidden&&alert.textContent.includes('第 4 关节加速度超限')&&alert.title.includes('joint4')&&alert.textContent.includes('10.137 rad/s²')&&alert.textContent.includes('5.400 rad/s²'),'Plan limit shows joint, measured peak and configured limit');
     assert($('teach-play').disabled&&$('teach-preview-toggle').disabled&&!$('teach-view-error').textContent.includes('peak='),'Rejected plan blocks replay and preview without duplicate diagnostics');
     $('teach-retry-rate').click();await tick();
     assert(alert.hidden&&$('teach-rate').value==='0.61' && sent.length===starts,'Verified rate regenerates without starting playback');

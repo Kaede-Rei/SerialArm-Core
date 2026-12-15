@@ -35,7 +35,7 @@
         [/process dwell requires explicit arrival tolerances/i, '轨迹含工艺停留，请在回放设置中填写到位容差、稳定时间和超时'],
         [/replay requires valid ACTIVE feedback/i, '轨迹回放需要机械臂已使能并且实时反馈有效'],
         [/replay requires fresh control feedback/i, '轨迹回放的实际反馈已过期，请检查通信与控制周期'],
-        [/robot is not aligned with (?:the )?selected trajectory endpoint/i, '当前姿态或速度尚未满足轨迹起步条件；请查看关节目标与偏差，按现有引导安全起步'],
+        [/robot is not aligned with (?:the )?selected trajectory endpoint/i, '当前姿态或速度尚未满足轨迹起步条件，请查看关节目标与偏差，按现有引导安全起步'],
         [/re-timed trajectory violates joint margins|interpolated playback would exceed URDF joint safety margins|retimed (?:imported )?trajectory exceeds safe (?:joint|replay) range|interpolated (?:trajectory|replay) (?:violates|exceeds) joint (?:position margins|safety margin)/i, '重定时或插值后的轨迹未通过位置范围检查；请核对有效位置范围、用户 Safety 留量与示教路径，该诊断未注明具体关节与越界位置'],
         [/drag teaching requires GRAVITY feedforward/i, '轨迹示教需要先在失能状态启用 GRAVITY 重力前馈，再使能执行拖拽'],
         [/drag teaching requires positive damping/i, '轨迹示教需要每个关节的拖拽阻尼为正数'],
@@ -246,7 +246,7 @@
         if(referenceMessages[clean])return referenceMessages[clean][lang==='en'?1:0];
         if(lang==='en')return input;
         const startJoint = clean.match(/(?:robot is not aligned with the selected trajectory endpoint|replay start following tolerance exceeded) at (\S+)/i);
-        if (startJoint) return startJoint[1] + ' 尚未对齐起点，请检查位置偏差和速度后再回放';
+        if (startJoint) return startJoint[1] + ' 尚未满足起步条件，请查看位置偏差与速度，按现有引导安全起步';
         // Leave fully localized backend diagnostics intact.
         if (!/[A-Za-z]{3,}/.test(clean)) return clean;
         const actionMatch = clean.match(/^([a-z_]+) failed:\s*/i);

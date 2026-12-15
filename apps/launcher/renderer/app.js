@@ -8112,8 +8112,9 @@ function teachPreviewProblem(error) {
         'normal acceleration':['法向加速度',unit+'/s²'], jerk:['加加速度',unit+'/s³'], 'effort ratio':['出力占比','%']
     })[kind.toLowerCase()];
     const value=n=>suffix==='%' ? (+n*100).toFixed(2)+'%' : Number(n).toFixed(3)+' '+suffix;
-    const points=(+first+1)+'–'+(+last+1);
-    const title=busyText(`${rate} 无法回放，${axis} ${label}超限`,`${rate} unavailable, ${axis} ${kind} limit exceeded`);
+    const points=first===last ? String(Number(first)+1) : (Number(first)+1)+'–'+(Number(last)+1);
+    const subject=axis.replace(/^joint([1-9]\d*)$/, '第 $1 关节');
+    const title=busyText(`${rate} 无法回放，${subject}${label}超限`,`${rate} unavailable, ${axis} ${kind} limit exceeded`);
     const detail=busyText(`第 ${points} 个点　峰值 ${value(peak)}　上限 ${value(max)}`,
         `Points ${points}　Peak ${value(peak)}　Limit ${value(max)}`);
     const retry=validTeachRate(suggestion) && suggestion<replayPlan().rate && !teachStrictTiming();
@@ -8128,7 +8129,10 @@ function paintTeachPreviewError() {
     setReplayText('teach-alert-detail', issue?.detail || '');
     retry.hidden=!issue?.rate;
     retry.dataset.rate=issue?.rate || '';
-    if (issue?.rate) retry.textContent=busyText('改用已校核的 ','Use verified ')+issue.rate+'×';
+    if (issue?.rate) {
+        retry.textContent=busyText('改用 ','Use ')+issue.rate+'×';
+        retry.title=busyText('该倍率已通过整条轨迹校核，点此重新规划','Verified for this path, click to replan');
+    }
 }
 function teachViewError(error) {
     if (!error && !teachPreviewError) return;
