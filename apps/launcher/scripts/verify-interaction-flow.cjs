@@ -207,6 +207,13 @@ async function verify(){
     delete state.teachTrajectories[0].input_type;
     assert(teachControls(status).canSave,'Legacy teaching recordings retain save support');
     state.teachTrajectories[0].input_type='timed';
+    const arrivalError='replay_arrival_timeout pass=0 event= source=747 axis=0 position_error=0.030899 position_limit=0.001 speed=0.00244236 speed_limit=0.01 wait_s=3.001 endpoint=1 position_failures=6 speed_failures=0';
+    const arrivalDialog=normalizeDialogError(replayArrivalFailure(arrivalError),'replay');
+    assert(arrivalDialog.title.includes('终点')&&arrivalDialog.summary.includes('1.7704 °')&&arrivalDialog.summary.includes('°/s')&&arrivalDialog.summary.includes('6 个关节')&&arrivalDialog.raw.includes('source=747'),'Endpoint failures distinguish position error, speed, units and technical evidence');
+    assert(!localizedError('timeout speed=0.00244236 speed_limit=0.01').includes('0.00244236 s'),'Speed does not borrow its unit from speed_limit');
+    assert(replayPhaseLabel({phase:'playing',substate:'waiting_for_arrival',review:{reference_end_s:2}}).includes('等待终点'),'Settling after reference end has its own status');
+    assert(replayAccuracyHtml({phase:'failed',review:{passes:[{pass:0,motion_peak:[.05],endpoint_error:[.02],endpoint_speed:[.001]}],endpoint_position:[.001]}}).includes('out-of-range'),'Review compares motion peaks with final hold error');
+    assert(teachArrivalOptions(records[0]).arrival_preset==='teaching'&&teachArrivalHint().includes('0.0573°'),'CSP and strict timestamps keep precision arrival');
     status.phase='playing';renderedPage='';shell();await tick();
     status.wall_s=1.25;status.completed=1;status.plan={total_passes:2};refreshReplayActions();
     assert(!$('teach-stop').hidden&&$('teach-play').hidden&&$('teach-live-playback').textContent.includes('1 / 2'),'Live playback shows stop and actual pass count');
@@ -224,6 +231,13 @@ async function verify(){
     status.phase='ready';state.teachLoadedId='';state.replaySource=null;
     state.telemetry.write_enabled=true;state.telemetryReceivedAt=Date.now();refreshReplayActions();
     assert(!$('teach-play').closest('details')&&!$('teach-play').disabled&&$('teach-play').textContent==='真机回放','Robot playback is a primary action outside settings');
+    const presetButton=choice=>document.querySelector('[data-arrival-preset="'+choice+'"]');
+    presetButton('precision').click();await tick();
+    assert(teachArrivalOptions(records[0]).arrival_preset==='precision'&&$('arrival-custom').hidden,'Precision selects a new immutable plan without manual fields');
+    presetButton('custom').click();await tick();
+    assert(!$('arrival-custom').hidden&&Object.keys(teachArrivalOptions(records[0])).length===0,'Manual overrides start from strict defaults');
+    presetButton('teaching').click();await tick();
+    assert(teachArrivalOptions(records[0]).arrival_preset==='teaching','Returning to the ordinary teaching preset does not retain overrides');
     const beforeLoad=sent.length;
     // Keep the production ghost check and drawing queue. The load clears the
     // previous frame and drawing the device's plan can finish after the IPC.

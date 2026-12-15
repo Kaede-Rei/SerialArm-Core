@@ -19,13 +19,13 @@ def check_rate(probe: Path, config: Path, names: list[str], folder: Path):
     folder.mkdir()
     record = folder / 'trajectory.csv'
 
-    def preview(step, rate):
+    def preview(step, rate, **options):
         with record.open('w', newline='') as stream:
             writer = csv.writer(stream, lineterminator='\n')
             writer.writerows([['sample_dt', .02], names, [0] * len(names)])
             writer.writerows([[step] + [0] * (len(names) - 1)] * 19)
         response = subprocess.run([str(probe), '--config', str(config), '--teach-preview', str(folder),
-                                   '--teach-options', json.dumps({'direction': 'forward', 'rate': rate})],
+                                   '--teach-options', json.dumps({'direction': 'forward', 'rate': rate, **options})],
                                   text=True, capture_output=True, timeout=10)
         result = json.loads(response.stdout)
         assert response.returncode == (0 if result['ok'] else 2), result
@@ -33,6 +33,24 @@ def check_rate(probe: Path, config: Path, names: list[str], folder: Path):
 
     original = preview(.0004, 1)
     assert original['ok'] and original['rate'] == 1 and math.isclose(original['duration_s'], .38), original
+    def limit(mode, **options):
+        plan = preview(.0004, 1, mode=mode, arrival_preset='teaching', **options)
+        assert plan['ok'], plan
+        return plan['diagnostics']['endpoint_position'][0]
+    assert math.isclose(limit('RIGID'), math.radians(1))
+    assert math.isclose(limit('COMPLIANT'), math.radians(3))
+    assert math.isclose(limit('COMPLIANT', direction='cycle', cycles=1), .001)
+    assert math.isclose(limit('RIGID', position_tolerance=[.002] * len(names)), .002)
+    assert math.isclose(original['diagnostics']['endpoint_position'][0], .001)
+    assert math.isclose(preview(.0004, 1, mode='COMPLIANT', arrival_preset='precision')['diagnostics']['endpoint_position'][0], .001)
+    csp = json.loads(config.read_text())
+    csp['control']['runtime']['control_path'] = 'CSP'
+    csp['safety_policy']['max_tracking_error'] = dict.fromkeys(names, .05)
+    mit_config = config
+    config = folder.parent / 'offline-csp.yaml'
+    config.write_text(json.dumps(csp))
+    assert math.isclose(limit('COMPLIANT'), .001)
+    config = mit_config
     blocked = preview(.004, 1)
     assert not blocked['ok'] and 'joint1 acceleration' in blocked['error'], blocked
     suggested = float(re.search(r'\[verified_rate=([\d.]+)\]', blocked['error'])[1])
@@ -57,7 +75,7 @@ def check_handover(terminal: Path, config: Path, names: list[str], folder: Path)
                                        'data_file': record.name, 'algorithm': 'stop', 'visits': []}))
         identity = {'loaded_id': 'pair', 'context': 'mock', 'content_revision': 'v1', 'source_kind': 'general'}
         native.request('teach_replay_load', {**identity, 'path': str(record), 'manifest_path': str(manifest)})
-        options = {'direction': 'forward', 'cycles': 1, 'mode': 'RIGID', 'rate': 1, 'algorithm': 'stop'}
+        options = {'direction': 'forward', 'cycles': 1, 'mode': 'RIGID', 'rate': 1, 'algorithm': 'stop', 'arrival_preset': 'teaching'}
 
         def prepare(request_id):
             params = {**identity, 'options': options, 'request_id': request_id}
@@ -95,6 +113,11 @@ def check_handover(terminal: Path, config: Path, names: list[str], folder: Path)
                 break
             time.sleep(.02)
         assert replay['phase'] == 'ready' and replay['completed'] == 1, replay
+        review = replay['review']
+        assert math.isclose(review['endpoint_position'][0], math.radians(1), rel_tol=1e-5), review
+        assert math.isclose(review['position_tolerance'][0], .001)
+        for field in ('motion_peak', 'endpoint_error', 'endpoint_speed'):
+            assert len(review['passes'][0][field]) == len(names), review
         return {'moving_refused': True, 'settled_replay': replay['phase']}
     finally:
         native.close()

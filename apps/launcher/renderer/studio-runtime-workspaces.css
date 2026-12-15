@@ -491,11 +491,25 @@
 }
 #page #teach-view-diagnostics dt { color:var(--muted); }
 #page #teach-view-diagnostics dd { margin:0 0 0 auto; font-variant-numeric:tabular-nums; }
+#page #teach-endpoint-check :is(td,th) { font-size:12px; padding:7px 6px; font-variant-numeric:tabular-nums; text-align:right }
+#page #teach-endpoint-check :is(td,th):first-child { text-align:left }
+#page #teach-endpoint-check :is(td,th):last-child { white-space:normal; min-width:96px }
+#page .teach-session-review .out-of-range { color:var(--error-foreground); font-weight:650 }
+#page #teach-replay-error:not(:empty) { padding:10px 12px; border-inline-start:3px solid var(--error-border); background:var(--error-surface); color:var(--text); font-size:14px }
 #page .teach-arrival-settings { margin-block:12px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; }
 #page .teach-replay-panel .teach-arrival-settings .row {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; margin:10px 0 0;
 }
-#page .teach-arrival-settings .row input { margin-block-start:auto; }
+#page .teach-arrival-settings .row label { display:flex; flex-direction:column; gap:8px; min-width:0; font-size:13px }
+#page .teach-arrival-settings .row input { margin-block-start:auto; width:100%; min-width:0 }
+#page #arrival-current { margin-inline-start:12px; font-size:12px; color:var(--muted) }
+#page .arrival-presets { display:flex; gap:6px; flex-wrap:wrap; margin-block:12px }
+#page .arrival-presets .button { padding:6px 12px; min-height:32px; font-size:13px }
+#page .arrival-presets [aria-pressed=true] { background:var(--brand-solid); color:var(--on-brand,white); border-color:var(--brand-solid) }
+#page .teach-arrival-settings p { line-height:1.65; overflow-wrap:anywhere }
+#page #arrival-custom { margin-block-start:10px }
+#page #arrival-custom[hidden] { display:none }
+.studio-dialog .teach-confirm-endpoints .teach-arrival-review { padding:6px 0 10px; color:var(--text); line-height:1.55 }
 @container runtime-task (min-width:900px) {
   #page .teach-replay-panel .teach-arrival-settings .row { grid-template-columns:repeat(4,minmax(0,1fr)); }
 }

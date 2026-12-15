@@ -2521,6 +2521,7 @@ private:
         out<<",\"detail\":";machine_json_string(out,r.detail);
         out<<",\"record_ready\":"<<(log.ready?"true":"false");
         out<<",\"position_tolerance\":";machine_json_joint_vector(out,r.arrival.position);
+        out<<",\"endpoint_position\":";machine_json_joint_vector(out,r.plan->endpoint_position.empty()?r.arrival.position:r.plan->endpoint_position);
         out<<",\"velocity_tolerance\":";machine_json_joint_vector(out,r.arrival.velocity);
         out<<",\"settle_s\":"<<r.arrival.stable_s<<",\"timeout_s\":"<<r.arrival.timeout_s;
         const std::array<const char*,4> fields{"position_tolerance","velocity_tolerance","settle_s","timeout_s"};
@@ -2539,6 +2540,9 @@ private:
                 <<"\",\"samples\":"<<p.samples<<",\"missing_frames\":"<<p.missing;
             out<<",\"request_nominal_max\":";machine_json_joint_vector(out,p.request_nominal);
             out<<",\"nominal_accepted_max\":";machine_json_joint_vector(out,p.nominal_accepted);
+            out<<",\"motion_peak\":";machine_json_joint_vector(out,p.motion_peak);
+            out<<",\"endpoint_error\":";machine_json_joint_vector(out,p.endpoint_error);
+            out<<",\"endpoint_speed\":";machine_json_joint_vector(out,p.endpoint_speed);
             out<<",\"same_cycle_accepted_feedback_max\":";machine_json_joint_vector(out,p.accepted_feedback);
             const auto it=log.passes.find(static_cast<int>(i));
             out<<",\"accepted_feedback_max\":";
@@ -2846,6 +2850,7 @@ private:
             const auto options=YAML::Dump(params);
             params["execution_identity"]=key;
             params["source_kind"]=kind;
+            config.runtime.control_path=control_path;
             if(kind=="contact_first")params["timing_policy"]="elastic";
             auto plan=trajectory::build_plan(*source,config,params);
             for(const auto& event:source->events) if(event.type=="dwell" && event.origin!="pause_candidate" &&

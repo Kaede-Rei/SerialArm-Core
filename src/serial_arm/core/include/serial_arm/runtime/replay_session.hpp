@@ -19,6 +19,8 @@ struct ArrivalLimits {
 struct PassReview {
     std::size_t samples{}, missing{};
     JointVector request_nominal, nominal_accepted, accepted_feedback;
+    JointVector motion_peak, endpoint_error, endpoint_speed;
+    std::size_t outside_position{}, outside_velocity{};
 };
 
 inline void replay_scaled_state(State& q, double alpha, double d_alpha, double dd_alpha) {
@@ -71,9 +73,17 @@ public:
             if(!std::isfinite(arrival.position[i]) || arrival.position[i]<=0 ||
                !std::isfinite(arrival.velocity[i]) || arrival.velocity[i]<=0)
                 throw std::invalid_argument("invalid per-axis replay arrival settings");
+        if(!plan->endpoint_position.empty() && (plan->endpoint_position.size()!=velocity.size() ||
+           std::any_of(plan->endpoint_position.begin(),plan->endpoint_position.end(),[](double v){return !std::isfinite(v) || v<=0;})))
+            throw std::invalid_argument("invalid replay endpoint tolerance");
         for(const auto& b:plan->boundaries) {
             targets_.push_back(plan->at(b.time_s).state.q);
             if(b.pass_end) reviews.resize(std::max(reviews.size(),b.pass+1));
+        }
+        for(auto& review:reviews) {
+            review.motion_peak.reserve(velocity.size());
+            review.endpoint_error.reserve(velocity.size());
+            review.endpoint_speed.reserve(velocity.size());
         }
         // Bound all candidate 1→0/0→1 transitions once. If a path consumes
         // the entire acceleration/jerk budget only the existing protective
@@ -212,6 +222,8 @@ public:
         update(review.request_nominal,requested.state.q,out.nominal_ref_pos);
         update(review.nominal_accepted,out.nominal_ref_pos,out.accepted_ref_pos);
         update(review.accepted_feedback,out.accepted_ref_pos,out.joint_state.pos);
+        if(!at_boundary_ && !requested.holding && !soft_paused_ && !overdue_)
+            update(review.motion_peak,out.accepted_ref_pos,out.joint_state.pos);
         namespace supervisor=serial_arm::calibration_replay_supervisor;
         const double ratio=compliant_?1.5:1.;
         auto check=out.admittance_active ? supervisor::evaluate_reference_layers(requested.state.q,out.nominal_ref_pos,
@@ -250,11 +262,24 @@ public:
         if(!b || (!b->require_arrival && !b->pass_end))return;
         const double measure=static_cast<double>(*std::min_element(stamps.begin(),stamps.end()))*1e-9;
         bool settled=true;
+        const auto& position=boundary_position();
+        const bool endpoint=at_boundary_ && b->pass_end;
+        if(endpoint) {
+            review.endpoint_error.resize(n);
+            review.endpoint_speed.resize(n);
+            review.outside_position=review.outside_velocity=0;
+        }
         double worst_ratio=-1.;
         for(std::size_t j=0;j<n;++j) {
             const double error=std::abs(out.joint_state.pos[j]-targets_[cursor_][j]);
             const double speed=std::abs(out.joint_state.vel[j]);
-            const double ratio=std::max(error/arrival.position[j],speed/arrival.velocity[j]);
+            if(endpoint) {
+                review.endpoint_error[j]=error;
+                review.endpoint_speed[j]=speed;
+                review.outside_position+=error>position[j];
+                review.outside_velocity+=speed>arrival.velocity[j];
+            }
+            const double ratio=std::max(error/position[j],speed/arrival.velocity[j]);
             if(ratio>worst_ratio){worst_ratio=ratio;arrival_axis_=j;arrival_error_=error;arrival_speed_=speed;}
             if(ratio>1.)settled=false;
         }
@@ -304,14 +329,22 @@ public:
 private:
     static double seconds(Time now,Time before){return std::chrono::duration<double>(now-before).count();}
     const Boundary* next_boundary() const {return cursor_<plan->boundaries.size()?&plan->boundaries[cursor_]:nullptr;}
+    const JointVector& boundary_position() const {
+        return !plan->endpoint_position.empty() && cursor_+1==plan->boundaries.size()
+            ? plan->endpoint_position : arrival.position;
+    }
     void fail_at_boundary(const char* code) {
         fail(code);
         const auto& b=plan->boundaries[cursor_];
         std::ostringstream out;
         out<<"pass="<<b.pass<<" event="<<b.event_id<<" source="<<b.source_index<<" axis="<<arrival_axis_
-           <<" position_error="<<arrival_error_<<" position_limit="<<arrival.position[arrival_axis_]
+           <<" position_error="<<arrival_error_<<" position_limit="<<boundary_position()[arrival_axis_]
            <<" speed="<<arrival_speed_<<" speed_limit="<<arrival.velocity[arrival_axis_]
            <<" wall_s="<<wall_s<<" scheduled_departure_s="<<b.time_s+b.dwell_s<<" required_dwell_s="<<b.required_dwell_s;
+        out<<" wait_s="<<wall_s-boundary_start_<<" endpoint="<<b.pass_end;
+        const auto& review=reviews.at(b.pass);
+        if(b.pass_end && !review.endpoint_error.empty())
+            out<<" position_failures="<<review.outside_position<<" speed_failures="<<review.outside_velocity;
         detail=out.str();
     }
     void restart_arrival() {

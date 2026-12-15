@@ -1389,6 +1389,22 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
         }
     }
     require(!data->spans.empty() && plan->duration_s > 0, "plan has zero duration");
+    // Only the last unmarked arrival may use the ordinary MIT teaching preset.
+    // Do not change explicit limits, stops, process holds or turnarounds.
+    const auto preset = o["arrival_preset"].as<std::string>("precision");
+    require(preset == "precision" || preset == "teaching", "unknown arrival preset");
+    const auto mode = o["mode"].as<std::string>("RIGID");
+    const auto &last = plan->boundaries.back();
+    if (preset == "teaching" && !plan->operator_position && passes.total_passes == 1 &&
+        o["source_kind"].as<std::string>("general") == "general" && !plan->strict &&
+        cfg.runtime.control_path == ControlPath::MIT && (mode == "RIGID" || mode == "COMPLIANT") &&
+        last.pass_end && last.event_id.empty() && last.dwell_s == 0.) {
+        plan->endpoint_position = plan->arrival_position;
+        const double radians = (mode == "COMPLIANT" ? 3. : 1.) * std::acos(-1.) / 180.;
+        for (std::size_t i = 0; i < n; ++i)
+            if (types[i] == "revolute" || types[i] == "continuous")
+                plan->endpoint_position[i] = radians;
+    }
     if (plan->peak_velocity.empty())
         plan->peak_velocity = plan->peak_acceleration = plan->peak_jerk = JointVector(n);
     // Trace and label only the first pass. Later passes retrace the same path.
@@ -1486,6 +1502,10 @@ static std::shared_ptr<const ReplayPlan> build_plan_impl(const Record &input, co
             hash.vector(*values);
     hash.vector({c.tcp_speed, c.normal_acc, c.geo.tcp_tolerance_m.value_or(0),
                  c.geo.orientation_tolerance_rad.value_or(0), plan->duration_s, plan->effort_ratio});
+    if (!plan->endpoint_position.empty()) {
+        hash.str("teaching_endpoint");
+        hash.vector(plan->endpoint_position);
+    }
     for (auto key :
          {"position_tolerance", "velocity_tolerance", "settle_s", "timeout_s", "feed", "tool_roll_tolerance_rad",
           "require_c2", "require_rest_endpoints", "require_effort_reserve", "require_jerk", "require_tool_limits"})
@@ -1658,6 +1678,7 @@ std::string summary_json(const ReplayPlan &p) {
         << ",\"external_force\":\"unknown\",\"tcp_speed_sample_m_s\":" << p.tcp_speed_m_s
         << ",\"effective_max_vel\":" << array(p.max_vel) << ",\"effective_max_acc\":" << array(p.max_acc)
         << ",\"arrival_position\":" << array(p.arrival_position)
+        << ",\"endpoint_position\":" << array(p.endpoint_position.empty() ? p.arrival_position : p.endpoint_position)
         << ",\"arrival_velocity\":" << array(p.arrival_velocity) << ",\"settle_s\":" << p.settle_s
         << ",\"arrival_timeout_s\":" << p.arrival_timeout_s
         << ",\"position_tolerance_source\":" << quoted(p.operator_position ? "operator" : "per_joint_default")

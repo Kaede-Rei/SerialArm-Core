@@ -298,7 +298,7 @@ function checkRuntimeAlerts(snapshot) {
     if (replay?.phase === 'failed' && replay.error) {
         if (lastTeachReplayErrorKey !== replay.error) {
             lastTeachReplayErrorKey = replay.error;
-            if (!interruptedByFault(replay)) showPriorityError(replay.error, 'replay');
+            if (!interruptedByFault(replay)) showPriorityError(replayArrivalFailure(replay.error,replay) || replay.error, 'replay');
         }
     } else if (replay && (replay.phase === 'playing' || (replay.phase === 'ready' && !replay.error))) {
         lastTeachReplayErrorKey = '';
@@ -7648,7 +7648,62 @@ function monitorJointRows(snapshot,fresh=telemetryFresh(snapshot)) {
 function diagnosticJointRows(snapshot,fresh=telemetryFresh(snapshot)) {
     return (snapshot.joint_names || []).map((name,index)=>`<tr><td>${esc(name)}</td>${['pos','vel','tor','ref_pos','model_feedforward','residual_raw','tau_ext_estimate','tau_ext_hat'].map(key=>`<td>${jointDisplayValue(fresh && (!['residual_raw','tau_ext_estimate','tau_ext_hat'].includes(key) || snapshot.observer_valid===true) ? snapshot.joint?.[key]?.[index] : null,name,key==='vel'?'velocity':['pos','ref_pos'].includes(key)?'position':'effort')}</td>`).join('')}</tr>`).join('');
 }
+function replayArrivalFailure(raw, status=state.telemetry?.teach_replay) {
+    if (!/\breplay_(?:arrival|endpoint)_timeout\b/.test(String(raw)))return null;
+    const fields=Object.fromEntries([...String(raw).matchAll(/\b(\w+)=([^\s]*)/g)].map(m=>[m[1],m[2]]));
+    const tx=busyText, n=key=>fields[key]?Number(fields[key]):NaN, index=n('axis');
+    const names=state.telemetry?.joint_names || state.modelData?.native?.config?.joint_names || [];
+    const joint=names[index] || (Number.isInteger(index)?'J'+(index+1):tx('关节','Joint'));
+    const endpoint=fields.endpoint==='1'||(!fields.endpoint && !fields.event && Number.isFinite(status?.review?.reference_end_s));
+    const wait=n('wait_s'), parts=[];
+    const position=n('position_error'), limit=n('position_limit'), speed=n('speed'), speedLimit=n('speed_limit');
+    const title=endpoint?tx('参考轨迹已走完，终点到位超时','Endpoint reached in the plan, settling timed out'):tx('回放等待到位超时','Playback settling timed out');
+    if (Number.isFinite(position) && Number.isFinite(limit))parts.push(joint+tx(' 位置偏差 ',' position error ')+jointDisplayValue(position,joint,'position',4)+
+        tx('，允许 ',' / limit ')+jointDisplayValue(limit,joint,'position',4));
+    if (Number.isFinite(speed) && Number.isFinite(speedLimit))parts.push(tx('速度 ','Speed ')+jointDisplayValue(speed,joint,'velocity',4)+
+        tx('，允许 ',' / limit ')+jointDisplayValue(speedLimit,joint,'velocity',4));
+    if(Number.isFinite(wait))parts.push(tx('已等待 ','Waited ')+wait.toFixed(2)+' s');
+    if(n('position_failures')>0)parts.push(n('position_failures')+tx(' 个关节位置超差',' joints outside position tolerance'));
+    if(n('speed_failures')>0)parts.push(n('speed_failures')+tx(' 个关节速度超差',' joints above speed tolerance'));
+    const advice=position>limit && speed<=speedLimit?
+        tx('该轴速度达标，请对比跟踪峰值和终点偏差，核对负载、重力补偿与增益',
+           'Speed is within tolerance on this axis, compare motion and endpoint error and check load, compensation and gains'):
+        tx('请检查逐轴偏差、速度和连续稳定时间，再核对工艺到位条件','Check joint errors, speeds and the settling window against the arrival criteria');
+    return {code:'replay_arrival_timeout',title,message:parts.join('\n') || title,advice,technical:String(raw)};
+}
+function replayPhaseLabel(status) {
+    const tx=busyText;
+    if(status?.phase==='failed')return replayArrivalFailure(status.error,status)?.title || tx('任务失败','Failed');
+    if(status?.phase==='recording')return tx('正在录制','Recording');
+    if(status?.phase==='playing'){
+        if(status.substate==='waiting_for_arrival')return Number.isFinite(status.review?.reference_end_s)?
+            tx('轨迹已走完，等待终点到位','Path finished, settling at endpoint'):tx('等待路点到位','Settling at waypoint');
+        if(status.substate==='dwelling')return tx('正在驻留','Holding');
+        return tx('正在回放','Playing');
+    }
+    if(status?.substate==='completed' && status.review?.reason==='target_reached')return tx('已到位','Settled');
+    return '';
+}
+function replayAccuracyHtml(status) {
+    const review=status.review, passes=review?.passes || [], tx=busyText;
+    const pass=passes.findLast(item=>item.endpoint_error?.length);
+    if (!pass || status.phase==='playing') return '';
+    const names=state.telemetry?.joint_names || state.modelData?.native?.config?.joint_names || [];
+    const limits=review.endpoint_position || review.position_tolerance;
+    const cells=pass.endpoint_error.map((error,i)=>{
+        const name=names[i] || 'J'+(i+1), speed=pass.endpoint_speed?.[i];
+        const over=error>limits?.[i], fast=speed>review.velocity_tolerance?.[i];
+        return `<tr><td>${esc(name)}</td><td>${jointDisplayValue(pass.motion_peak?.[i],name)}</td>
+            <td class="${over?'out-of-range':''}">${jointDisplayValue(error,name,'position',4)}</td><td>${jointDisplayValue(limits?.[i],name,'position',4)}</td>
+            <td class="${fast?'out-of-range':''}">${jointDisplayValue(speed,name,'velocity')}</td></tr>`;
+    }).join('');
+    return `<h4>${tx('跟踪与终点保持','Tracking and endpoint hold')} · ${tx('单程 ','Pass ')}${Number(pass.pass)+1}</h4>
+        <div class="table-scroll"><table class="workspace-table"><thead><tr>${[tx('关节','Joint'),tx('运动误差峰值','Motion peak'),
+            tx('终点偏差','Endpoint error'),tx('位置容差','Tolerance'),tx('终点速度','End speed')].map(label=>'<th>'+label+'</th>').join('')}</tr></thead><tbody>${cells}</tbody></table></div>`;
+}
 function teachReplayShortError(raw) {
+    const arrival=replayArrivalFailure(raw);
+    if(arrival)return arrival.message.split('\n')[0];
     if (!raw) return '';
     const en = state.language === 'en';
     const joint = String(raw).match(/\bjoint=([\w-]+)/);
@@ -7790,7 +7845,7 @@ function refreshReplaySelection(context, status) {
     setReplayDisabled($('teach-delete'), controls.busy || !state.teachSelectedId);
     setReplayDisabled($('teach-event-edit'), !controls.canEdit);
     setReplayDisabled($('teach-timing-mode'), controls.busy);
-    for (const node of document.querySelectorAll('[data-teach-arrival],[data-teach-select]'))
+    for (const node of document.querySelectorAll('[data-teach-arrival],[data-teach-select],[data-arrival-preset]'))
         setReplayDisabled(node, controls.busy);
     refreshTeachEndpointState();
 }
@@ -7860,17 +7915,50 @@ const arrivalFields = ['position_tolerance','velocity_tolerance','settle_s','tim
 function arrivalDraftKey() {
     return JSON.stringify([profileWorkspaceIdentity(),teachCompositionState().editing ? 'pose-draft' : state.teachSelectedId || state.replaySource?.revision]);
 }
+function teachArrivalPreset() {
+    const draft=teachArrivalDrafts.get(arrivalDraftKey());
+    return draft?.preset || (arrivalFields.some(key=>draft?.[key])?'custom':'teaching');
+}
+function teachArrivalHint() {
+    const tx=busyText, preset=teachArrivalPreset(), mode=replaySelection('teach').mode;
+    if (preset==='custom') return tx('按关节顺序填写，使用逗号分隔，留空项沿用精密工艺默认值','Enter comma-separated values in joint order, blanks use precision defaults');
+    const ordinary=preset==='teaching' && referenceBehavior()==='MIT' && ['RIGID','COMPLIANT'].includes(mode) &&
+        state.teachDirection!=='cycle' && !teachStrictTiming();
+    const tolerance=ordinary ? mode==='COMPLIANT'?'3°':'1°':'0.0573°';
+    return tx('终点角度容差 ','Endpoint tolerance ')+tolerance+
+        tx('，直线轴 0.1 mm，连续稳定 0.15 s，最多等待 3 s',' · linear axes 0.1 mm · stable for 0.15 s · timeout 3 s')+
+        (ordinary?tx('，工艺停顿和换向仍用精密条件',' · precision criteria at process holds and turnarounds'):'');
+}
 function teachArrivalHtml(record, busy) {
     if(!record) return '';
-    const tx=busyText, values=teachArrivalDrafts.get(arrivalDraftKey()) || {};
+    const tx=busyText, values=teachArrivalDrafts.get(arrivalDraftKey()) || {}, preset=teachArrivalPreset();
     const names=(record.scope?.joints || state.modelData?.native?.config?.joint_names || []).join(' · ');
-    const labels=[tx('各轴位置容差（rad 或 m）','Axis position tolerances (rad or m)'),
-        tx('各轴速度容差（rad/s 或 m/s）','Axis velocity tolerances (rad/s or m/s)'),
+    const labels=[tx('位置容差（rad 或 m）','Position (rad or m)'),
+        tx('速度容差（rad/s 或 m/s）','Speed (rad/s or m/s)'),
         tx('连续稳定时间（s）','Settling time (s)'),tx('到位等待期限（s）','Arrival timeout (s)')];
-    return `<details class="teach-arrival-settings"><summary>${tx('工艺到位条件','Process arrival criteria')}</summary><p class="hint">${tx('按关节顺序用逗号分隔填写实测容差','Enter measured tolerances separated by commas in joint order')}　${esc(names)}</p><div class="row">${arrivalFields.map((key,i)=>
-        `<label>${labels[i]}<input data-teach-arrival="${key}" ${i>1?'type="number" min="0" step="any"':'type="text"'} value="${esc(values[key] || '')}" ${busy?'disabled':''}></label>`).join('')}</div></details>`;
+    const presets={teaching:tx('普通示教','Teaching'),precision:tx('精密工艺','Precision'),custom:tx('自定义','Custom')};
+    return `<details class="teach-arrival-settings">
+        <summary>${tx('工艺到位条件','Process arrival criteria')}<span id="arrival-current">${presets[preset]}</span></summary>
+        <div class="arrival-presets" role="group" aria-label="${tx('到位预设','Arrival preset')}">
+        ${Object.entries(presets).map(([id,label])=>`<button type="button" class="button" data-arrival-preset="${id}" aria-pressed="${id===preset}" ${busy?'disabled':''}>${label}</button>`).join('')}
+        </div>
+        <p id="arrival-hint" class="hint">${teachArrivalHint()}</p>
+        <div id="arrival-custom" ${preset==='custom'?'':'hidden'}><p class="hint">${esc(names)}</p>
+        <div class="row">${arrivalFields.map((key,i)=>
+        `<label>${labels[i]}<input data-teach-arrival="${key}" ${i>1?'type="number" min="0" step="any"':'type="text"'} placeholder="${['0.001 / 0.0001','0.01 / 0.001','0.15','3'][i]}" value="${esc(values[key] || '')}" ${busy?'disabled':''}></label>`).join('')}</div></div></details>`;
+}
+function teachArrivalReview(plan) {
+    const d=plan.diagnostics || {}, names=plan.joint_names || [], tx=busyText;
+    const grouped=(values,quantity)=>[...new Set((values || []).map((v,i)=>jointDisplayValue(v,names[i],quantity,4)))].join(' / ');
+    const positions=d.endpoint_position || d.arrival_position;
+    if (!positions?.length) return '';
+    const jointwise=positions.some((v,i)=>v!==positions[0] && jointDisplaySpec(names[0]).linear===jointDisplaySpec(names[i]).linear);
+    const formatted=jointwise?positions.map((v,i)=>names[i]+' '+jointDisplayValue(v,names[i],'position',4)).join(' · '):grouped(positions,'position');
+    return `<p class="teach-arrival-review">${tx('终点位置容差 ','Endpoint tolerance ')}${esc(formatted)}　${tx('速度容差 ','Speed tolerance ')}${esc(grouped(d.arrival_velocity,'velocity'))}　${tx('稳定 ','Stable ')}${esc(d.settle_s)} s　${tx('等待上限 ','Timeout ')}${esc(d.arrival_timeout_s)} s</p>`;
 }
 function teachArrivalOptions(record) {
+    const preset=teachArrivalPreset();
+    if(preset!=='custom')return {arrival_preset:preset};
     const values=teachArrivalDrafts.get(arrivalDraftKey()) || {}, options={};
     const axes=record?.scope?.joints?.length || state.modelData?.native?.config?.joint_names?.length;
     for (const [i,key] of arrivalFields.entries()) {
@@ -7880,7 +7968,7 @@ function teachArrivalOptions(record) {
             throw new Error(busyText('到位条件无效，检查逐轴正容差、非负稳定时间与正等待期限','Check positive per-axis tolerances, nonnegative settling time and positive timeout')+' · '+key);
         options[key]=i<2?parsed:parsed[0];
     }
-    if (options.timeout_s!=null && options.settle_s!=null && options.timeout_s<options.settle_s)
+    if ((options.timeout_s ?? 3)<=(options.settle_s ?? .15))
         throw new Error(busyText('到位等待期限必须覆盖稳定时间','Arrival timeout must cover the settling time'));
     return options;
 }
@@ -7923,7 +8011,7 @@ function replayEndpointHtml(direction = state.teachDirection, confirming=false) 
     const summary=endpoint.plan.passes===1?busyText('本次执行 1 个单程','This playback executes one pass'):
         busyText('本次执行 '+endpoint.plan.cycles+' 个完整往返，共 '+endpoint.plan.passes+' 个单程','This playback executes '+endpoint.plan.cycles+' complete round trips, '+endpoint.plan.passes+' passes');
     return '<p class="hint teach-plan-summary">'+summary+'</p><div class="table-scroll"><table class="workspace-table"><thead><tr>'+
-        ['关节','计划起点','完成后终点','实际位置','起点偏差','位置门槛','当前速度 / 门槛'].map((label,index)=>'<th>'+esc(en?['Joint','Start','Final endpoint','Measured','Start error','Position band','Speed / limit'][index]:label)+'</th>').join('')+
+        ['关节','计划起点','完成后终点','实际位置','起点偏差','起点门槛','当前速度 / 门槛'].map((label,index)=>'<th>'+esc(en?['Joint','Start','Final endpoint','Measured','Start error','Position band','Speed / limit'][index]:label)+'</th>').join('')+
         '</tr></thead><tbody>'+endpoint.rows.map(row=>'<tr><td>'+esc(row.name)+'</td><td>'+jointDisplayValue(row.start,row.name)+'</td><td>'+jointDisplayValue(row.end,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.actual:null,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.error:null,row.name)+'</td><td>±'+jointDisplayValue(row.positionLimit,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.velocity:null,row.name,'velocity')+' / '+jointDisplayValue(row.speedLimit,row.name,'velocity')+'</td></tr>').join('')+
         '</tbody></table></div>'+(confirming ? '' : '<p class="hint">'+(endpoint.aligned?busyText('已对齐所选起点','Aligned with the selected starting endpoint'):endpoint.fresh?busyText('尚未对齐起点，请先填入端点草稿并在控制页预览移动','Starting endpoint is not aligned; fill the target draft, then preview and move in Control'):busyText('连接工作台并取得新鲜反馈后检查对齐','Connect the workspace and obtain fresh feedback to check alignment'))+'</p>');
 }
@@ -8118,7 +8206,7 @@ function teachViewContext(direction) {
             if (record.blend_radius_mm!=null) options.blend_radius_mm = record.blend_radius_mm;
         }
     }
-    const key = JSON.stringify([route, id, record?.content_revision, options, geometry ? null : teachArrivalDrafts.get(arrivalDraftKey()),
+    const key = JSON.stringify([route, id, record?.content_revision, options, geometry ? null : [referenceBehavior(),teachArrivalDrafts.get(arrivalDraftKey())],
         context.epoch, state.info?.fingerprint, state.session?.session_id, execution, execution && state.replaySource.revision]);
     return {...context, key, options, direction, execution};
 }
@@ -8238,8 +8326,8 @@ function teachSessionReviewHtml(status) {
             mm(pass.tcp_tracking_peak_m), mm(pass.tcp_contour_peak_m), String(pass.missing_frames ?? '—')
         ].map(value=>'<td>'+esc(value)+'</td>').join('')+'</tr>';
     });
-    let html = '<p>'+[
-        status.substate,tx('源时刻','Source time')+' '+seconds(status.source_time_s),tx('实际用时','Elapsed')+' '+seconds(status.wall_s),
+    let html = replayAccuracyHtml(status)+'<p>'+[
+        replayPhaseLabel(status) || status.substate,tx('源时刻','Source time')+' '+seconds(status.source_time_s),tx('实际用时','Elapsed')+' '+seconds(status.wall_s),
         status.substate!=='dwelling'&&Number.isFinite(status.wall_s)&&Number.isFinite(status.source_time_s) ? tx('额外等待','Extra wait')+' '+seconds(Math.max(0,status.wall_s-status.source_time_s)) : '',
         review?.timing_interrupted ? (review.timing_interruption==='cycle_overrun_hold'
             ? tx('控制周期超时，回放节奏曾中断','Playback timing interrupted by a cycle overrun')
@@ -8370,7 +8458,7 @@ const teachDiagnosticLabels = {
     jerk_limit_known:'已知加加速度限值', sampled_effort_ratio:'采样驱动力比', reserve_known:'已知驱动力余量',
     friction_applied:'已计入摩擦', external_force:'外部载荷', tcp_speed_sample_m_s:'TCP 采样速度 m/s',
     effective_max_vel:'各轴速度上限', effective_max_acc:'各轴加速度上限', effective_max_effort:'各轴驱动力上限',
-    arrival_position:'各轴位置容差', arrival_velocity:'各轴速度容差', settle_s:'连续稳定时间 s', arrival_timeout_s:'到位等待期限 s',
+    endpoint_position:'终点位置容差', arrival_position:'工艺位置容差', arrival_velocity:'各轴速度容差', settle_s:'连续稳定时间 s', arrival_timeout_s:'到位等待期限 s',
     position_tolerance_source:'位置容差来源', velocity_tolerance_source:'速度容差来源',
     settle_source:'稳定时间来源', timeout_source:'等待期限来源', max_jerk:'加加速度上限', effort_reserve:'驱动力余量',
     tcp_speed_limit_known:'已知 TCP 速度限值', max_tcp_speed_m_s:'TCP 速度上限 m/s',
@@ -8730,7 +8818,7 @@ function teachRateControlsHtml(selected,busy) {
 }
 function refreshTeachPhase(status) {
     const selected=activeTrajectoryRecord(), tx=busyText;
-    const phase=({playing:tx('正在回放','Playing'),recording:tx('正在录制','Recording'),failed:tx('任务失败','Failed')})[status?.phase];
+    const phase=replayPhaseLabel(status);
     const badge=selected?.draft ? tx('草稿','Draft') : selected?.unsaved ? tx('未保存','Unsaved')
         : !selected ? '' : teachRecordLoaded(selected,status) ? tx('已载入','Loaded') : tx('已保存','Saved');
     setReplayText('teach-replay-phase',state.teachReviewing ? badge : replayPendingReason() || (status?.phase==='recording' ? '' : phase || badge));
@@ -8776,7 +8864,7 @@ function teachReplayPanelHtml() {
         </div>
         <output id="teach-live-playback" hidden></output>
         <p id="teach-start-reason" class="hint" role="status"></p>
-        <p class="hint" id="teach-replay-error">${esc(status.error?teachReplayShortError(status.error):'')}</p>
+        <p class="hint" role="status" id="teach-replay-error">${esc(status.error?teachReplayShortError(status.error):'')}</p>
         ${composition?teachCompositionHtml(selected,busy):''}
         <div class="teach-plan-card" ${!selected||recording?'hidden':''}>
           ${teachRateControlsHtml(selected,busy)}
@@ -8935,6 +9023,7 @@ async function teachSafetyConfirm(direction) {
         ${teachTraceNotice ? `<p class="parameter-guidance">${esc(teachTraceNotice)}</p>` : ''}
         <div class="teach-confirm-endpoints">
             ${replayEndpointHtml(direction,true)}
+            ${teachArrivalReview(reviewed)}
             <p id="teach-confirm-state" role="status"></p>
         </div>
         <label class="confirmation"><input type="checkbox" id="teach-released"><span>${tx('已检查整条路径、负载、线缆和周围空间，已松开机械臂，人员均已离开运动范围','I checked the full path, payload, cables and workspace, released the arm and confirmed everyone is clear')}</span></label>
@@ -9321,6 +9410,16 @@ function wireTeachReplay() {
     }));
     call('teach-fill-start',()=>operation(async()=>fillReplayEndpointDraft()));
     const direction = $('teach-direction'), repeats = $('teach-repeats');
+    document.querySelectorAll('[data-arrival-preset]').forEach(button=>button.onclick=()=>{
+        const key=arrivalDraftKey(), preset=button.dataset.arrivalPreset;
+        if(teachArrivalPreset()===preset)return;
+        teachArrivalDrafts.set(key,{...teachArrivalDrafts.get(key),preset});
+        document.querySelectorAll('[data-arrival-preset]').forEach(node=>node.setAttribute('aria-pressed',String(node===button)));
+        $('arrival-current').textContent=button.textContent;
+        $('arrival-custom').hidden=preset!=='custom';
+        $('arrival-hint').textContent=teachArrivalHint();
+        regenerateTeachPlan();
+    });
     document.querySelectorAll('[data-teach-arrival]').forEach(field => {
         field.onchange=()=>{
             const key=arrivalDraftKey(), values={...teachArrivalDrafts.get(key)};
@@ -9337,7 +9436,10 @@ function wireTeachReplay() {
         teachElasticRecord=timing.value==='retime' ? state.teachSelectedId : '';
         refreshTeachReplayPanel();regenerateTeachPlan();
     };
-    wireReplaySelection('teach',regenerateTeachPlan);
+    wireReplaySelection('teach',()=>{
+        if($('arrival-hint'))$('arrival-hint').textContent=teachArrivalHint();
+        regenerateTeachPlan();
+    });
     if (direction) direction.onchange=()=>{
         state.teachDirection=direction.value;
         state.teachPreviewDirection=null;

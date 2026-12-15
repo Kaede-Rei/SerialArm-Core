@@ -45,6 +45,8 @@ struct ReplayPlan {
     bool roll_checked{}, tcp_offset_applied{};
     std::vector<Boundary> boundaries;
     JointVector arrival_position, arrival_velocity;
+    // Optional tolerance for the unmarked endpoint of one ordinary teaching pass.
+    JointVector endpoint_position;
     double settle_s{}, arrival_timeout_s{};
     bool operator_position{}, operator_velocity{}, operator_settle{}, operator_timeout{};
     Frame at(double seconds) const;
