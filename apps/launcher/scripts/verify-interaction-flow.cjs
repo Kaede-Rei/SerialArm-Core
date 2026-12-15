@@ -139,7 +139,7 @@ async function verify(){
     }
     if(method==='trajectory_plan_prepare'){
       if(p.execution==='contact_first')await new Promise(resolve=>{finishPrepare=resolve;});
-      return {id:p.id,execution:p.execution,plan_id:'plan-'+p.id,content_revision:'v'+p.id,duration_s:2,joint_names:names};
+      return {id:p.id,execution:p.execution,plan_id:'plan-'+p.id,content_revision:'v'+p.id,duration_s:2,joint_names:names,diagnostics:{tool_frame:'test_tcp',peak_velocity:[1,2,3]}};
     }
     if(method==='trajectory_plan_sample')return {plan_id:p.plan_id,time_s:p.time_s,positions:names.map(()=>p.time_s)};
     if(method==='trajectory_plan_cancel')return {cancelled:true};
@@ -296,7 +296,23 @@ async function verify(){
     state.telemetry.motion=motion;
     const reason=normalizeDialogError(new Error('replay requires a settled point motion or explicit hold'),'replay');
     assert(reason.summary.includes('尚未确认到位') && reason.raw.includes('point motion'),'Specific localized admission error retains original diagnostics');
-    const current=teachViewContext(),plan=await prepareTeachPlan(current);
+    const current=teachViewContext();
+    await loadTeachPosePreview(0);
+    const diagnostics=$('teach-view-diagnostics'),trigger=$('teach-view-details');
+    const scroll=trigger.closest('.workspace-preview-tools');
+    scroll.scrollTop=scroll.scrollHeight;
+    const layout=()=>[trigger.offsetLeft,trigger.offsetTop,scroll.scrollTop,scroll.scrollHeight].join('/');
+    const closed=layout();
+    trigger.click();
+    assert(diagnostics.matches(':popover-open')&&diagnostics.textContent.includes('test_tcp')&&diagnostics.querySelectorAll('dd').length===2,'Plan checks show full diagnostic values in a separate scroll area');
+    assert(layout()===closed,'Opening plan checks preserves the trigger location and tool scroll range');
+    trigger.click();
+    assert(!diagnostics.matches(':popover-open')&&layout()===closed,'Closing plan checks keeps the same anchors');
+    trigger.click();
+    clearTeachPlanPreview();
+    assert(!diagnostics.matches(':popover-open')&&trigger.hidden,'Invalidating a plan dismisses its diagnostics');
+    await loadTeachPosePreview(0);
+    const plan=await prepareTeachPlan(current);
     state.telemetryReceivedAt=Date.now();
     assert(replayMayStart(), 'Fresh unsaved playback available '+replayStartProblem());
     document.querySelector('[data-workspace-preview]').open=true;

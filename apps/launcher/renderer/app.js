@@ -8054,8 +8054,14 @@ function teachViewToolsHtml() {
       ${['replay','geometry-repeat'].includes(route) ? `<span id="teach-pending" class="hint" role="status"></span>
           <button id="teach-cancel-start" class="button danger" hidden>${tx('取消启动并停止','Cancel start and stop')}</button>
           <button id="teach-check-status" class="button" hidden>${tx('核对会话状态','Check session state')}</button>` : ''}
-      ${route==='replay'?`<div id="teach-preview-values" class="teach-joint-preview" aria-label="${tx('预览关节位置','Preview joint positions')}"></div><output id="teach-view-summary"></output>`:teachTimelineHtml()}<div class="teach-view-disclosures"><details class="teach-camera-settings" id="teach-view-camera"><summary>${tx('相机视角与操作','Camera views and controls')}</summary></details>
-      <details id="teach-view-details" hidden><summary>${tx('生成校核数值','Plan diagnostics')}</summary><div id="teach-view-diagnostics"></div></details></div><span class="hint" id="teach-view-error"></span></div>`;
+      ${route==='replay'?`<div id="teach-preview-values" class="teach-joint-preview" aria-label="${tx('预览关节位置','Preview joint positions')}"></div><output id="teach-view-summary"></output>`:teachTimelineHtml()}
+      <div class="teach-view-disclosures">
+        <button type="button" class="button" id="teach-camera-toggle" popovertarget="teach-view-camera">${wbIcon('box')}${tx('相机视角与操作','Camera views and controls')}</button>
+        <div class="studio-popover teach-tool-popover" id="teach-view-camera" popover="auto" role="group" aria-labelledby="teach-camera-toggle"></div>
+        <button type="button" class="button" id="teach-view-details" popovertarget="teach-view-diagnostics" hidden>${wbIcon('info')}${tx('生成校核数值','Plan diagnostics')}</button>
+        <section class="studio-popover teach-tool-popover" id="teach-view-diagnostics" popover="auto" tabindex="0" aria-labelledby="teach-view-details"></section>
+      </div>
+      <span class="hint" id="teach-view-error"></span></div>`;
 }
 function teachSessionReviewHtml(status) {
     const review = status?.review;
@@ -8186,8 +8192,39 @@ function refreshTeachViewControls() {
     if (values && values.hidden!==running) values.hidden=running;
     if ($('teach-preview-toggle')) $('teach-preview-toggle').setAttribute('aria-pressed',String(teachClock.playing));
     if ($('teach-preview-time')) $('teach-preview-time').value = state.teachPreviewFraction;
-    if ($('teach-view-details')) $('teach-view-details').hidden = !(teachViewSource==='generated' && state.teachPosePreview?.plan);
+    const details=$('teach-view-details'), diagnostics=$('teach-view-diagnostics');
+    if (details) {
+        const unavailable=teachViewSource!=='generated' || !currentTrajectoryFrame()?.plan;
+        if (unavailable && diagnostics?.matches(':popover-open')) diagnostics.hidePopover();
+        if (details.hidden!==unavailable) details.hidden=unavailable;
+    }
     if ($('teach-view-error')) $('teach-view-error').textContent = (teachViewRoute()!=='replay' && teachPreviewError?.detail) || selected?.incompatibility_reason || (unclocked ? busyText('无时标路点可拖动查看，生成轨迹后可按时播放', 'Scrub untimed waypoints or generate a timed preview') : '');
+}
+const teachDiagnosticLabels = {
+    tool_frame:'工具坐标系', tcp_offset_applied:'已应用 TCP 偏移', cartesian_checked:'已校核笛卡尔路径',
+    geometric_error_evaluated:'已评估几何误差', roll_checked:'已校核滚转角', sampled_roll_error_rad:'采样滚转误差 rad',
+    joint_max_error_ratio:'最大关节误差比', tcp_error_observed_m:'TCP 采样误差 m', tcp_error_bound_m:'TCP 误差上界 m',
+    position_certified:'位置校核通过', orientation_error_observed_rad:'姿态采样误差 rad', orientation_error_bound_rad:'姿态误差上界 rad',
+    worst_position_source:'最大位置误差索引', worst_orientation_source:'最大姿态误差索引',
+    peak_velocity:'各轴峰值速度', peak_acceleration:'各轴峰值加速度', peak_jerk:'各轴峰值加加速度',
+    jerk_limit_known:'已知加加速度限值', sampled_effort_ratio:'采样驱动力比', reserve_known:'已知驱动力余量',
+    friction_applied:'已计入摩擦', external_force:'外部载荷', tcp_speed_sample_m_s:'TCP 采样速度 m/s',
+    effective_max_vel:'各轴速度上限', effective_max_acc:'各轴加速度上限', effective_max_effort:'各轴驱动力上限',
+    arrival_position:'各轴位置容差', arrival_velocity:'各轴速度容差', settle_s:'连续稳定时间 s', arrival_timeout_s:'到位等待期限 s',
+    position_tolerance_source:'位置容差来源', velocity_tolerance_source:'速度容差来源',
+    settle_source:'稳定时间来源', timeout_source:'等待期限来源', max_jerk:'加加速度上限', effort_reserve:'驱动力余量',
+    tcp_speed_limit_known:'已知 TCP 速度限值', max_tcp_speed_m_s:'TCP 速度上限 m/s',
+    normal_acc_limit_known:'已知法向加速度限值', max_normal_acc_m_s2:'法向加速度上限 m/s²', normal_acc_sample_m_s2:'采样法向加速度 m/s²'
+};
+function teachDiagnosticRow([key,value]) {
+    const label=state.language==='en' ? key : teachDiagnosticLabels[key] || key;
+    let text=teachDiagnosticText(value);
+    if (state.language!=='en') {
+        if (typeof value==='boolean') text=value?'是':'否';
+        else if (key.endsWith('_source')) text=({default:'默认值',per_joint_default:'各轴默认值',operator:'手动设置'})[text] || text;
+        else if (key==='external_force' && text==='unknown') text='未知';
+    }
+    return `<div title="${esc(key)}"><dt>${esc(label)}</dt><dd>${esc(text || '—')}</dd></div>`;
 }
 function teachDiagnosticText(value) {
     if (Array.isArray(value)) return value.map(teachDiagnosticText).filter(Boolean).join(' · ');
@@ -8262,13 +8299,17 @@ function refreshTeachTimeline() {
         if (record.algorithm) facts.push(busyText('1.00× 的运动用时为通过校核的 2.00× 参考用时的两倍，驻留按设定秒数计算',
             '1.00× takes twice the validated 2.00× motion time. Dwells keep their set duration.'));
         if (diag) {
-            if (diag.jerk_limit_known===false) facts.push(busyText('jerk 限值未核验','Jerk limit unchecked'));
+            if (diag.jerk_limit_known===false) facts.push(busyText('加加速度限值未核验','Jerk limit unchecked'));
             if (diag.reserve_known===false) facts.push(busyText('驱动力余量未核验','Effort reserve unchecked'));
             if (diag.external_force==='unknown') facts.push(busyText('外部载荷未核验','External force unchecked'));
-            facts.push(teachDiagnosticText(diag));
         }
-        if (plan.assumptions) facts.push(teachDiagnosticText(plan.assumptions));
-        if ($('teach-view-diagnostics')) $('teach-view-diagnostics').textContent = facts.join('　');
+        const panel=$('teach-view-diagnostics');
+        if (panel && panel.dataset.planId!==plan.plan_id) {
+            const rows=[diag,plan.assumptions].flatMap(group=>Object.entries(group || {})).map(teachDiagnosticRow).join('');
+            panel.innerHTML=facts.map(fact=>`<p>${esc(fact)}</p>`).join('')+(rows?`<dl>${rows}</dl>`:'');
+            panel.dataset.planId=plan.plan_id;
+            panel.scrollTop=0;
+        }
     }
     setReplayText('teach-view-summary',generated ? teachTraceNotice : '');
 }
@@ -8371,6 +8412,9 @@ function bindTeachViewControls() {
     paintTeachPreviewError();
     dockTeachCameraControls(modelView);
     if (!teachViewRoute()) return;
+    for (const trigger of document.querySelectorAll('.teach-view-disclosures [popovertarget]')) {
+        window.serialArmStudio?.anchorPopover(trigger.popoverTargetElement,trigger);
+    }
     if ($('teach-preview-time')) $('teach-preview-time').oninput = scrubTeachPosePreview;
     if ($('teach-cancel-start')) $('teach-cancel-start').onclick = () => operation(()=>stopReplay(teachViewRoute()==='geometry-repeat'));
     if ($('teach-check-status')) $('teach-check-status').onclick = () => operation(async () => {

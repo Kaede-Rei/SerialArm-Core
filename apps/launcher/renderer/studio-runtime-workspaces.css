@@ -428,8 +428,24 @@
 }
 #page .teach-joint-preview span { display:flex; align-items:baseline; justify-content:space-between; gap:4px 8px; flex-wrap:wrap; overflow-wrap:anywhere; }
 #page .teach-joint-preview b { color:var(--muted); font-weight:400; max-width:100%; }
-#page .teach-view-disclosures { display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px 12px; }
-#page .teach-view-disclosures details[open] { flex:1 0 100%; }
+#page .teach-view-disclosures { anchor-name:--teach-tools; display:flex; flex-wrap:wrap; align-items:flex-start; gap:4px 12px; }
+#page .teach-view-disclosures > .button {
+  display:inline-flex; align-items:center; gap:6px; min-height:32px; padding:5px 8px;
+  border-color:transparent; background:transparent; color:var(--muted); font-size:13px;
+}
+#page .teach-view-disclosures > .button[hidden] { display:none; }
+#page .teach-view-disclosures > .button svg { width:15px; height:15px; }
+#page .teach-view-disclosures > .button:is(:hover,:has(+ :popover-open)) {
+  background:var(--nav-active-bg); color:var(--nav-active-fg);
+}
+/* The invoker stays in the scrollport. Its native popover occupies no layout space. */
+#page .teach-tool-popover {
+  position-anchor:--teach-tools; position-area:top; position-try-fallbacks:flip-block;
+  position-visibility:anchors-visible; position-try-order:most-block-size;
+  width:min(460px,anchor-size(width)); max-height:min(380px,44dvh); margin-block:8px;
+  padding:14px 16px; border:1px solid var(--line); color:var(--text); background:var(--overlay-solid);
+  overflow-wrap:anywhere; overscroll-behavior:contain; text-align:start;
+}
 #page .teach-view-switches label { min-height:26px; gap:6px; }
 #page :is(.teach-view-tools,.teach-arrival-settings,.teach-timeline) :is(input,button,summary):focus,
 .studio-dialog:has(.teach-event-fields) :is(input,select,button):focus {
@@ -437,7 +453,7 @@
 }
 #page .workspace-preview-disclosure:has(.teach-view-tools) > summary:focus { outline:2px solid var(--focus-ring); outline-offset:-4px; }
 #page .teach-view-tools :is(details,output,.hint) { min-width:0; overflow-wrap:anywhere; }
-#page .teach-view-disclosures summary, #page .teach-arrival-settings > summary {
+#page .teach-arrival-settings > summary {
   width:fit-content; max-width:100%; cursor:pointer;
 }
 #page .teach-view-tools .model-camera-tools {
@@ -446,7 +462,15 @@
 }
 #page .teach-view-tools .model-camera-hint { position:static; max-width:none; padding:0; border:0; background:none; }
 #page .teach-view-tools :is(output,#teach-view-diagnostics) { font-size:12px; line-height:1.55; }
-#page #teach-view-diagnostics { margin-block-start:8px; }
+#page #teach-view-diagnostics p { margin:0; color:var(--muted); }
+#page #teach-view-diagnostics p:first-child { margin-bottom:6px; font-size:13px; font-weight:600; color:var(--text); }
+#page #teach-view-diagnostics dl { margin:10px 0 0; font-variant-numeric:tabular-nums; }
+#page #teach-view-diagnostics dl > div {
+  display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px;
+  border-block-start:1px solid var(--line); padding-block:6px;
+}
+#page #teach-view-diagnostics dt { color:var(--muted); }
+#page #teach-view-diagnostics dd { margin:0 0 0 auto; font-variant-numeric:tabular-nums; }
 #page .teach-arrival-settings { margin-block:12px; padding:12px 14px; border:1px solid var(--line); border-radius:8px; }
 #page .teach-replay-panel .teach-arrival-settings .row {
   display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; margin:10px 0 0;
