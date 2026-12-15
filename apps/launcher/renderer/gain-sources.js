@@ -120,7 +120,7 @@ function gainCaptureInstruction(status){
 }
 function gainCaptureHintHtml(status) {
     if(!gainCaptureActive())return '';
-    return `<p class="gain-capture-hint">${busyText('用于增益标定','For gain calibration')} · <span id="gain-capture-instruction">${gainCaptureInstruction(status)}</span></p>`;
+    return `<span class="gain-capture-hint">${busyText('用于增益标定','For gain calibration')} · <span id="gain-capture-instruction">${gainCaptureInstruction(status)}</span></span>`;
 }
 async function finishGainCapture(result, epoch) {
     const intent=state.gainCaptureIntent;

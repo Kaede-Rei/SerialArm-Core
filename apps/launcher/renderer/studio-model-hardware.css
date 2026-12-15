@@ -182,11 +182,6 @@
 :is(.geometry-panel,#page[data-studio-route="calibration:gravity"],#page[data-studio-route="calibration:dynamics"]) .task-stage-panel { gap:10px; }
 :is(#page[data-studio-route="calibration:teaching"],#page[data-studio-route="calibration:gravity"],#page[data-studio-route="calibration:dynamics"],#page[data-studio-route="calibration:gravity_consistency"]) .calibration-panel .workspace-section-head { align-items:baseline; margin-bottom:10px; }
 :is(#page[data-studio-route="calibration:gravity"],#page[data-studio-route="calibration:dynamics"]) .calibration-panel .task-stage-layout { margin-block-start:12px; }
-.gravity-task-overview { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:8px 20px; }
-.gravity-task-overview > .workspace-section-head { flex:1 1 434px; flex-wrap:wrap; margin:0; }
-#page[data-studio-route="calibration:gravity"] .gravity-task-overview > .workspace-section-head { margin-block-end:0; }
-.gravity-task-overview > .workspace-section-head .hint { max-width:62ch; margin:0; }
-.gravity-task-overview > .workspace-actions { flex:0 1 auto; }
 .model-calibration-card .task-stage-panel > label:has(#model-cal-load) { max-inline-size:650px; }
 .model-calibration-card .model-calibration-summary { grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr)); max-inline-size:960px; }
 .model-calibration-card .model-calibration-summary > div { padding:8px 0; border:0; border-top:1px solid var(--line); border-radius:0; background:none; }
@@ -196,7 +191,6 @@
 #idim-workflow .task-stage-panel .model-calibration-options > label:has(#idim-scope) { max-inline-size:280px; }
 #idim-results > .calibration-capability-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,218px),1fr)); max-inline-size:680px; }
 #idim-results > .calibration-capability-grid > div { padding:10px 12px; }
-#page[data-studio-route="calibration:teaching"] .calibration-standalone-card > .workspace-section-head { padding:12px 14px; border-radius:8px; background:var(--brand-surface); }
 #page[data-studio-route="calibration:gravity_consistency"] .calibration-panel .workspace-actions { justify-content:flex-start; }
 @container geometry-workflow (min-width:840px) {
   .geometry-workflow { grid-template-columns:minmax(0,1fr) minmax(244px,29%); gap:clamp(16px,2.4cqi,32px); }

@@ -75,16 +75,45 @@ app.whenReady().then(async()=>{
  assert(document.querySelector('.repeat-guide dd').textContent==='7'&&state.geometryCycles===7,'Cycle summary follows the validated acquisition setting');
  window.studioFixtureSetScene('calibration-teaching','light');
  const capture=document.querySelector('.calibration-capture');
- assert(capture.querySelectorAll('button[data-studio-route]').length===2&&!capture.querySelector('dd'),'Idle acquisition links to calibration tools without placeholder samples');
+ assert(capture.querySelector('[data-studio-route="calibration:gain"]')&&capture.querySelector('[data-studio-route="calibration:gravity"]')&&!capture.querySelector('[data-studio-route="calibration:dynamics"]')&&!capture.querySelector('dd'),'Idle acquisition links to calibration tools without placeholder samples');
  const loaded=document.createElement('div');
  loaded.innerHTML=studioCalibrationCaptureHtml({trajectory:{valid:true,samples:51,duration_s:1.25,sample_dt_s:.025}});
  assert([...loaded.querySelectorAll('dd')].map(node=>node.textContent).join('|')==='51|1.25 s|25 ms','Acquisition summary uses the selected record and converts sample time to milliseconds');
+ window.studioFixtureSetScene('calibration-gravity','light');
+ state.telemetry.model_calibration={phase:'cancelled',workflow_kind:'gain',directory:'/unrelated',task_id:'prior-gain'};
+ render(); updateModelCalibrationLive();
+ assert($('model-calibration-phase').textContent==='未启动'&&!document.querySelector('.model-calibration-card').textContent.includes('prior-gain'),'An unrelated gain outcome never appears on the gravity page');
+ assert($('model-calibration-teach-start').closest('[data-task-panel=setup]')&&$('model-cal-pose-budget').closest('[data-task-panel=setup]')&&!document.querySelector('.calibration-results-card'),'Only acquisition owns demonstration and sampling settings');
+ const gravityPage=document.querySelector('.model-calibration-card');
+ for(const stage of ['fit','validation','result']){
+  gravityPage.querySelector('[data-task-stage='+stage+']').click();
+  const next=gravityPage.querySelector('[data-task-panel]:not([hidden]) [data-stage-next=setup]');
+  assert(next?.getClientRects().length>0,'No gravity result sends the operator back to measurements from '+stage);
+  next.click();
+ }
+ state.telemetry.model_calibration={phase:'complete',workflow_kind:'gravity',directory:'/offline/measurement',task_id:'measurement',gravity_result:{static_pass:true,first_moments:[{link:'fixture-link',first_moment:[0,0,0]}]}};
+ render();
+ assert($('model-calibration-recompute')?.closest('[data-task-panel=fit]')&&$('model-calibration-preview-save')?.closest('[data-task-panel=result]')&&document.querySelector('[data-task-panel=result] [data-reuse-task=dynamics]'),'Refit, validation and adoption use distinct stages and can pass measured data to IDIM');
  window.studioFixtureSetScene('calibration-dynamics','light');
  assert(document.querySelectorAll('#idim-workflow .task-stage-button').length===4,'Full IDIM uses data, fitting, independent validation and results stages');
  const idimInput=document.getElementById('idim-validation');document.querySelector('#idim-workflow [data-task-stage=validation]').click();
  idimInput.value='/offline/independent';document.querySelector('#idim-workflow [data-task-stage=fit]').click();document.querySelector('#idim-workflow [data-task-stage=validation]').click();
  assert(document.getElementById('idim-validation')===idimInput&&idimInput.value==='/offline/independent','IDIM phase navigation preserves settings');
+ assert(document.querySelector('#idim-workflow [data-task-panel=data] [data-studio-route="calibration:gravity"]')&&!document.querySelector('#idim-workflow [data-studio-route="calibration:teaching"]'),'Full dynamics links back to measured data, never just a taught path');
+ state.idimAudit={phases:{static_forward:41,static_reverse:20,friction_forward_fast:0},warnings:['friction_forward_fast'],acquisition_complete:false};
+ const auditNode=document.createElement('div');auditNode.innerHTML=idimAuditHtml();
+ assert(auditNode.querySelectorAll('tbody td').length===6&&auditNode.textContent.includes('41')&&auditNode.textContent.includes('不足')&&!auditNode.textContent.includes('friction_forward_fast'),'Audit distinguishes missing and measured frames per direction and names stages in the current language');
+ state.idimAudit=null;
+ const initialRequest=api.request;
+ const lookups=[];
+ api.request=async(method,params)=>{
+  if(method==='calibration_tool_records_page'){lookups.push(params.kind);return {records:[],total:0,offset:0,has_more:false};}
+  return initialRequest(method,params);
+ };
  document.querySelector('.task-record-toolbar > button').click();
+ await new Promise(resolve=>setTimeout(resolve,65));
+ api.request=initialRequest;
+ assert(lookups.join(',')==='dynamics','Opening the record browser searches for measured tasks once');
  assert(document.querySelector('.calibration-tool-history').getClientRects().length>0&&!document.getElementById('idim-workflow').getClientRects().length,'Record library is a separate view from current task');
  document.querySelectorAll('.task-record-toolbar > button')[1].click();
  assert(document.getElementById('idim-workflow').getClientRects().length>0,'Returning from records restores current task');
@@ -115,6 +144,12 @@ app.whenReady().then(async()=>{
    recordRequests.push(params);
    return {records:[],total:0,offset:0,has_more:false};
   };
+  window.studioFixtureSetScene('calibration-teaching','light');
+  state.calibrationToolSelected.teaching=saved;
+  state.telemetry.model_calibration=finished;
+  render();
+  document.querySelector('[data-reuse-task=gain]').click();await settle();
+  assert(state.calibrationEntry==='gain'&&state.calibrationToolSelected.gain?.directory===saved.directory&&!operations.length,'Reuse selects the saved capture for tuning without importing or starting motion');
   window.studioFixtureSetScene('calibration-gain','light');
   const callsBeforeSelection=(await api.fixtureCalls()).length;
   await settle();

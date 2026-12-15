@@ -10,12 +10,12 @@ const studioTaskStages = {
         ['setup','测试设置','Setup'],['capture','执行与采集','Run & capture'],['result','结果与记录','Results & records'],
     ],
     gravity: [
-        ['setup','设置与采集','Setup & acquisition'],['fit','候选求解','Fit candidate'],
-        ['validation','独立验证','Independent validation'],['result','采用','Adoption'],
+        ['setup','轨迹与采集','Path & acquisition'],['fit','重力参数','Gravity parameters'],
+        ['validation','验证误差','Validation errors'],['result','应用与导出','Apply & export'],
     ],
     dynamics: [
-        ['data','数据准备与采集','Data preparation & acquisition'],['fit','拟合','Fit'],
-        ['validation','独立轨迹验证','Independent trajectory validation'],['result','结果与采用','Results & adoption'],
+        ['data','选择数据','Choose data'],['fit','辨识设置','Fit settings'],
+        ['validation','验证与计算','Validate & compute'],['result','结果与导出','Results & export'],
     ],
     'dynamics-static': [
         ['data','已有数据','Saved data'],['fit','辨识设置','Fit settings'],['result','审核与导出','Review & export'],
@@ -137,29 +137,47 @@ function studioRememberTaskScroll(root=$('page')) {
         if(view&&scroll&&!host.closest('[hidden]'))view.scroll[view.stage]=scroll.scrollTop;
     });
 }
+function calibrationHeading(title, description, badge) {
+    return `<header class="calibration-heading">
+        <div><h3>${title}</h3>${badge}</div>
+        <p class="hint">${description}</p>
+    </header>`;
+}
+function calibrationNext(stage,label,primary=false) {
+    return `<button type="button" class="button${primary?' primary':''}" data-stage-next="${stage}">${label}${wbIcon('arrow-right')}</button>`;
+}
+function calibrationStep(title, hint, actions='') {
+    return `<div class="calibration-step-row"><div><h4>${title}</h4>${hint?`<p class="hint">${hint}</p>`:''}</div>
+        ${actions?`<div class="workspace-actions">${actions}</div>`:''}</div>`;
+}
+function calibrationReuseButton(kind,label,directory) {
+    const route='calibration:'+kind;
+    return directory ? `<button type="button" class="button" data-reuse-task="${kind}" data-directory="${esc(directory)}" ${studioNavigationLocked(route)?'disabled':''}>${label}</button>` :
+        studioRouteButton(route,'button',label);
+}
 function studioCalibrationCaptureHtml(selected) {
-    const trajectory = selected?.trajectory;
-    const formatTime = (value, factor, unit) => Number.isFinite(value) ? Number((value * factor).toFixed(3)) + ' ' + unit : '—';
-    const stats = [
-        [busyText('离散样本','Samples'),trajectory?.samples ?? '—'],
-        [busyText('轨迹时长','Duration'),formatTime(trajectory?.duration_s,1,'s')],
-        [busyText('采样间隔','Sample interval'),formatTime(trajectory?.sample_dt_s,1000,'ms')]
+    const tx=busyText, trajectory=selected?.trajectory;
+    const formatTime=(value,factor,unit)=>Number.isFinite(value)?Number((value*factor).toFixed(3))+' '+unit:'—';
+    const stats=[
+        [tx('采样点','Samples'),trajectory?.samples ?? '—'],
+        [tx('轨迹时长','Duration'),formatTime(trajectory?.duration_s,1,'s')],
+        [tx('采样间隔','Sample interval'),formatTime(trajectory?.sample_dt_s,1000,'ms')]
     ];
-    let hint;
-    if (!selected) {
-        hint = workbenchConnected() ? busyText('在任务记录中查看已采集的轨迹','Browse task records to review a saved trajectory') :
-            busyText('离线时可查看已有轨迹，录制前请连接工作台','Browse task records to review a saved trajectory, or connect the workspace to start recording');
-    } else if (!trajectory?.valid) {
-        hint = busyText('这条记录没有可预览的轨迹','No trajectory is available for this record');
-    } else {
-        hint = modelCanPreview(selected) ? busyText('在模型对照中拖动时间轴，查看已记录的关节姿态','Scrub the timeline in Model reference to inspect recorded poses') :
-            busyText('模型与记录不匹配，仍可查看采样数据','The model differs from the recording, but sample data remains available');
-    }
+    const ready=trajectory?.valid, directory=ready?selected.directory:'';
+    const path=ready?`${studioFilePathHtml(directory,tx('已选轨迹','Selected path'))}
+        <dl>${stats.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>
+        <p class="hint">${modelCanPreview(selected)?tx('拖动模型下方的时间轴，检查各关节的姿态','Scrub the model timeline to inspect joint positions'):
+            tx('当前模型无法预览这条轨迹，仍可查看采样数据','This model cannot preview the path, sample data is still available')}</p>`:
+        selected?`<p class="callout">${tx('这条记录没有可用的轨迹，请重新录制或在任务记录中另选一条','No usable path here, record one or choose another task')}</p>`:'';
     return `<section class="calibration-capture">
-        <h3>${busyText('采集会话','Capture session')}</h3>
-        <p class="hint">${hint}</p>
-        ${trajectory?.valid?`<dl>${stats.map(([key,value])=>`<div><dt>${key}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`:''}
-        <div class="workspace-actions">${studioRouteButton('calibration:gravity')}${studioRouteButton('calibration:dynamics')}</div>
+        ${path}
+        <h3>${ready?tx('使用这条轨迹','Use this path'):tx('录好轨迹后可以做什么','Where to use a recording')}</h3>
+        ${studioControlPath()==='CSP'?'':calibrationStep(tx('整定 MIT 增益','Tune MIT gains'),
+            tx('沿示教路径测量跟踪误差，比较不同增益的表现','Measure tracking error along the path and compare gains'),
+            calibrationReuseButton('gain',tx('去整定增益','Tune gains'),directory))}
+        ${calibrationStep(tx('校正重力模型','Correct the gravity model'),
+            tx('回放时测量关节受力，往返数据还可用于完整动力学辨识','Replay after confirmation to measure joint effort at each pose, full dynamics also needs two-way passes at different speeds'),
+            calibrationReuseButton('gravity',tx('去校正重力模型','Correct gravity'),directory))}
     </section>`;
 }
 function bindStudioCalibrationRecords(root) {
@@ -170,13 +188,8 @@ function bindStudioCalibrationRecords(root) {
     const open=document.createElement('button');open.type='button';open.className='button';
     open.innerHTML=wbIcon('archive')+busyText('浏览任务记录','Browse task records');
     const back=document.createElement('button');back.type='button';back.className='button';back.innerHTML=wbIcon('arrow-left')+busyText('返回当前任务','Back to current task');
-    const context=document.createElement('div');context.className='task-record-active-context';
-    const selected=state.calibrationToolSelected[kind];
-    if(selected){const label=document.createElement('span');label.className='hint';label.textContent=busyText('当前记录　','Current record　')+(selected.task_id||studioFileName(selected.directory||''));context.append(label);}
-    const heading=panel.querySelector(':scope > .model-calibration-card > .gravity-task-overview > .workspace-section-head, :scope > #idim-workflow > .workspace-section-head, :scope > .calibration-standalone-card > :is(.gain-page-heading,.workspace-section-head)');
+    const heading=panel.querySelector(':scope > .workspace-section > :is(.calibration-heading,.gain-page-heading), :scope > .calibration-standalone-card > .workspace-section-head');
     toolbar.append(open,back);
-    if(selected && kind!=='gain')toolbar.append(context);
-    const candidates=history.querySelector(':scope > .candidate-rounds');if(candidates)panel.append(candidates);
     const taskNodes=[...panel.children].filter(node=>node!==toolbar&&node!==history);
     const priorHidden=new Map(taskNodes.map(node=>[node,node.hidden]));
     const setView=records=>{
@@ -186,16 +199,15 @@ function bindStudioCalibrationRecords(root) {
         if(records) history.querySelector('.workspace-section-head').append(toolbar);
         else if(heading) heading.append(toolbar);
         else panel.prepend(toolbar);
-        context.hidden=records;
         for(const node of taskNodes)node.hidden=records||priorHidden.get(node);
         window.serialArmStudio?.finishContentChange(panel,key);
     };
     open.onclick=()=>{
         setView(true);
         back.focus({preventScroll:true});
-        // Only scan after the operator opens the gain task browser.
+        // Read the inventory only when the operator first opens the record browser.
         const hint=history.querySelector('.task-record-empty');
-        if(kind==='gain' && hint && !history.querySelector('[data-tool-query]').value) {
+        if(hint && state.calibrationHistoryPages[kind]?.total==null && !history.querySelector('[data-tool-query]').value) {
             const idleText=hint.textContent;
             hint.textContent=busyText('正在查找标定任务','Looking for calibration tasks');
             operation(()=>scanCalibrationHistory(kind)).finally(()=>{

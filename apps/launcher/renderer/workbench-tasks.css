@@ -421,8 +421,7 @@
 }
 #calibration-task-panel .task-record-toolbar > .button:hover { background:var(--hover); color:var(--brand-foreground) }
 #calibration-task-panel .task-record-toolbar > .button svg { width:15px; height:15px }
-#calibration-task-panel .task-record-active-context { flex:1 1 176px; font-size:12px }
-#calibration-task-panel :is(.workspace-actions,.gravity-task-overview):empty { display:none }
+#calibration-task-panel .workspace-actions:empty { display:none }
 #calibration-task-panel .calibration-capture {
     display:grid; gap:10px; margin-block-start:6px; padding-block:16px 0; border-top:1px solid var(--divide);
 }
@@ -497,4 +496,61 @@
 #page .gain-source-bar > p { flex-basis:100% }
 #page #calibration-task-panel .gain-capture-hint {
     margin:0; padding:12px 14px; line-height:1.6; background:var(--hover); border-radius:8px
+}
+
+/* Acquisition, correction and offline analysis share a heading and task rows.
+   Wrap by available panel width when the docked model changes size. */
+#calibration-task-panel .calibration-flow {
+    display:flex; flex-direction:column; min-inline-size:0; gap:18px;
+    container:calibration-flow / inline-size;
+}
+#calibration-task-panel .calibration-flow[hidden] { display:none }
+#calibration-task-panel .calibration-flow :is(h3,h4,p,.workspace-actions,.task-stage-layout,.calibration-step) { margin:0 }
+#calibration-task-panel .calibration-flow :is(h3,h4) { font-size:15px; line-height:1.5 }
+.calibration-flow .calibration-heading {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 16px;
+}
+.calibration-heading > div:first-child {
+    display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; min-width:0;
+}
+#calibration-task-panel .calibration-heading .task-record-toolbar {
+    grid-column:2; grid-row:1; margin:0; padding:0; justify-self:end;
+}
+.calibration-heading .hint { grid-column:1/-1 }
+#calibration-task-panel .calibration-flow .hint { text-wrap:pretty; line-height:1.65; max-inline-size:76ch }
+.calibration-flow .calibration-step-row {
+    display:flex; align-items:center; flex-wrap:wrap; gap:12px 24px; min-width:0;
+}
+.calibration-flow .calibration-step-row > div:first-child { flex:1 1 265px; display:grid; min-width:0; gap:5px }
+#calibration-task-panel .calibration-flow .calibration-step-row .workspace-actions {
+    display:flex; flex:0 1 auto; flex-wrap:wrap; justify-content:flex-start; align-items:center; gap:8px;
+}
+#calibration-task-panel .calibration-flow .calibration-step-row .button {
+    flex:0 1 auto; display:inline-flex; align-items:center; gap:7px; white-space:normal; max-width:100%;
+}
+.calibration-flow .calibration-step-row + .calibration-step-row { border-block-start:1px solid var(--line); padding-block-start:16px }
+#calibration-task-panel .calibration-flow .calibration-capture { gap:16px }
+#calibration-task-panel .calibration-flow .calibration-capture h4 { font-size:14px; font-weight:550 }
+.calibration-flow .calibration-extra { padding-block:12px; border-block:1px solid var(--line); min-width:0 }
+.calibration-flow .calibration-extra > summary { cursor:pointer; color:var(--second); font-size:14px; padding:4px 0 }
+
+.calibration-flow :is(.task-gravity-results,.calibration-step,.calibration-extra[open],.model-calibration-identification) {
+    display:flex; flex-direction:column; gap:12px; min-width:0;
+}
+#calibration-task-panel .calibration-flow :is(.task-stage-panel,.calibration-extra) { gap:16px }
+#calibration-task-panel .calibration-flow .model-calibration-identification { padding:0; background:transparent; border:0 }
+.calibration-flow :is(.model-calibration-options,.idim-locks,.model-calibration-summary) { margin:0; min-width:0 }
+.calibration-flow .model-calibration-options { grid-template-columns:repeat(auto-fit,minmax(min(100%,186px),1fr)) }
+.calibration-flow .model-calibration-options label { min-width:0; gap:7px }
+.calibration-flow .task-stage-panel > label { gap:8px }
+.calibration-flow :is(.hint,#idim-audit-result):empty { display:none }
+#idim-audit-result:not(:empty) { display:grid; gap:12px }
+.idim-pass-counts { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums }
+.idim-pass-counts :is(th,td) { padding:9px 12px; border-block-end:1px solid var(--line); text-align:end }
+.idim-pass-counts th:first-child { text-align:start }
+@container calibration-flow (max-width:490px) {
+    #calibration-task-panel .calibration-flow .calibration-heading { grid-template-columns:1fr; gap:10px }
+    #calibration-task-panel .calibration-heading .task-record-toolbar { grid-column:1; grid-row:auto; justify-self:start }
+    .calibration-flow .calibration-step-row > div:first-child { flex-basis:100% }
+    .calibration-flow .task-stage-navigation { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
