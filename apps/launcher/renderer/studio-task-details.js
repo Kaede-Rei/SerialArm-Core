@@ -183,11 +183,26 @@ function bindStudioCalibrationRecords(root) {
         const key=identity+':'+(records?'list':'task');
         window.serialArmStudio?.prepareContentChange(panel,key);
         studioTaskViewState.set(identity,records);history.hidden=!records;open.hidden=records;back.hidden=!records;
-        if(records||!heading)panel.prepend(toolbar);else heading.append(toolbar);
+        if(records) history.querySelector('.workspace-section-head').append(toolbar);
+        else if(heading) heading.append(toolbar);
+        else panel.prepend(toolbar);
+        context.hidden=records;
         for(const node of taskNodes)node.hidden=records||priorHidden.get(node);
         window.serialArmStudio?.finishContentChange(panel,key);
     };
-    open.onclick=()=>{setView(true);back.focus({preventScroll:true});};
+    open.onclick=()=>{
+        setView(true);
+        back.focus({preventScroll:true});
+        // Only scan after the operator opens the gain task browser.
+        const hint=history.querySelector('.task-record-empty');
+        if(kind==='gain' && hint && !history.querySelector('[data-tool-query]').value) {
+            const idleText=hint.textContent;
+            hint.textContent=busyText('正在查找标定任务','Looking for calibration tasks');
+            operation(()=>scanCalibrationHistory(kind)).finally(()=>{
+                if(hint.isConnected)hint.textContent=idleText;
+            });
+        }
+    };
     back.onclick=()=>{setView(false);open.focus({preventScroll:true});};
     history.querySelectorAll('[data-tool-select],[data-tool-load]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
     setView(studioTaskViewState.get(identity)??false);

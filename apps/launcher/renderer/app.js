@@ -6082,12 +6082,52 @@ function calibrationCandidatesHtml(kind) {
 function calibrationToolHistoryHtml(kind) {
     const selected=state.calibrationToolSelected[kind],records=state.calibrationToolRecords[kind] || [],page=state.calibrationHistoryPages[kind] || {},recent=state.telemetry?.model_calibration || {};
     const canExport=!!selected || (kind==='dynamics' && !!state.advancedReport?.candidate_urdf) || (kind==='gravity' && !!state.modelCalibrationOffline?.result?.gravity_result) || (recent.workflow_kind===kind && !!recent.directory);
-    return `<section class="workspace-section calibration-tool-history"><div class="workspace-section-head"><div><h3>${busyText('任务记录','Task records')}</h3><p class="hint">${busyText('记录浏览、选择和导出无需连接；复制历史成果可在工作台连接期间完成','Browse and export saved records without connecting; historical exports also work while connected')}</p></div></div><div class="workspace-actions"><label>${busyText('查找任务','Find tasks')}<input type="search" data-tool-query="${kind}" value="${esc(page.query || '')}" placeholder="${busyText('任务、日期或载荷','Task, date or payload')}"></label><button class="button" data-tool-scan="${kind}">${busyText('查找已有任务','Find saved tasks')}</button><button class="button" data-tool-load="${kind}">${busyText('打开任务文件夹','Open task folder')}</button>${kind==='dynamics' ? '' : `<button class="button primary" data-tool-export="${kind}" ${canExport ? '' : 'disabled'}>${calibrationToolExportLabels[kind][state.language==='en' ? 1 : 0]}</button>`}</div>${selected ? `<div class="callout"><b>${esc(selected.task_id || '')}</b>${studioFilePathHtml(selected.directory)}</div>` : ''}${records.length ? `<div class="calibration-tool-list">${records.map((r,i)=>`<button class="button calibration-tool-record" data-tool-select="${kind}" data-tool-index="${i}"><b>${esc(r.task_id || '')}</b><small>${esc(r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${busyText('帧','frames')}</small></button>`).join('')}</div>` : `<p class="hint">${page.total===0 ? busyText('没有匹配的记录，请调整筛选或打开任务文件夹','No matches; change the filter or open a task folder') : busyText('查找已保存的任务，或直接打开任务文件夹','Find saved tasks or open a task folder')}</p>`}<div class="workspace-actions"><button class="button" data-tool-page="${kind}" data-offset="${Math.max(0,(page.offset || 0)-30)}" ${page.offset>0 ? '' : 'disabled'}>${busyText('上一页','Previous')}</button><span>${page.total==null ? '' : `${Math.min((page.offset || 0)+1,page.total)}–${Math.min((page.offset || 0)+records.length,page.total)} / ${page.total}`}</span><button class="button" data-tool-page="${kind}" data-offset="${(page.offset || 0)+30}" ${page.has_more ? '' : 'disabled'}>${busyText('下一页','Next')}</button></div>${calibrationCandidatesHtml(kind)}</section>`;
+    const tx=busyText, query=page.query || '', offset=page.offset || 0, filtered=!!query.trim();
+    const description=kind==='gain'
+        ? tx('这里只显示含示教轨迹或增益候选的标定任务，普通轨迹库中的轨迹不会自动导入',
+            'Tasks with calibration recordings or gain candidates are listed here, separately from the trajectory library')
+        : tx('可离线查看、选择和导出标定记录','Browse, select and export calibration records offline');
+    let empty=tx('点击「查找」读取标定记录，或打开已有任务的文件夹','Search for saved calibration tasks or open a task folder');
+    if (page.total===0) {
+        if (filtered) empty=tx('没有符合关键词的标定任务，请修改或清空搜索内容后再查找',
+            'No calibration tasks match your search, change or clear the search field and try again');
+        else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，请到「标定数据采集」录制并保存轨迹，或打开任务文件夹',
+            'No gain tasks yet, record and save a trajectory in Calibration data acquisition or open a saved calibration task folder');
+        else empty=tx('当前机械臂暂无可用的标定记录，可打开已有任务的文件夹',
+            'No calibration records for this robot, open a saved task folder to load one');
+    }
+    const recordKinds={teaching_only:tx('示教采集','Recording'),completed:tx('已完成','Completed'),interrupted:tx('已中断','Interrupted')};
+    const results=records.map((r,i)=>`<button type="button" class="button calibration-tool-record" data-tool-select="${kind}" data-tool-index="${i}">
+        <b>${esc(r.task_id || '')}</b><small>${esc(recordKinds[r.record_kind] || r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${tx('帧','frames')}</small></button>`).join('');
+    return `<section class="workspace-section calibration-tool-history">
+        <div class="workspace-section-head"><h3>${tx('标定任务记录','Calibration task records')}</h3></div>
+        <p class="hint">${description}</p>
+        <div class="task-record-actions">
+            <div class="task-record-search">
+                <label for="task-record-query-${kind}">${tx('查找任务','Find tasks')}</label>
+                <input id="task-record-query-${kind}" type="search" data-tool-query="${kind}" maxlength="200" value="${esc(query)}" placeholder="${tx('任务、日期或载荷','Task, date or payload')}">
+                <button type="button" class="button" data-tool-scan="${kind}">${tx('查找','Search')}</button>
+            </div>
+            <button type="button" class="button" data-tool-load="${kind}">${tx('打开任务文件夹','Open task folder')}</button>
+            ${kind!=='dynamics' && canExport ? `<button type="button" class="button" data-tool-export="${kind}">${calibrationToolExportLabels[kind][state.language==='en'?1:0]}</button>` : ''}
+        </div>
+        ${selected ? `<div class="callout"><b>${esc(selected.task_id || '')}</b>${studioFilePathHtml(selected.directory)}</div>` : ''}
+        ${results ? `<div class="calibration-tool-list">${results}</div>` : `<p class="task-record-empty" role="status">${empty}</p>`}
+        ${offset>0 || page.has_more ? `<div class="workspace-actions">
+            <button type="button" class="button" data-tool-page="${kind}" data-offset="${Math.max(0,offset-30)}" ${offset>0 ? '' : 'disabled'}>${tx('上一页','Previous')}</button>
+            <span>${Math.min(offset+1,page.total)}–${Math.min(offset+records.length,page.total)} / ${page.total}</span>
+            <button type="button" class="button" data-tool-page="${kind}" data-offset="${offset+30}" ${page.has_more ? '' : 'disabled'}>${tx('下一页','Next')}</button></div>` : ''}
+        ${calibrationCandidatesHtml(kind)}
+    </section>`;
 }
 async function scanCalibrationHistory(kind,offset=0) {
-    const query=document.querySelector(`[data-tool-query="${kind}"]`)?.value ?? state.calibrationHistoryPages[kind]?.query ?? '';
+    const context=profileRequestContext(), input=document.querySelector(`[data-tool-query="${kind}"]`);
+    const query=input?.value ?? state.calibrationHistoryPages[kind]?.query ?? '';
     const page=await api.request('calibration_tool_records_page',{kind,config:state.config,offset,limit:30,query});
-    state.calibrationToolRecords[kind]=page.records;state.calibrationHistoryPages[kind]={...page,query};render();
+    if (!profileContextCurrent(context) || state.calibrationEntry!==kind || !input?.isConnected || input.value!==query) return;
+    state.calibrationToolRecords[kind]=page.records;
+    state.calibrationHistoryPages[kind]={...page,query};
+    render();
 }
 async function refreshCalibrationCandidates(kind,directory,selectedPath) {
     if(!['gravity','dynamics'].includes(kind))return;
@@ -7313,7 +7353,7 @@ function calibrationTaskGuidance(kind) {
     const current=workbenchConnected()?state.telemetry?.model_calibration:null;
     if(kind==='gain'&&current?.workflow_kind==='gain'&&(current.task_id||modelCalibrationActive(current)))return '';
     const labels = {
-        gain: en ? 'No trajectory selected yet. Load a teaching task below or select a saved gain task, then import the trajectory before calibration' : '尚未加载任务，请先在下方任务记录中选择或加载拖拽示教轨迹，再导入轨迹进行增益标定',
+        gain: en ? 'Choose a calibration recording in Browse task records, then import its trajectory here' : '在「浏览任务记录」中选择示教采集任务，再导入轨迹',
         gravity: en ? 'No gravity task loaded. Connect and activate the robot to demonstrate a trajectory, or load an existing gravity task to inspect and export results' : '尚未加载重力标定任务，可连接并使能机械臂开始示教，或加载已有标定任务查看和导出结果',
         dynamics: en ? 'No saved task loaded. Load completed gravity data first, then assess the data before choosing an identification target' : '尚未加载任务，请先加载已完成的标定记录，检查数据质量后再选择辨识目标',
     };
@@ -12082,6 +12122,11 @@ function bindPage() {
             if (selected?.directory && ['gravity','dynamics'].includes(entry)) await selectCalibrationToolRecord(entry,{directory:selected.directory},selected);
             else render();
         }));
+        document.querySelectorAll('[data-tool-query]').forEach(input=>input.onkeydown=event=>{
+            if (event.key!=='Enter' || event.isComposing || event.keyCode===229) return;
+            event.preventDefault();
+            input.closest('.task-record-search').querySelector('[data-tool-scan]').click();
+        });
         document.querySelectorAll('[data-tool-scan]').forEach(button => button.onclick = () => blockingOperation(busyText('正在扫描任务记录', 'Scanning task records'), async () => {
             const kind = button.dataset.toolScan;
             await scanCalibrationHistory(kind);

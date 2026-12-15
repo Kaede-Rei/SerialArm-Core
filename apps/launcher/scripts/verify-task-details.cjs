@@ -90,6 +90,34 @@ app.whenReady().then(async()=>{
  assert(document.getElementById('idim-workflow').getClientRects().length>0,'Returning from records restores current task');
  window.studioFixtureSetScene('calibration-gain','light');
  assert(document.querySelectorAll('.gain-calibration-page .task-stage-button').length===4,'Gain tuning separates setup, execution, measurements and application');
+ const gainHint=document.querySelector('.gain-stage-setup .calibration-empty-guidance')?.textContent;
+ assert(gainHint?.includes('浏览任务记录')&&!gainHint.includes('下方'),'Gain setup names the visible record browser');
+ const originalRequest=api.request,recordRequests=[];
+ try {
+  api.request=async(method,params)=>{
+   if(method!=='calibration_tool_records_page')return originalRequest(method,params);
+   recordRequests.push(params);
+   return {records:[],total:0,offset:0,has_more:false};
+  };
+  const gainHistory=()=>document.querySelector('.calibration-tool-history');
+  document.querySelector('.task-record-toolbar > button').click();
+  await new Promise(resolve=>setTimeout(resolve,60));
+  assert(recordRequests.length===1&&recordRequests[0].kind==='gain'&&!recordRequests[0].query,'Opening an empty gain browser looks up saved calibration tasks');
+  assert(gainHistory().querySelector('.task-record-empty')?.textContent.includes('暂无可用于增益标定')&&gainHistory().textContent.includes('标定数据采集')&&gainHistory().textContent.includes('普通轨迹库'),'An empty gain task list explains the difference from ordinary trajectories and where to record');
+  assert(!gainHistory().querySelector('[data-tool-page],[data-tool-export]')&&!document.querySelector('.calibration-panel + .workspace-context-note')?.getClientRects().length,'An empty browser omits pagination, unavailable export and current-task notes');
+  const search=gainHistory().querySelector('[data-tool-query]'),label=search.labels[0];
+  assert(search.getBoundingClientRect().left-label.getBoundingClientRect().right>=8,'Task search separates label and field');
+  search.value='零件';
+  search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true}));
+  assert(recordRequests.length===1,'Confirming IME composition does not launch a search');
+  search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+  await new Promise(resolve=>setTimeout(resolve,60));
+  assert(recordRequests.length===2&&recordRequests[1].query==='零件'&&gainHistory().querySelector('.task-record-empty')?.textContent.includes('没有符合关键词'),'Enter searches and distinguishes an unmatched query from an empty library');
+  const backToGain=gainHistory().querySelector('.workspace-section-head .task-record-toolbar > button:not([hidden])');
+  assert(backToGain?.getClientRects().length,'The back action sits inside the record heading');
+  backToGain.click();
+  assert(document.querySelector('.gain-stage-setup').getClientRects().length&&!gainHistory().getClientRects().length,'Returning restores gain setup');
+ } finally {api.request=originalRequest;}
  document.querySelectorAll('.gain-calibration-page .task-stage-button')[1].click();
  assert(document.querySelector('.task-progress-empty').getClientRects().length>0,'Idle acquisition stage explains how to begin');
  const idleActions=document.querySelector('.gain-task-actions');assert(idleActions.children.length>0||!idleActions.getClientRects().length,'An empty task action bar does not consume workspace height');

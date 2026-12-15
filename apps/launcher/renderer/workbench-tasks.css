@@ -379,6 +379,25 @@
     margin:0 0 0 auto; padding:0; border:0; align-self:center; justify-content:flex-end; min-width:0; max-width:100%;
 }
 #calibration-task-panel > .task-record-toolbar { width:100%; justify-content:flex-start }
+#page #calibration-task-panel .calibration-tool-history { gap:14px; min-width:0 }
+#page #calibration-task-panel .calibration-tool-history > .workspace-section-head { gap:10px 16px }
+#page #calibration-task-panel .calibration-tool-history :is(h3,p,.callout) { margin:0 }
+#page #calibration-task-panel .calibration-tool-history > .hint { line-height:1.6; color:var(--muted) }
+#page .task-record-actions {
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px; min-width:0; padding-block:4px
+}
+#page .task-record-search {
+    display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:10px;
+    flex:1 1 310px; max-width:510px; min-width:min(100%,246px)
+}
+#page .task-record-search label { margin:0; white-space:nowrap; color:var(--muted); font-size:13px }
+#page .task-record-search input { width:100%; min-width:0; height:36px; margin:0; padding-inline:10px }
+#page .task-record-actions .button { margin:0; min-height:36px; max-width:100%; white-space:normal }
+#page #calibration-task-panel .task-record-empty {
+    padding:14px 0; border-block-start:1px solid var(--line);
+    font-size:14px; line-height:1.65; color:var(--text); overflow-wrap:anywhere
+}
+#page .calibration-panel:has(.calibration-tool-history:not([hidden])) + .workspace-context-note { display:none }
 #calibration-task-panel .task-record-toolbar > .button {
     display:inline-flex; align-items:center; gap:7px; padding:5px 10px;
     background:transparent; min-height:32px; color:var(--second); font-size:13px;
