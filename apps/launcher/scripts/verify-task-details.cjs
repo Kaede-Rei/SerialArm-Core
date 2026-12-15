@@ -108,6 +108,28 @@ app.whenReady().then(async()=>{
  reportNode.innerHTML=idimResultHtml({input_checks:{motion_phase_coverage:false},blocking_reasons:['纯重力项未证明改善: insufficient_heldout_poses','缺少另一个独立验证会话']});
  assert(reportNode.textContent.includes('至少需要两组')&&reportNode.textContent.includes('独立验证')&&!/heldout_poses|motion_phase_coverage/.test(reportNode.textContent),'Offline checks explain missing validation data without solver identifiers');
  state.idimAudit=null;
+ {
+  const task={task_id:'idim-task',directory:'/offline/dynamics',phase:'complete',workflow_kind:'gravity'};
+  state.modelCalibrationOffline={...task,result:task};
+  state.idimReport={task_id:task.task_id,run_id:'first-fit',physical_pass:true,exportable:true};
+  render();
+  const selectScope=value=>{
+   $('idim-scope').value=value;
+   $('idim-scope').dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  document.querySelector('#idim-workflow [data-task-stage=fit]').click();
+  assert($('idim-locks').hidden&&$('idim-locks').disabled&&$('idim-draft-state').hidden,'Global fitting hides unused controls, and a new report needs no stale-result notice');
+  selectScope('local');
+  assert($('idim-locks').offsetHeight>0&&!$('idim-locks').disabled,'Local fitting reveals the links to keep fixed');
+  document.querySelector('#idim-workflow [data-task-stage=result]').click();
+  render();
+  assert($('idim-draft-state').offsetHeight>0&&$('idim-draft-state').textContent.includes('上次计算结果')&&$('idim-results').offsetHeight>0,'The previous fit stays clearly marked when switching to export and redrawing');
+  selectScope('global');
+  state.idimReport={...state.idimReport,run_id:'new-fit'};
+  render();
+  assert($('idim-draft-state').hidden,'Changing reports clears the warning for the previous run');
+  state.modelCalibrationOffline=null;state.idimReport=null;render();
+ }
  const initialRequest=api.request;
  const lookups=[];
  api.request=async(method,params)=>{

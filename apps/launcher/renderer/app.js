@@ -6166,6 +6166,8 @@ function idimResultHtml(report) {
       ${rows?`<details class="calibration-locks" open><summary>${en?'Full parameter comparison':'完整参数对比'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${busyText('连杆','Link')}</th><th>${en?'Mass (kg)':'质量 kg'}</th><th>COM xyz　mm</th><th>|ΔCOM| mm</th><th>||ΔI_COM|| kg·m²</th><th>${en?'Physical':'物理'}</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:''}
       <details class="calibration-locks"><summary>${en?'Solver and model selection':'求解与模型选择依据'}</summary><p>${esc(report.solver || '')}　${esc(report.physical_completion?.solver_status || report.physical_completion?.status || '')}</p><p>${en?'Regularization':'正则系数'}: ${esc(report.physical_completion?.regularization ?? '—')}　${en?'Training-only CV':'仅训练集交叉验证'}</p>${studioFilePathHtml(report.report_path)}</details>`;
 }
+// A completed report stays available for export while the next fit is being configured
+const editedIdimReports = new WeakSet();
 function idimPanelHtml() {
     const tx=busyText, en=state.language==='en';
     const measurement=calibrationMeasurementStatus();
@@ -6197,13 +6199,13 @@ function idimPanelHtml() {
         data,
         fit:`<section class="calibration-step"><h4>${en?'Identification settings':'辨识设置'}</h4><div class="model-calibration-options"><label>${en?'Scope':'辨识范围'}<select id="idim-scope"><option value="global" ${state.idimScope==='global'?'selected':''}>${en?'Global':'全局辨识'}</option><option value="local" ${state.idimScope==='local'?'selected':''}>${en?'Local':'局部辨识'}</option></select></label></div>
       <p class="hint">${tx('全局辨识计算所有连杆，局部辨识会保留勾选连杆的原始参数','Global fitting includes all links, local fitting keeps the selected links fixed')}</p>
-      <fieldset class="idim-locks"><legend>${en?'Trusted links　checked = fixed':'保留原参数的连杆'}</legend>${links.map(l=>`<label class="calibration-advanced-link"><input type="checkbox" data-idim-locked="${esc(l.name)}" ${locked.has(l.name)?'checked':''} ${state.idimScope==='local'?'':'disabled'}><span>${esc(l.name)}</span></label>`).join('') || `<span class="hint">${en?'Load a model or task to select links':'加载模型或任务后可选择连杆'}</span>`}<small id="idim-lock-hint">${en?'Global fits all links; local preserves selected links throughout fitting':'全局辨识会重新计算全部连杆，切换到局部辨识后可锁定部分连杆'}</small></fieldset>
+      <fieldset class="idim-locks" id="idim-locks" ${state.idimScope==='local'?'':'hidden disabled'}><legend>${en?'Trusted links　checked = fixed':'保留原参数的连杆'}</legend>${links.map(l=>`<label class="calibration-advanced-link"><input type="checkbox" data-idim-locked="${esc(l.name)}" ${locked.has(l.name)?'checked':''}><span>${esc(l.name)}</span></label>`).join('') || `<span class="hint">${en?'Load a model or task to select links':'加载模型或任务后可选择连杆'}</span>`}${links.length?`<small>${tx('请至少勾选一个要保留原参数的连杆','Select at least one link to keep fixed')}</small>`:''}</fieldset>
       <details class="calibration-locks idim-advanced"><summary>${en?'Advanced settings and experimental conditions':'高级设置与实验条件'}</summary><div class="model-calibration-options"><label>${en?'Estimator':'估计器'}<select id="idim-estimator">${['OLS','WLS','IRLS'].map(x=>`<option ${state.idimEstimator===x?'selected':''}>${x}</option>`).join('')}</select></label><label>${en?'Position bandwidth (Hz)':'位置滤波带宽 Hz'}<select id="idim-cutoff">${[2,5,10].map(x=>`<option ${Number(state.idimCutoff)===x?'selected':''}>${x}</option>`).join('')}</select></label></div><label>${en?'Known mounting / payload (operator declaration)':'补充安装情况和负载信息，原记录保持不变'}<input id="idim-load-description" value="${esc(state.idimLoadDescription || '')}" placeholder="${en?'Only declare known conditions held constant throughout':'仅填写已确认且采集期间没有变化的信息'}"></label><label>${en?'Known fixed unmeasured joint positions (SI, by model joint type)':'未采样关节的已知固定位置（SI，按模型关节类型）'}<input id="idim-fixed-joints" value="${esc(state.idimFixedJointText || '')}" placeholder="${en?'joint7=0, joint7-1=0; use actual positions':'joint7=0, joint7-1=0；按实际状态填写'}"></label><p class="hint">${en?'Fitting enforces physical consistency without empirical mass/COM limits. Undeclared positions remain reported assumptions':'拟合时会检查参数是否符合物理约束，不按经验限制质量和质心范围，未填写的关节位置会在报告中标为假设值'}</p></details></section>
             ${calibrationStep(directory?tx('设置验证数据','Choose validation data'):tx('请先选择采集数据','Choose data first'),'',
                 directory?calibrationNext('validation',tx('设置验证与计算','Set up validation')):calibrationNext('data',tx('选择数据','Choose data')))}`,
         validation:`<h4>${tx('选择独立的验证轨迹','Choose an independent validation path')}</h4>
             <p class="hint">${tx('可填写另一份采集任务的目录，留空时系统会从本次记录中预留完整的时间段和姿态组做验证，结果仅供审核','Optionally enter another task folder, otherwise the solver holds out time blocks and pose groups from this task for review only')}</p>
-            <div class="model-calibration-options"><label>${en?'Independent validation task':'独立验证任务'}<input id="idim-validation" value="${esc(state.idimValidationDirectory || '')}" placeholder="${en?'Optional task folder':'可选，填写独立任务目录'}"></label></div><div class="workspace-actions"><button class="button primary" id="idim-run" ${directory&&!workbenchConnected()?'':'disabled'} title="${esc(runHint)}">${en?'Identify and compare':'计算并对比'}</button><span id="idim-draft-state" class="hint"></span></div><p class="hint">${runHint}</p>
+            <div class="model-calibration-options"><label>${en?'Independent validation task':'独立验证任务'}<input id="idim-validation" value="${esc(state.idimValidationDirectory || '')}" placeholder="${en?'Optional task folder':'可选，填写独立任务目录'}"></label></div><div class="workspace-actions"><button class="button primary" id="idim-run" ${directory&&!workbenchConnected()?'':'disabled'} title="${esc(runHint)}">${en?'Identify and compare':'计算并对比'}</button></div><p class="hint">${runHint}</p>
             ${!directory?calibrationNext('data',tx('选择采集数据','Choose data')):''}`,
         result:report?`<section class="calibration-step"><h4>${en?'Results and recommendation':'结果与推荐结论'}</h4><label class="idim-preview-toggle"><input type="checkbox" id="idim-preview" ${state.idimPreview!==false?'checked':''}>${en?'Show candidate COM comparison　preview only':'显示候选质心对照　仅预览，不影响控制'}</label><div id="idim-results">${idimResultHtml(report)}</div></section><section class="calibration-step"><h4>${en?'Export results':'导出成果'}</h4><div id="idim-export-actions">${idimExportHtml(report)}</div><p class="hint">${en?'After computation, the diagnostic report can be exported for any result. Review URDF requires physical validity; checked model export additionally requires all checks. Export does not apply parameters':'可直接导出诊断报告，物理一致性检查通过后可导出待审核 URDF，全部离线检查通过后可导出正式模型，当前配置保持不变'}</p></section>
             ${calibrationCandidatesHtml('dynamics')}`:
@@ -6214,6 +6216,9 @@ function idimPanelHtml() {
         ${calibrationHeading(tx('离线辨识质量、质心和惯量','Fit mass, centre of mass and inertia offline'),
             tx('用实测数据比较新旧模型的预测误差，计算和导出都不会驱动机械臂','Compare both models against measurements, computation and export do not move the arm'),
             `<span id="idim-result-status" class="result-badge ${report?.exportable && !retained?'pass':report&&!retained?'warn':'neutral'}">${resultLabel}</span>`)}
+        ${report?`<p class="callout" id="idim-draft-state" role="status" ${editedIdimReports.has(report)?'':'hidden'}>
+            ${tx('设置已修改，当前显示和导出的仍是上次计算结果，请在「验证与计算」中重新计算','The displayed and exported results still use the previous settings, run the fit again under Validate & compute')}
+        </p>`:''}
         ${detail}</section>`;
 }
 function idimAuditHtml() {
@@ -6237,7 +6242,10 @@ function idimExportHtml(report) {
     return `<div class="workspace-actions"><button id="idim-report-export" class="button" ${report?'':'disabled'}>${en?'Export diagnostic report':'导出诊断报告'}</button><button id="idim-review-export" class="button" ${report?.review_exportable?'':'disabled'}>${en?'Export review URDF':'导出待审核 URDF'}</button><button id="idim-export" class="button primary" ${report?.exportable?'':'disabled'}>${en?'Export checked model':'导出通过离线检查的模型'}</button></div><div id="idim-export-result" role="status"></div>`;
 }
 function idimDraftChanged() {
-    const node = $('idim-draft-state'); if (node) node.textContent = state.language==='en'?'Settings changed; recompute to update results':'设置已修改；下面仍为上次计算结果，请重新计算';
+    const notice=$('idim-draft-state');
+    if(!notice || !state.idimReport)return;
+    editedIdimReports.add(state.idimReport);
+    notice.hidden=false;
 }
 function bindIdimExports() {
     for (const [id,flags] of [['idim-report-export',{report_only:true}],['idim-review-export',{review_only:true}],['idim-export',{}]]) {
@@ -12777,7 +12785,12 @@ function bindPage() {
         if ($('advanced-target')) $('advanced-target').onchange = () => { state.advancedTarget = $('advanced-target').value; state.advancedReport = null; render(); };
         document.querySelectorAll('[data-advanced-locked]').forEach(input => input.onchange = () => { const name = input.dataset.advancedLocked; const names = new Set(state.advancedLocked); if (input.checked) names.add(name); else names.delete(name); state.advancedLocked = Array.from(names); state.advancedReport = null; const run = $('advanced-run'); if (run) run.disabled = state.advancedLocked.length >= calibrationSelectableLinks().length; });
         if ($('advanced-load-record')) $('advanced-load-record').onclick = () => blockingOperation(busyText('正在读取历史标定', 'Loading calibration'), async () => { const directory = await api.selectResources(); if (!directory) return; const loaded = await api.request('model_calibration_load', { directory }); state.calibrationToolSelected.dynamics = loaded; adoptGravityRecord(loaded,'dynamics'); state.modelCalibrationDirectory = loaded.directory || directory; state.advancedAssessment = null; state.advancedReport = null; state.advancedLocked = advancedTrustedLinks(loaded); render(); await alignHistoricalCalibrationPreview(loaded); await assessLoadedCalibrationRecord(loaded); });
-        if ($('idim-scope')) $('idim-scope').onchange = event => { state.idimScope = event.target.value; document.querySelectorAll('[data-idim-locked]').forEach(x => x.disabled = state.idimScope !== 'local'); idimDraftChanged(); };
+        if ($('idim-scope')) $('idim-scope').onchange = event => {
+            state.idimScope = event.target.value;
+            const links=$('idim-locks');
+            links.hidden=links.disabled=state.idimScope!=='local';
+            idimDraftChanged();
+        };
         document.querySelectorAll('[data-idim-locked]').forEach(input => input.onchange = () => { const locks = new Set(state.idimLocked || []); if (input.checked) locks.add(input.dataset.idimLocked); else locks.delete(input.dataset.idimLocked); state.idimLocked = [...locks]; idimDraftChanged(); });
         if ($('idim-preview')) $('idim-preview').onchange = event => { state.idimPreview=event.target.checked; updateModelCalibrationComparison(); };
         if ($('idim-load')) $('idim-load').onclick = () => blockingOperation('正在读取采集任务',async()=>{ const directory=await api.selectResources(); if (!directory) return; await selectCalibrationToolRecord('dynamics',{directory}); const record=state.modelCalibrationOffline; state.idimAudit=null; state.idimLocked=[]; render(); await alignHistoricalCalibrationPreview(record); });
