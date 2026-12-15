@@ -16,7 +16,7 @@ const studioPages = {
     'geometry:fixed': {label:['固定点几何标定','Fixed-point calibration'], parent:'geometry', layout:'task'},
     'geometry:record': {label:['实验记录','Experiment record'], parent:'geometry:fixed', layout:'task', direct:true},
     'geometry:repeat': {label:['重复到位测试','Repeat positioning'], parent:'geometry', layout:'task'},
-    'calibration:teaching': {label:['标定数据采集','Calibration data acquisition'], parent:'models', layout:'task'},
+    'calibration:teaching': {label:['标定轨迹录制','Calibration path recording'], aliases:['标定数据采集','录制标定轨迹','Calibration data acquisition'], parent:'models', layout:'task'},
     'calibration:gravity': {label:['重力模型校正','Gravity model correction'], parent:'models', layout:'task'},
     'calibration:dynamics': {label:['完整动力学辨识','Full dynamics identification'], parent:'models', layout:'task'},
     'calibration:gravity_consistency': {label:['CSP 重力模型一致性检查','CSP gravity model consistency'], parent:'models', layout:'task'},

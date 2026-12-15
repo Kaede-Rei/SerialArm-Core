@@ -6346,7 +6346,7 @@ function calibrationToolHistoryHtml(kind) {
     if (page.total===0) {
         if (filtered) empty=tx('没有找到相关任务，换个关键词或清空搜索内容再查找',
             'No calibration tasks match your search, change or clear the search field and try again');
-        else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，返回后可从轨迹库选择示教轨迹，或到「标定数据采集」录制新轨迹',
+        else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，返回后可从轨迹库选择示教轨迹，或到「标定轨迹录制」录制新轨迹',
             'No gain tasks yet, go back to choose a measured path from the library or record a new one');
         else empty=tx('当前机械臂暂无可用的标定记录，可打开已有任务的文件夹',
             'No calibration records for this robot, open a saved task folder to load one');
@@ -7293,7 +7293,7 @@ function gainBudgetValues(status = {}, active = false) {
 }
 function gainBudgetHtml(status,active) {
     const en=state.language === 'en', budget=gainBudgetValues(status,active);
-    return `<dl class="gain-time-summary"><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${budget.target>0?gainTimeText(budget.target):`${budget.targetMultiplier}T`}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${budget.maximum>0?gainTimeText(budget.maximum):`${budget.maximumMultiplier}T`}</dd></div></dl>`;
+    return `<dl class="gain-time-summary"><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${budget.target>0?gainTimeText(budget.target):en?`${budget.targetMultiplier} × recording time`:`录制时长的 ${budget.targetMultiplier} 倍`}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${budget.maximum>0?gainTimeText(budget.maximum):en?`${budget.maximumMultiplier} × recording time`:`录制时长的 ${budget.maximumMultiplier} 倍`}</dd></div></dl>`;
 }
 function gainCalibrationPhaseText(status = {}, candidate = null) {
     const en=state.language === 'en';
@@ -11282,10 +11282,47 @@ function captureModelCalibrationOptions({ validate = true } = {}) {
     }
     return { ...state.modelCalibrationOptions };
 }
+function calibrationReleaseConfirmation(gain) {
+    const tx=busyText;
+    return `<label class="confirmation"><input id="model-calibration-released" type="checkbox">
+            <span>${tx('我已检查机械臂、负载、线缆和整条回放路径，并已完全松手','I checked the robot, load, cables and full replay area, and fully released the robot')}</span></label>
+        <div class="actions"><button id="model-calibration-confirm-cancel" class="button">${t('cancel')}</button>
+            <button id="model-calibration-confirm-start" class="button ${gain?'primary':'danger'}" disabled>${gain?tx('开始标定','Start calibration'):t('modelCalibrationConfirmReplay')}</button></div>`;
+}
 function gainCalibrationConfirmHtml(plan,schedule,motionRange) {
-    const en=state.language==='en',fine=state.gainTuningMode==='fine';
+    const en=state.language==='en',fine=state.gainTuningMode==='fine',tx=busyText;
     const budget={gain_tuning_mode:fine?'fine':'quick',gain_budget_source_duration_s:Number(schedule.budget_source_duration_s),gain_target_budget_s:Number(schedule.target_budget_s||schedule.gain_target_budget_s),gain_time_budget_s:Number(schedule.budget_s)};
-    return `<h3>${en?'Start automatic calibration':'开始自动标定'}</h3><p>${fine?(en?'The selected use will be tuned and validated':'将整定并验证所选用途'):en?'The four uses share demonstrated-path response measurements and receive separate validation':'四种用途共享示教路径响应测量，并分别完成用途验证'}</p>${gainBudgetHtml(budget,true)}<p>${en?`Response measurement follows the demonstrated path within feedback and Safety bounds; additional local tests stay within ±${motionRange}° per axis`:`响应测量沿所选示教路径执行，受反馈与 Safety 边界约束；额外局部测试限制在每轴 ±${motionRange}° 内`}</p><details class="gain-details"><summary>${en?'Trajectory and budget details':'轨迹与预算详情'}</summary><dl class="gain-purpose-checks"><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.gain_budget_source_duration_s)}</dd></div><div><dt>${en?'Safely retimed one-way path':'安全重定时后单程'}</dt><dd>${gainTimeText(Number(plan.single_pass_duration_s))}</dd></div><div><dt>${en?'Maximum path passes':'最多整轨趟数'}</dt><dd>${esc(schedule.max_path_passes??'—')}</dd></div></dl>${schedule.warnings?.length?`<ul>${schedule.warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}</details><label class="confirmation"><input id="model-calibration-released" type="checkbox"><span>${en?'I checked the robot, load, cables and full replay area, and fully released the robot':'我已检查机械臂、负载、线缆和整条回放路径，并已完全松手'}</span></label><div class="actions"><button id="model-calibration-confirm-cancel" class="button">${t('cancel')}</button><button id="model-calibration-confirm-start" class="button primary" disabled>${en?'Start calibration':'开始标定'}</button></div>`;
+    const purpose=esc(gainPurposeLabel(state.gainFinePurpose));
+    return `<h3>${tx('开始自动标定','Start automatic calibration')}</h3>
+        <p>${fine?tx(`本次只整定并验证${purpose}增益`,`Tune and verify only the ${purpose} gains`):
+            tx('本次会分别整定并验证刚性、柔性和拖拽三组增益','Tune and verify rigid, compliant and drag gains separately')}</p>
+        ${gainBudgetHtml(budget,true)}
+        <p>${en?`The robot will move along the demonstrated path within feedback and safety limits. Additional local tests stay within ±${motionRange}° per joint`:
+            `机械臂将沿示教路径运动，运动范围受实时反馈和安全限值约束，额外的局部测试限于每个关节 ±${motionRange}° 以内`}</p>
+        ${schedule.warnings?.length?`<ul class="gain-quality-warning">${schedule.warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}
+        <details class="gain-details"><summary>${tx('轨迹和用时明细','Trajectory and timing details')}</summary>
+            <dl class="gain-purpose-checks">
+                <div><dt>${tx('录制时长','Recording time')}</dt><dd>${gainTimeText(budget.gain_budget_source_duration_s)}</dd></div>
+                <div><dt>${tx('单程计划用时','Planned time per pass')}</dt><dd>${gainTimeText(Number(plan.single_pass_duration_s))}</dd></div>
+                <div><dt>${tx('最多完整回放次数','Maximum path passes')}</dt><dd>${esc(schedule.max_path_passes??'—')}</dd></div>
+            </dl>
+        </details>${calibrationReleaseConfirmation(true)}`;
+}
+function gravityCalibrationConfirmHtml(plan) {
+    const tx=busyText,estimate=Number(plan.estimated_duration_s || 0),teaching=Number(plan.teaching_wall_duration_s || 0);
+    const total=Number(plan.estimated_total_duration_s || teaching+estimate);
+    const poses=Array.isArray(plan.pose_targets)?plan.pose_targets.length:0;
+    const time=seconds=>seconds>0?seconds.toFixed(1)+' s':'—';
+    return `<h3>${tx('确认重力模型采集路径','Confirm the gravity measurement path')}</h3>
+        <p>${tx('机械臂将沿示教路径往返三次，共六个单程，先在各姿态停稳采样，再分别按计划速度的半速和全速往返',
+            'The arm will make three round trips along the taught path, first stopping at each pose, then moving at half and full planned speed')}</p>
+        <div class="callout">
+            <b>${tx('预计自动采集用时','Estimated measurement time')} ${time(estimate)}</b>
+            <div>${tx('计划单程','Planned time per pass')} ${time(Number(plan.single_pass_duration_s))}　${tx('采样姿态','Sample poses')} ${poses}　${tx('含示教共约','Including teaching')} ${time(total)}</div>
+            <div>${tx('等待反馈和停稳可能延长采集时间','Waiting for feedback and settling may take longer')}</div>
+        </div>
+        <p>${tx('采集期间仍有控制限幅，可以随时取消任务','Control limits remain active and you can cancel the task at any time')}</p>
+        ${calibrationReleaseConfirmation(false)}`;
 }
 async function modelCalibrationReplayConfirm() {
     if (graphicsAvailabilityProblem()) return;
@@ -11308,19 +11345,7 @@ async function modelCalibrationReplayConfirm() {
             showPriorityError(gainSchedule?.reason || busyText('当前增益回放计划无效，请检查轨迹与运行配置','The gain replay plan is invalid; check the trajectory and runtime configuration')); return;
         }
     }
-    const oneWayDuration = Number(plan.single_pass_duration_s || 0);
-    const estimate = gainPlan && oneWayDuration > 0
-        ? Number(gainSchedule.estimated_duration_s)
-        : Number(plan.estimated_duration_s || 0);
-    const teaching = Number(plan.teaching_wall_duration_s || 0);
-    const totalEstimate = gainPlan ? teaching + estimate : Number(plan.estimated_total_duration_s || teaching + estimate);
-    const oneWay = Number(plan.single_pass_duration_s || 0);
-    const poses = Array.isArray(plan.pose_targets) ? plan.pose_targets.length : 0;
-    const formula = gainPlan
-        ? `${state.language === 'en' ? 'Safe replay per pass' : '安全回放单程'} ${oneWay.toFixed(1)} s　${state.language === 'en' ? 'Full-path pass limit' : '整轨回放上限'} ${Number(gainSchedule.max_path_passes)}　${state.language === 'en' ? 'Target' : '目标'} ${Number(gainSchedule.target_budget_s || gainSchedule.gain_target_budget_s || gainSchedule.budget_source_duration_s*(gainSchedule.gain_tuning_mode==='fine'?12:18)).toFixed(1)} s　${state.language === 'en' ? 'Automatic-stage deadline' : '自动阶段时限'} ${Number(gainSchedule.budget_s).toFixed(1)} s (${Number(gainSchedule.budget_source_duration_s).toFixed(1)} s × ${Number(gainSchedule.budget_multiplier)})`
-        : `${state.language === 'en' ? 'Plan' : '计算'}：T自动 ≈ 8 × ${oneWay.toFixed(1)} + 2 × 1.15 × ${poses} + 2`;
-    const defaultDialog = `<h3>${gainPlan ? (state.language === 'en' ? 'Automatic actuator gain calibration' : '执行器增益自动标定') : t('modelCalibration')}</h3><p>${gainPlan ? (state.language === 'en' ? 'The robot will initialize gains from the model, run bounded short probes, adjust candidates and validate the selected uses along the demonstrated path. All automatic stages share one time budget' : '机械臂将按模型初始化增益，自动进行有界短测、局部修正和示教路径用途验证；全部自动阶段共用同一时间预算') : (state.language === 'en' ? 'Six traversals: reverse/forward static holds, then reverse/forward at half speed and full planned speed' : '六次遍历：双向静态保持，随后半速双向、计划速度双向；控制限幅和取消路径保持启用')}</p>${gainPlan ? `<p class="gain-motion-range">${state.language === 'en' ? `The demonstrated path defines the tracking motion range. Additional drag-release tests stay within ±${motionRange}° per joint of the pose reached after replay, further constrained by Safety limits` : `跟踪测试使用整条示教路径的运动范围；额外拖拽释放测试限制在回放结束姿态附近，每轴最多 ±${motionRange}°，并受 Safety 限制约束`}</p>` : ''}<div class="callout"><b>${state.language === 'en' ? 'Estimated automatic stage' : '预计自动阶段'}：${estimate > 0 ? estimate.toFixed(1) + ' s' : '—'}　${state.language === 'en' ? 'Including teaching' : '加上示教已用'} ${estimate > 0 ? totalEstimate.toFixed(1) : teaching.toFixed(1)} s</b><div>${formula}</div>${gainPlan && gainSchedule.warnings?.length ? `<ul class="gain-quality-warning">${gainSchedule.warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>` : ''}<div>${gainPlan ? (state.language === 'en' ? 'Results are saved for each use; stopping preserves completed measurements' : '各用途结果分别保存，停止后保留已完成的测量') : (state.language === 'en' ? 'Feedback waiting and settling can extend actual duration' : '实际反馈等待与停稳可能延长耗时')}</div></div><label class="confirmation"><input id="model-calibration-released" type="checkbox"><span>${state.language === 'en' ? 'I checked the robot, load, cables, and the entire replay area, and I have fully released the robot' : '我已检查机械臂、负载、线缆和整条回放路径，并已完全松手'}</span></label><div class="actions"><button id="model-calibration-confirm-cancel" class="button">${t('cancel')}</button><button id="model-calibration-confirm-start" class="button danger" disabled>${t('modelCalibrationConfirmReplay')}</button></div>`;
-    dialog.innerHTML=gainPlan?gainCalibrationConfirmHtml(plan,gainSchedule,motionRange):defaultDialog;
+    dialog.innerHTML=gainPlan?gainCalibrationConfirmHtml(plan,gainSchedule,motionRange):gravityCalibrationConfirmHtml(plan);
     showWorkspaceDialog(dialog); $('model-calibration-released').onchange = () => $('model-calibration-confirm-start').disabled = !$('model-calibration-released').checked || !!graphicsAvailabilityProblem(); $('model-calibration-confirm-cancel').onclick = () => dialog.close();
     $('model-calibration-confirm-start').onclick = () => { if (graphicsAvailabilityProblem()) return; dialog.close(); blockingOperation(busyText('正在启动自动采集任务', 'Starting automatic acquisition'), async () => { if (gainPlan) { state.calibrationToolSelected.gain = null; state.gainCandidateLoadAttempted = ''; state.gainCandidateLoadError = ''; } const result = await workbenchRequest('model_calibration_start', modelCalibrationTaskParams({ released: true, workflow: gainPlan ? 'gain' : 'gravity', gain_mode: gainMode, gain_tuning_mode: gainTuningMode, ...(gainPlan ? {gain_motion_range_confirmed:true,gain_trajectory_confirmed:true} : {}) })); if (state.telemetry) state.telemetry.model_calibration = result; if(gainPlan&&result?.task_id){calibrationTaskReviewWindow();gainTaskWindowMemory.observed=`${gainTaskWindowMemory.session}:${result.task_id}`;} state.modelCalibrationOffline = null; state.modelCalibrationCandidateSource = 'online'; render(); updateModelCalibrationTaskOverlay(); }); };
 }

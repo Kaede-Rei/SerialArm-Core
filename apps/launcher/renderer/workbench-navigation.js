@@ -222,7 +222,7 @@ const workbenchNavigation = (() => {
     function results(){
         const filter=$('wb-query').value.trim().toLocaleLowerCase().split(/\s+/);
         const rows=Object.keys(glyphs).filter(key=>allowed(key)&&!studioPages[key].direct&&
-            filter.every(term=>[key,label(key),...studioAncestors(key),...studioAncestors(key).map(studioPageLabel),...studioPages[key].label].join(' ').toLocaleLowerCase().includes(term)));
+            filter.every(term=>[key,label(key),...studioAncestors(key),...studioAncestors(key).map(studioPageLabel),...studioPages[key].label,...(studioPages[key].aliases||[])].join(' ').toLocaleLowerCase().includes(term)));
         $('wb-results').innerHTML=rows.map(menuItem).join('')||`<p>${busyText('没有匹配的任务','No matching tasks')}</p>`;
         $('wb-results').scrollTop=0;
         highlight(0);

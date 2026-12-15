@@ -162,7 +162,7 @@ app.whenReady().then(async()=>{
   document.querySelector('.task-record-toolbar > button').click();
   await new Promise(resolve=>setTimeout(resolve,60));
   assert(recordRequests.length===1&&recordRequests[0].kind==='gain'&&!recordRequests[0].query,'Opening an empty gain browser looks up saved calibration tasks');
-  assert(gainHistory().querySelector('.task-record-empty')?.textContent.includes('暂无可用于增益标定')&&gainHistory().textContent.includes('标定数据采集')&&gainHistory().textContent.includes('普通轨迹库'),'An empty gain task list explains the difference from ordinary trajectories and where to record');
+  assert(gainHistory().querySelector('.task-record-empty')?.textContent.includes('暂无可用于增益标定')&&gainHistory().textContent.includes('标定轨迹录制')&&gainHistory().textContent.includes('普通轨迹库'),'An empty gain task list explains the difference from ordinary trajectories and where to record');
   assert(!gainHistory().querySelector('[data-tool-page],[data-tool-export]')&&!document.querySelector('.calibration-panel + .workspace-context-note')?.getClientRects().length,'An empty browser omits pagination, unavailable export and current-task notes');
   const search=gainHistory().querySelector('[data-tool-query]'),label=search.labels[0];
   assert(search.getBoundingClientRect().left-label.getBoundingClientRect().right>=8,'Task search separates label and field');
@@ -251,6 +251,21 @@ app.whenReady().then(async()=>{
  assert(!files.open&&timeline===document.querySelector('.teach-record-preview .teach-timeline')&&state.teachSelectedId==='fixture-record','Closing file management retains the same preview and selection');
  const ids=[...document.querySelectorAll('#page [id]')].map(node=>node.id);assert(new Set(ids).size===ids.length,'Trajectory details never duplicate command or field IDs');
  window.studioFixtureSetScene('calibration-result','light');
+ {
+  const review=document.createElement('div');
+  const plan={single_pass_duration_s:8,estimated_duration_s:62,pose_targets:[{},{}]};
+  const previousMode=state.gainTuningMode,previousTarget=state.gainFinePurpose;
+  state.gainTuningMode='quick';
+  review.innerHTML=gainCalibrationConfirmHtml(plan,{target_budget_s:180,budget_source_duration_s:10,budget_s:240,warnings:['核对示教路径']},'2.29');
+  const requiresRelease=()=>review.querySelector('#model-calibration-confirm-start').disabled&&!review.querySelector('#model-calibration-released').checked;
+  assert(requiresRelease()&&review.textContent.includes('三组增益')&&review.textContent.includes('±2.29°')&&review.textContent.includes('4 分 0 秒')&&review.querySelector('.gain-quality-warning')&&!review.querySelector('details .gain-quality-warning'),'Three-group review exposes plan warnings, range and timing before release');
+  state.gainTuningMode='fine';state.gainFinePurpose='compliant';
+  review.innerHTML=gainCalibrationConfirmHtml(plan,{target_budget_s:120,budget_source_duration_s:10,budget_s:150},'2.29');
+  assert(requiresRelease()&&review.textContent.includes('柔性增益')&&review.textContent.includes('2 分 30 秒')&&!review.textContent.includes('三组增益'),'Single-purpose review identifies the selected gains');
+  state.gainTuningMode=previousMode;state.gainFinePurpose=previousTarget;
+  review.innerHTML=gravityCalibrationConfirmHtml(plan);
+  assert(requiresRelease()&&review.textContent.includes('六个单程')&&review.textContent.includes('62.0 s')&&review.textContent.includes('取消任务'),'Gravity review keeps the path, time and release requirement separate from gain tuning');
+ }
  const candidate=state.calibrationToolSelected.gain.gain_candidate;
  {
   candidate.experiments=Array.from({length:120},(_,index)=>({kind:'measurement_warning',phase:'native-training',reason:'measurement_pending',continued:true,trial:index}));

@@ -15,7 +15,7 @@ const functions=[
   'gainCalibrationPhaseText','gainCandidateResultCounts','gainCalibrationOptionsHtml','gainModelInitializationHtml','gainCheckStatus',
   'gainQualificationScopeHtml','gainResponseModelsHtml','gainTaughtPathMetricsHtml','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainObserverAndBoundsHtml',
   'gainTrialRecords','gainTrialLabel','gainTrialLogHtml','bindGainTrialLog','gainReviewPanels','gainPathValidationHtml',
-  'gainPageStatus','gainCalibrationPanelHtml','refreshGainApplyControls','gainCalibrationConfirmHtml'
+  'gainPageStatus','gainCalibrationPanelHtml','refreshGainApplyControls','calibrationReleaseConfirmation','gainCalibrationConfirmHtml'
 ];
 function extract(source,name){const start=source.indexOf(`function ${name}(`);if(start<0)throw Error('Missing function '+name);const next=source.indexOf('\nfunction ',start+1);return source.slice(start,next<0?undefined:next);}
 function makeCandidate(kind='available'){

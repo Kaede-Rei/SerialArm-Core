@@ -131,6 +131,11 @@ async function verifyWorkspaces(){
   const mid=plate.getBoundingClientRect().top;
   assert(mid>start&&mid<results.querySelector('button.selected').getBoundingClientRect().top,'Keyboard search moves its highlight to the next result');
  }
+ for(const term of ['标定数据采集','标定轨迹录制','Calibration data acquisition']){
+  $('wb-query').value=term;
+  $('wb-query').dispatchEvent(new Event('input'));
+  assert($('wb-results').querySelector('[data-jump="calibration:teaching"]')?.textContent.includes('标定轨迹录制'),'Current and previous names find the path recorder '+term);
+ }
  $('wb-query').value='kinematics';
  $('wb-query').dispatchEvent(new Event('input'));
  $('wb-query').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
