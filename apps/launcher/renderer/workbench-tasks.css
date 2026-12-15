@@ -465,11 +465,18 @@
     #page .gain-source-row small { grid-column:1 }
     #page .gain-source-row > svg { grid-column:2; grid-row:1 / span 2 }
 }
+#page #calibration-task-panel .gain-calibration-page { gap:14px; min-width:0 }
+#page #calibration-task-panel .gain-calibration-page .task-stage-layout { margin-block-start:0 }
 #page .gain-source-bar {
-    display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:14px 0;
-    border-block:1px solid var(--line)
+    display:flex; align-items:center; flex-wrap:wrap; gap:10px 20px; min-width:0;
+    padding:2px 0 16px; border-block-end:1px solid var(--line)
 }
-#page .gain-source-name { display:grid; gap:4px; flex:1 1 240px; min-width:0; overflow-wrap:anywhere }
+#page .gain-source-name {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:4px; flex:1 1 340px;
+    min-width:0; overflow-wrap:anywhere; user-select:text
+}
+#page .gain-source-name small { font-family:var(--mono) }
+#page #calibration-task-panel .gain-source-bar .gain-task-actions:empty { display:none }
 #page .gain-source-bar > p { flex-basis:100% }
 #page #calibration-task-panel .gain-capture-hint {
     margin:0; padding:12px 14px; line-height:1.6; background:var(--hover); border-radius:8px

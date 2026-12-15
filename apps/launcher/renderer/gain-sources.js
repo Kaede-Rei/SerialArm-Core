@@ -137,12 +137,19 @@ async function finishGainCapture(result, epoch) {
 function gainChangeButtonHtml(){
     return `<button class="button" type="button" id="gain-change-source">${busyText('更换轨迹','Change path')}</button>`;
 }
-function gainSourceBarHtml(selected,actions) {
-    const title=selected.source_name || selected.task_id || busyText('已选任务','Selected task');
+function gainSourceBarHtml(selected,actions,preparing,status) {
+    const tx=busyText;
+    // The loaded reference, not a more recently browsed record, owns the pending run.
+    const running=status.phase==='waiting_replay_confirmation' || (status.phase && modelCalibrationActive(status));
+    const identity=(running && status.source_task_id) || selected?.task_id || status.task_id || studioFileName(selected?.directory || '');
+    const name=selected?.task_id===identity?selected.source_name:'';
+    const title=preparing?selected.source_name || identity || tx('已选任务','Selected task'):name || tx('当前记录','Current record');
+    const detail=preparing?gainSourceSummary(selected):identity;
+    if(!identity && !preparing && !actions)return '';
     return `<div class="gain-source-bar">
-        <div class="gain-source-name"><b>${esc(title)}</b><small>${esc(gainSourceSummary(selected))}</small></div>
-        <div class="workspace-actions gain-task-actions">${gainChangeButtonHtml()}${actions}</div>
-        <p class="hint" id="gain-source-instruction"></p></div>`;
+        ${preparing||identity?`<div class="gain-source-name"><b>${esc(title)}</b><small>${esc(detail)}</small></div>`:''}
+        <div class="workspace-actions gain-task-actions">${preparing?gainChangeButtonHtml():''}${actions}</div>
+        ${preparing?'<p class="hint" id="gain-source-instruction"></p>':''}</div>`;
 }
 function refreshGainSourceHint(){
     const capture=$('gain-capture-instruction');

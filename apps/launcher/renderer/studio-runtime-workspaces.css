@@ -304,7 +304,7 @@
   #page .response-workflow .response-draft-toolbar { margin-block-start:0; gap:8px; }
 }
 
-#page[data-studio-route="calibration:gain"] .studio-workspace-task .calibration-standalone-card { padding-block-start:0; }
+#page[data-studio-route="calibration:gain"] .studio-workspace-task .calibration-standalone-card:first-child { padding-block-start:0; }
 #page[data-studio-route="calibration:gain"] .studio-workspace-task .calibration-standalone-card .task-stage-content { min-width:0; }
 #page[data-studio-route="calibration:gain"] .studio-workspace-task #gain-tuning-mode { max-width:100%; }
 #page #calibration-task-panel .gravity-verification { display:grid; grid-template-columns:minmax(0,1fr); padding-block-start:0; gap:12px; container:gravity / inline-size }

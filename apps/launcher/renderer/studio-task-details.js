@@ -175,7 +175,7 @@ function bindStudioCalibrationRecords(root) {
     if(selected){const label=document.createElement('span');label.className='hint';label.textContent=busyText('当前记录　','Current record　')+(selected.task_id||studioFileName(selected.directory||''));context.append(label);}
     const heading=panel.querySelector(':scope > .model-calibration-card > .gravity-task-overview > .workspace-section-head, :scope > #idim-workflow > .workspace-section-head, :scope > .calibration-standalone-card > :is(.gain-page-heading,.workspace-section-head)');
     toolbar.append(open,back);
-    if(selected && !panel.querySelector('#gain-source-view,.gain-source-bar'))toolbar.append(context);
+    if(selected && kind!=='gain')toolbar.append(context);
     const candidates=history.querySelector(':scope > .candidate-rounds');if(candidates)panel.append(candidates);
     const taskNodes=[...panel.children].filter(node=>node!==toolbar&&node!==history);
     const priorHidden=new Map(taskNodes.map(node=>[node,node.hidden]));

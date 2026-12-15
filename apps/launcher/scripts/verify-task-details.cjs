@@ -167,6 +167,15 @@ app.whenReady().then(async()=>{
   $('calibration-tool-import').click();await settle();
   assert(operations.length===5&&operations[4]==='model_calibration_import_trajectory'&&$('model-calibration-replay-confirm')&&!$('calibration-tool-import'),'Import stops for alignment and explicit confirmation');
   assert(document.querySelector('.gain-time-summary').textContent.includes('5 分 24 秒'),'After import the native duration takes precedence');
+  const longId='model-calibration-20261215-211935-855ed15f0e';
+  state.telemetry.model_calibration.source_task_id=longId;render();await settle();
+  const gainCard=document.querySelector('.gain-calibration-page'),gainHeader=gainCard.querySelector('.gain-page-heading');
+  const currentRecord=gainCard.querySelector('.gain-source-name'),startButton=$('model-calibration-replay-confirm');
+  assert(gainHeader.getBoundingClientRect().top-gainCard.getBoundingClientRect().top>=16,'After alignment the gain heading clears the top divider');
+  assert(currentRecord.textContent.includes(longId)&&!gainHeader.textContent.includes(longId)&&gainHeader.querySelector('.task-record-toolbar'),'The actual imported reference sits next to its actions, leaving the header for title, phase and browsing');
+  assert(gainCard.querySelector('.gain-source-bar').getBoundingClientRect().bottom-startButton.getBoundingClientRect().bottom>=12,'Calibration actions have breathing room above the next divider');
+  gainCard.style.width='298px';
+  assert(currentRecord.scrollWidth<=currentRecord.clientWidth+1&&startButton.getBoundingClientRect().top>currentRecord.getBoundingClientRect().bottom,'Narrow panels wrap the full ID above the actions without overflow');
   state.session={state:'idle'};state.telemetry.model_calibration={phase:'idle'};render();
   sources.tasks=[saved];
   $('gain-change-source').click();await settle();
