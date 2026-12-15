@@ -121,6 +121,15 @@
 #page .teach-replay-panel :is(.teach-rate-presets,.teach-library-actions) { justify-content:flex-end; gap:6px; }
 #page .teach-replay-panel .teach-rate-presets .button { font-size:12px; padding:4px 10px; min-height:28px; }
 #page .teach-replay-panel .teach-rate-presets button.active { color:var(--accent-text); border-color:var(--brand-border); }
+#page .teach-plan-alert:not([hidden]) {
+  display:flex; align-items:center; justify-content:space-between; gap:10px 16px; flex-wrap:wrap;
+  padding:12px 14px; color:var(--error-foreground); border:.5px solid var(--error-border);
+  background:var(--error-surface); border-radius:10px; font-size:14px; line-height:1.6;
+}
+#page .teach-plan-alert > div { display:flex; min-width:0; gap:8px; overflow-wrap:anywhere; }
+#page .teach-plan-alert svg { flex:none; width:17px; height:17px; margin-top:3px; }
+#page .teach-plan-alert #teach-alert-detail { margin-top:3px; font-size:13px; color:var(--text); }
+#page .teach-plan-alert .button { color:var(--text); background:var(--card); }
 #page .teach-replay-panel .teach-metrics { padding:10px 14px; background:var(--subtle); border-radius:8px; }
 #page .teach-replay-panel .teach-metrics strong { color:var(--accent-text); font-size:17px; }
 #page .teach-replay-panel :is(.teach-metrics span,#teach-visit-timing) { color:var(--muted); font-size:13px; }

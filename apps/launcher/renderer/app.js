@@ -7755,6 +7755,7 @@ function replayStartProblem(direction=state.teachDirection) {
     const status=state.telemetry?.teach_replay || state.teachRuntime;
     if (replayPendingReason()) return replayPendingReason();
     if (!selected) return busyText('先选择一条轨迹', 'Select a trajectory first');
+    if (teachPreviewError?.limit && direction===state.teachDirection) return teachPreviewError.title;
     if (selected.draft) return selected.incompatibility_reason || busyText('组合草稿仅供预览，保存并载入后可执行','Save and load this sequence before execution');
     if (selected.compatible === false) return selected.incompatibility_reason || busyText('轨迹与当前模型不匹配，仅供离线查看', 'This trajectory differs from the current model and is available for offline review only');
     const inputProblem = replayInputProblem(direction); if (inputProblem) return inputProblem;
@@ -7798,7 +7799,7 @@ function refreshTeachEndpointState() {
         setReplayDisabled(button,!!reason);
         if (button && button.title !== reason) button.title=reason;
     }
-    setReplayText('teach-start-reason',startProblem);
+    setReplayText('teach-start-reason',startProblem===teachPreviewError?.title || startProblem===problem ? '' : startProblem);
     setReplayDisabled($('teach-load'), teachCompositionState().editing||!workbenchConnected()||!state.teachSelectedId||state.teachTrajectories.find(item=>item.id===state.teachSelectedId)?.compatible===false||modelCalibrationActive()||teachControls(state.telemetry?.teach_replay || state.teachRuntime).busy);
     setReplayDisabled($('teach-fill-start'),teachCompositionState().editing||activeTrajectoryRecord()?.compatible===false||!replayEndpointState().available||!workbenchTargetFeedbackReady());
     setReplayDisabled($('teach-confirm-start'),!$('teach-released')?.checked||!teachReviewedPlan||!replayMayStart(state.teachPreviewDirection || state.teachDirection));
@@ -7871,10 +7872,10 @@ function teachTimelineHtml() {
       <div class="teach-flex">${replay?' <button class="button" type="button" id="teach-preview-toggle"></button>':`<h4>${busyText('整段轨迹预览','Recorded trajectory preview')}</h4>`}
       <output id="teach-preview-clock"></output></div>
       <input id="teach-preview-time" type="range" min="0" max="1" step="any" value="${state.teachPreviewFraction}" aria-label="${busyText('轨迹预览时间','Trajectory preview time')}">
-      <p class="hint">${hint}</p><div id="teach-preview-values"></div><p class="hint" id="teach-preview-error"></p></section>`;
+      <p class="hint">${hint}</p><div id="teach-preview-values"></div></section>`;
 }
 let teachViewSource = 'recorded', teachReviewedPlan = null, teachSelectionRequest = 0;
-let teachPreviewError = '', teachPreparation = null, teachPass = null;
+let teachPreviewError = null, teachPreparation = null, teachPass = null;
 function teachViewContext(direction) {
     const route = teachViewRoute(), record = activeTrajectoryRecord(), id = previewRecordId(record);
     const context = {route, id, record, config:structuredClone(state.config), epoch:state.workbenchEpoch};
@@ -8049,32 +8050,62 @@ function teachPathError(raw) {
     if (raw.includes('Cartesian waypoint outside')) return '有姿态超出关节限位，请检查各轴角度';
     return raw;
 }
-function teachViewError(error) {
-    const raw=error?.message || String(error || '');
-    const message=raw && activeTrajectoryRecord()?.algorithm ? teachPathError(raw) : raw;
-    const match=message.match(/\[verified_rate=(\d+(?:\.\d+)?)\]/);
-    const retry=$('teach-retry-rate');
-    if (retry) {
-        const suggestion=Number(match?.[1]);
-        retry.hidden=!validTeachRate(suggestion) || suggestion>=replayPlan().rate || teachStrictTiming();
-        if(!retry.hidden) {
-            retry.dataset.rate=match[1];
-            retry.textContent=busyText('改用已校核倍率 ','Use checked speed ')+suggestion.toFixed(2)+'×';
-        }
+function teachPreviewProblem(error) {
+    const raw=String(error?.message || error);
+    const match=raw.match(/\[verified_rate=(\d+(?:\.\d+)?)\]/);
+    const reason=raw.replace(match?.[0] || '','').trim();
+    const record=activeTrajectoryRecord();
+    const limit=reason.match(/source (\d+)\.\.(\d+) (.+?) (normal acceleration|speed|velocity|acceleration|jerk|effort ratio) peak=([\d.e+-]+) limit=([\d.e+-]+)/i);
+    if (!limit) {
+        const fit=reason.match(/time-fit tolerance exceeded at source (\d+)\.\.(\d+)/);
+        const detail=fit ? busyText(`第 ${+fit[1]+1} 至 ${+fit[2]+1} 个点之间的拟合误差超限，请检查录制数据`,reason)
+            : teachPathError(reason);
+        return {raw,title:busyText('无法生成预览','Preview unavailable'),detail:detail===reason ? localizedError(reason) : detail};
     }
-    teachPreviewError = match ? message.replace(match[0],'').trim() : message;
-    for (const id of ['teach-preview-error','teach-view-error']) if ($(id)) $(id).textContent = teachPreviewError;
+    const [,first,last,axis,kind,peak,max]=limit;
+    const rate=replayPlan().rate.toFixed(2)+'×', suggestion=Number(match?.[1]);
+    const unit=axis==='TCP' ? 'm' : jointDisplaySpec(axis,record?.units?.[record?.scope?.joints?.indexOf(axis)]).nativeUnit;
+    const [label,suffix]=({
+        velocity:['速度',unit+'/s'], speed:['速度',unit+'/s'], acceleration:['加速度',unit+'/s²'],
+        'normal acceleration':['法向加速度',unit+'/s²'], jerk:['加加速度',unit+'/s³'], 'effort ratio':['出力占比','%']
+    })[kind.toLowerCase()];
+    const value=n=>suffix==='%' ? (+n*100).toFixed(2)+'%' : Number(n).toFixed(3)+' '+suffix;
+    const points=(+first+1)+'–'+(+last+1);
+    const title=busyText(`${rate} 无法回放，${axis} ${label}超限`,`${rate} unavailable, ${axis} ${kind} limit exceeded`);
+    const detail=busyText(`第 ${points} 个点　峰值 ${value(peak)}　上限 ${value(max)}`,
+        `Points ${points}　Peak ${value(peak)}　Limit ${value(max)}`);
+    const retry=validTeachRate(suggestion) && suggestion<replayPlan().rate && !teachStrictTiming();
+    return {raw,title,detail,limit:true,rate:retry ? suggestion.toFixed(2) : ''};
+}
+function paintTeachPreviewError() {
+    const alert=$('teach-plan-alert'), retry=$('teach-retry-rate'), issue=teachPreviewError;
+    if (!alert) return;
+    alert.hidden=!issue;
+    alert.title=issue?.raw || '';
+    setReplayText('teach-alert-title', issue?.title || '');
+    setReplayText('teach-alert-detail', issue?.detail || '');
+    retry.hidden=!issue?.rate;
+    retry.dataset.rate=issue?.rate || '';
+    if (issue?.rate) retry.textContent=busyText('改用已校核的 ','Use verified ')+issue.rate+'×';
+}
+function teachViewError(error) {
+    if (!error && !teachPreviewError) return;
+    teachPreviewError=error ? teachPreviewProblem(error) : null;
+    paintTeachPreviewError();
+    refreshTeachViewControls();
+    if (teachViewRoute()==='replay') refreshTeachEndpointState();
 }
 function refreshTeachViewControls() {
     const selected = activeTrajectoryRecord();
     const play = $('teach-view-play'), repeat = $('teach-view-repeat'), source = $('teach-view-source');
     const unclocked = teachViewSource==='recorded' && selected?.input_type==='waypoints';
-    const previewUnavailable=!modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection || (teachViewRoute()==='replay' && teachViewSource==='generated' && !!replayInputProblem());
+    const blocked=teachViewRoute()==='replay' && teachViewSource==='generated' && (!!replayInputProblem() || !!teachPreviewError?.limit);
+    const previewUnavailable=blocked || !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection;
     if (play) { play.checked=teachClock.playing; play.disabled=previewUnavailable; }
     setReplayDisabled($('teach-preview-toggle'),previewUnavailable);
     setReplayText('teach-preview-toggle',teachClock.playing ? busyText('暂停预览','Pause preview') : busyText('播放预览','Play preview'));
-    setReplayDisabled($('teach-preview-time'),!!selected?.draft && selected.compatible===false);
-    if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = !modelCanPreview(selected) || unclocked; }
+    setReplayDisabled($('teach-preview-time'),blocked || !!selected?.draft && selected.compatible===false);
+    if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = previewUnavailable; }
     if (source) {
         const geometry = teachViewRoute()==='geometry-repeat', previous = source.value;
         setReplayDisabled(source,!selected);
@@ -8086,7 +8117,7 @@ function refreshTeachViewControls() {
     }
     if ($('teach-preview-time')) $('teach-preview-time').value = state.teachPreviewFraction;
     if ($('teach-view-details')) $('teach-view-details').hidden = !(teachViewSource==='generated' && state.teachPosePreview?.plan);
-    if ($('teach-view-error')) $('teach-view-error').textContent = teachPreviewError || selected?.incompatibility_reason || (unclocked ? busyText('无时标路点可拖动查看，生成轨迹后可按时播放', 'Scrub untimed waypoints or generate a timed preview') : '');
+    if ($('teach-view-error')) $('teach-view-error').textContent = (teachViewRoute()!=='replay' && teachPreviewError?.detail) || selected?.incompatibility_reason || (unclocked ? busyText('无时标路点可拖动查看，生成轨迹后可按时播放', 'Scrub untimed waypoints or generate a timed preview') : '');
 }
 function teachDiagnosticText(value) {
     if (Array.isArray(value)) return value.map(teachDiagnosticText).filter(Boolean).join(' · ');
@@ -8258,6 +8289,7 @@ function syncTeachPreviewSelection(resume = teachClock.playing, reselect = false
 }
 function bindTeachViewControls() {
     syncTeachPreviewSelection();
+    paintTeachPreviewError();
     dockTeachCameraControls(modelView);
     if (!teachViewRoute()) return;
     if ($('teach-preview-time')) $('teach-preview-time').oninput = scrubTeachPosePreview;
@@ -8443,8 +8475,11 @@ function teachReplayPanelHtml() {
         <div class="teach-plan-card">
           <div class="teach-flex teach-metrics"><strong id="teach-plan-total"></strong><span id="teach-plan-parts"></span></div>
           ${teachRateControlsHtml(selected,busy)}
+          <div class="teach-plan-alert" role="alert" id="teach-plan-alert" hidden>
+            <div>${wbIcon('info')}<div><strong id="teach-alert-title"></strong><p id="teach-alert-detail"></p></div></div>
+            <button type="button" class="button" id="teach-retry-rate" hidden></button>
+          </div>
           ${teachTimelineHtml()}
-          <button type="button" class="button" id="teach-retry-rate" hidden></button>
           ${saved?`<div class="teach-flex teach-record-links">
             ${!composition?actions([['teach-event-edit',tx('路点与停顿','Visits and pauses'),!canEdit,'']]):''}
             ${actions([['teach-open-detail',tx('打开所选记录详情','Open selected record'),false,'']])}
@@ -8539,7 +8574,18 @@ async function teachSafetyConfirm(direction) {
     if(startProblem)return toast(startProblem,true);
     invalidateTeachPlayback();
     const previous = teachReviewedPlan, cursor = state.teachPreviewFraction, context = teachViewContext(direction);
-    const reviewed = await prepareTeachPlan(context);
+    let reviewed;
+    try {
+        reviewed = await prepareTeachPlan(context);
+    } catch (error) {
+        if (context.key !== teachViewContext(direction).key) return;
+        if (direction!==state.teachDirection || !teachPreviewProblem(error).limit) throw error;
+        teachViewSource='generated';
+        state.teachPosePreview=null;
+        refreshTeachTimeline();
+        teachViewError(error);
+        return;
+    }
     if (!reviewed.execution) return;
     let submitted = false;
     if (dialog.open || teachViewRoute() !== 'replay' || !workspacePreviewVisible() || context.key !== teachViewContext(direction).key) return;

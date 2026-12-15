@@ -226,6 +226,14 @@ async function verify(){
     assert(!savedName&&$('confirm-dialog').open,'IME candidate selection cannot submit a name');
     input.dispatchEvent(new CompositionEvent('compositionend'));input.form.requestSubmit();await tick();
     assert(savedName==='测试'&&!$('confirm-dialog').open,'Name saves trimmed once ready');
+    const starts=sent.length;
+    document.querySelector('[data-teach-rate="1"]').click();await tick();
+    teachViewError('source 0..3 joint4 acceleration peak=10.136512 limit=5.400000 [verified_rate=0.61]');
+    const alert=$('teach-plan-alert');
+    assert(!alert.hidden&&alert.textContent.includes('joint4 加速度超限')&&alert.textContent.includes('10.137 rad/s²')&&alert.textContent.includes('5.400 rad/s²'),'Plan limit shows joint, measured peak and configured limit');
+    assert($('teach-play').disabled&&$('teach-preview-toggle').disabled&&!$('teach-view-error').textContent.includes('peak='),'Rejected plan blocks replay and preview without duplicate diagnostics');
+    $('teach-retry-rate').click();await tick();
+    assert(alert.hidden&&$('teach-rate').value==='0.61' && sent.length===starts,'Verified rate regenerates without starting playback');
     const motion=state.telemetry.motion;
     state.telemetry.motion={state:'running'};refreshTeachEndpointState();
     assert($('teach-play').disabled && $('teach-start-reason').textContent.includes('等待机械臂稳定到位'),'A pending point move cannot start replay');
