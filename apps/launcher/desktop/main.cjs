@@ -252,7 +252,7 @@ async function start() {
         width: prefs.bounds?.width || 1300, height: prefs.bounds?.height || 900, minWidth: 1000, minHeight: 720,
         frame: false, show: false,
         backgroundColor: prefs.theme === 'dark' || (prefs.theme === 'system' && nativeTheme.shouldUseDarkColors)
-            ? '#24191f' : '#fff9f3',
+            ? '#1e1e1f' : '#fff9f3',
         webPreferences: {
             preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true,
             additionalArguments: ['--serial-arm-version=' + app.getVersion()]

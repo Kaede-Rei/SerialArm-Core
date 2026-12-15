@@ -128,6 +128,27 @@ app.whenReady().then(async () => {
     check((await style('.studio-shell-manager .robot-row-open')).hover && await avatarVisible(), 'Row hover preserves the artwork base'); await shot('robot-asset-hover');
     await set('settings', 'dark'); await locate(checkbox); await js(`document.querySelector('#font-ligatures').checked=true`); await resetPointer();
     check((await bitmap(checkbox)).darkInk >= 5, 'Dark theme renders contrasting ink on the light rose fill'); await shot('checkbox-dark');
+    const colors = await js(`(() => {
+        const style = getComputedStyle(document.documentElement);
+        const ctx = document.createElement('canvas').getContext('2d');
+        const sample = key => {
+            const value = style.getPropertyValue('--' + key).trim();
+            if (!CSS.supports('color', value)) throw Error('Missing theme color ' + key);
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = value;
+            ctx.fillRect(0, 0, 1, 1);
+            return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+        };
+        return Object.fromEntries(['page-bg', 'sidebar', 'surface', 'soft', 'ink', 'muted', 'brand-solid',
+            'solid-foreground', 'brand-foreground', 'danger', 'success'].map(key => [key, sample(key)]));
+    })()`);
+    const ratio = (fg, bg) => (luminance(colors[fg]) + .05) / (luminance(colors[bg]) + .05);
+    for (const bg of ['page-bg', 'sidebar', 'surface', 'soft']) {
+        check(Math.max(...colors[bg]) - Math.min(...colors[bg]) <= 10, 'Neutral dark surface ' + bg);
+        for (const fg of ['ink', 'muted', 'brand-foreground', 'danger', 'success'])
+            check(ratio(fg, bg) >= 4.5, 'Readable dark theme ' + fg + ' on ' + bg);
+    }
+    check(ratio('brand-solid', 'solid-foreground') >= 4.5, 'Dark theme primary action contrast');
     await set('model'); await js(`document.querySelector('.model-display-options').open=true`); await settle();
     const radio = '.model-display-options input[type=radio]:checked'; await locate(radio); await resetPointer(); const radioDefault = await style(radio); await move(radio); const radioHover = await style(radio), radioPoint = await press(radio), radioPressed = await style(radio); await shot('radio-pressed'); await release(radioPoint);
     check(radioDefault.background === 'rgb(150, 90, 112)' && radioHover.background === 'rgb(129, 69, 94)' && radioPressed.background === 'rgb(113, 54, 78)', 'Radio uses the same three checked states');
