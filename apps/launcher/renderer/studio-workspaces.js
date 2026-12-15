@@ -126,6 +126,11 @@ async function changeStudioRoute(route, {record=null,prepareView=null}={}) {
         await refreshLibrary();
         if(generation!==studioRouteGeneration)return false;
     }
+    if(route==='calibration:gain'){
+        state.gainSources=null;
+        state.gainSourceView=null;
+    }
+    if(route!=='calibration:teaching')state.gainCaptureIntent=null;
     const [prefix,subpage]=route.split(':');
     const target=studioPages[route];
     const page=target.layout==='directory'?'studio_directory':prefix;

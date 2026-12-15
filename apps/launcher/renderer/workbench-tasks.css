@@ -425,3 +425,52 @@
     vertical-align:bottom; background:color-mix(in srgb,var(--ink) 4%,transparent);
 }
 #page #calibration-task-panel .calibration-metrics td { font-variant-numeric:tabular-nums }
+
+/* Only show tuning controls after a task or path has been selected */
+#page .calibration-panel:has(#gain-source-view,.gain-capture-hint) + .workspace-context-note { display:none }
+#page #calibration-task-panel .gain-preparation {
+    display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:14px; min-width:0
+}
+#page #calibration-task-panel .gain-preparation :is(h3,p,.workspace-actions),
+#page #calibration-task-panel .gain-source-bar :is(p,.workspace-actions) { margin:0; padding:0 }
+#page #calibration-task-panel :is(.gain-preparation,.gain-source-bar) .hint {
+    font-size:13px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere
+}
+#page #calibration-task-panel :is(.gain-preparation,.gain-source-bar) .workspace-actions {
+    display:flex; align-items:center; justify-content:flex-start; flex-wrap:wrap; gap:10px
+}
+#page #calibration-task-panel :is(.gain-preparation,.gain-source-bar) .button {
+    margin:0; min-height:36px; font-size:13px; max-width:100%; white-space:normal
+}
+#page #calibration-task-panel .gain-preparation > .gain-source-actions { padding-block:4px }
+#page .gain-source-list {
+    min-width:0; max-height:min(38vh,360px); overflow-y:auto; overscroll-behavior:contain;
+    border-block:1px solid var(--line); padding-block:4px; container-type:inline-size
+}
+#page .gain-source-row {
+    display:grid; grid-template-columns:minmax(0,1fr) auto 16px; gap:6px 14px; align-items:center;
+    text-align:start; background:transparent; color:var(--text); font:inherit; font-size:14px;
+    width:100%; min-height:48px; padding:10px 12px; border:0; border-radius:7px; cursor:pointer
+}
+#page .gain-source-row span { font-weight:600; overflow-wrap:anywhere }
+#page :is(.gain-source-row,.gain-source-name) small {
+    color:var(--muted); font-size:13px; font-variant-numeric:tabular-nums; line-height:1.5
+}
+#page .gain-source-row > svg { width:16px; height:16px; color:var(--brand-foreground) }
+#page .gain-source-row:disabled { color:var(--muted); opacity:1; cursor:default }
+#page .gain-source-row:focus-visible { outline-offset:-2px; background:var(--hover) }
+@media(hover:hover) { #page .gain-source-row:enabled:hover { background:var(--hover) } }
+@container (max-width:560px) {
+    #page .gain-source-row { grid-template-columns:minmax(0,1fr) 16px }
+    #page .gain-source-row small { grid-column:1 }
+    #page .gain-source-row > svg { grid-column:2; grid-row:1 / span 2 }
+}
+#page .gain-source-bar {
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:14px 0;
+    border-block:1px solid var(--line)
+}
+#page .gain-source-name { display:grid; gap:4px; flex:1 1 240px; min-width:0; overflow-wrap:anywhere }
+#page .gain-source-bar > p { flex-basis:100% }
+#page #calibration-task-panel .gain-capture-hint {
+    margin:0; padding:12px 14px; line-height:1.6; background:var(--hover); border-radius:8px
+}

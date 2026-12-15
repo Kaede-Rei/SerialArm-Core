@@ -88,17 +88,37 @@ app.whenReady().then(async()=>{
  assert(document.querySelector('.calibration-tool-history').getClientRects().length>0&&!document.getElementById('idim-workflow').getClientRects().length,'Record library is a separate view from current task');
  document.querySelectorAll('.task-record-toolbar > button')[1].click();
  assert(document.getElementById('idim-workflow').getClientRects().length>0,'Returning from records restores current task');
- window.studioFixtureSetScene('calibration-gain','light');
- assert(document.querySelectorAll('.gain-calibration-page .task-stage-button').length===4,'Gain tuning separates setup, execution, measurements and application');
- const gainHint=document.querySelector('.gain-stage-setup .calibration-empty-guidance')?.textContent;
- assert(gainHint?.includes('浏览任务记录')&&!gainHint.includes('下方'),'Gain setup names the visible record browser');
- const originalRequest=api.request,recordRequests=[];
+ const originalRequest=api.request,recordRequests=[],sourceRequests=[];
+ const reference={name:'装配',id:'drag',content_revision:'r1',samples:748,duration_s:15.171,reason:''};
+ const sources={model:{core_fingerprint:'core'},tasks:[],paths:[reference,{name:'组合',id:'pose',reason:'waypoints'}]};
+ const task={task_id:'converted',source_name:'装配',directory:'/offline/converted',trajectory:{valid:true,samples:748,duration_s:15.171}};
+ const saved={...task,task_id:'recorded',directory:'/offline/recorded'};
+ const settle=()=>new Promise(resolve=>setTimeout(resolve,70));
+ const operations=[];
+ const finished={...saved,phase:'complete',workflow_kind:'teaching'};
  try {
   api.request=async(method,params)=>{
+   if(method==='workbench_request'){
+    operations.push(params.method);
+    if(params.method==='model_calibration_teach_begin')return {...saved,phase:'teaching'};
+    if(['model_calibration_teach_stop','model_calibration_status'].includes(params.method))return {...saved,phase:'waiting_replay_confirmation'};
+    if(params.method==='model_calibration_finish_teaching'&&params.params.task_id===saved.task_id)return finished;
+    if(params.method==='model_calibration_import_trajectory'&&params.params.directory===saved.directory)
+     return {task_id:'imported',source_task_id:saved.task_id,workflow_kind:'gravity',phase:'waiting_replay_confirmation',gain_budget_source_duration_s:18};
+    throw Error('Unexpected offline operation '+params.method);
+   }
+   if(method==='gain_source_inventory')return sources;
+   if(method==='calibration_trajectory_preview')return {task_id:params.task_id,joint_names:state.profileEditor.joint_names,positions:state.modelPositions,time_s:0};
+   if(method==='gain_source_create'){sourceRequests.push(params);return task;}
+   if(method==='calibration_tool_load' && params.kind==='gain')return saved;
    if(method!=='calibration_tool_records_page')return originalRequest(method,params);
    recordRequests.push(params);
    return {records:[],total:0,offset:0,has_more:false};
   };
+  window.studioFixtureSetScene('calibration-gain','light');
+  const callsBeforeSelection=(await api.fixtureCalls()).length;
+  await settle();
+  assert($('gain-source-view')&&$('gain-library')&&$('gain-capture')&&$('gain-folder')&&!$('gain-tuning-mode'),'First gain visit offers a recording, the library and existing tasks before any tuning fields');
   const gainHistory=()=>document.querySelector('.calibration-tool-history');
   document.querySelector('.task-record-toolbar > button').click();
   await new Promise(resolve=>setTimeout(resolve,60));
@@ -116,7 +136,43 @@ app.whenReady().then(async()=>{
   const backToGain=gainHistory().querySelector('.workspace-section-head .task-record-toolbar > button:not([hidden])');
   assert(backToGain?.getClientRects().length,'The back action sits inside the record heading');
   backToGain.click();
-  assert(document.querySelector('.gain-stage-setup').getClientRects().length&&!gainHistory().getClientRects().length,'Returning restores gain setup');
+  assert($('gain-source-view').getClientRects().length&&!gainHistory().getClientRects().length,'Returning restores gain preparation');
+  $('gain-library').click();
+  const recording=()=>document.querySelector('[data-gain-record="0"]');
+  const waypoints=document.querySelector('[data-gain-record="1"]');
+  assert(recording().textContent.includes('748')&&!recording().disabled&&waypoints.disabled&&waypoints.textContent.includes('实测时间'),'Measured paths are available, pose combinations explain why a new acquisition is required');
+  recording().click();
+  assert($('confirm-dialog').open && $('confirm-dialog').textContent.includes('原始采样点') && !sourceRequests.length,'Reusing a path asks permission for a separate raw recording task');
+  $('safety-dismiss').click();await settle();
+  assert(!sourceRequests.length&&!state.calibrationToolSelected.gain,'Cancelling converts nothing');
+  recording().click();$('safety-accept').click();await settle();
+  assert(sourceRequests.length===1&&sourceRequests[0].confirmed&&sourceRequests[0].content_revision==='r1'&&sourceRequests[0].model.core_fingerprint==='core','Conversion pins the reviewed source and current model');
+  assert(state.calibrationToolSelected.gain===task&&$('calibration-tool-import')?.disabled&&$('gain-source-instruction').textContent.includes('连接工作台'),'Offline conversion selects the new task without importing or moving');
+  const background=(await api.fixtureCalls()).slice(callsBeforeSelection);
+  assert(background.every(name=>['status','logs','inspect','model','pose_library:load','model_preview'].includes(name)),'Selection and conversion send no device requests '+JSON.stringify(background));
+  assert(document.querySelector('.gain-time-summary').textContent.includes('4 分 33 秒'),'Before import the time estimate uses the selected path, not the previous run');
+  $('gain-change-source').click();await settle();
+  $('gain-capture').click();await settle();
+  assert(state.calibrationEntry==='teaching'&&$('gain-capture-instruction')&&gainCaptureActive(),'Acquisition remembers to return to gain calibration');
+  assert(!operations.length,'Routing to acquisition never starts teaching automatically');
+  state.telemetry.robot_state='ACTIVE';state.session={state:'running',mode:'workbench'};render();
+  $('model-calibration-teach-start').click();await settle();
+  assert(state.gainCaptureIntent.task===saved.task_id&&$('model-calibration-teach-stop'),'The actual start button binds this capture to the returned task');
+  $('model-calibration-teach-stop').click();await settle();
+  assert($('calibration-finish-teaching')?.textContent.includes('返回增益标定'),'The operator can see where saving goes');
+  assert(!await finishGainCapture({...finished,task_id:'another'},state.workbenchEpoch),'A different task cannot finish the current acquisition');
+  $('calibration-finish-teaching').click();await settle();
+  assert(state.calibrationEntry==='gain'&&state.calibrationToolSelected.gain===saved&&!state.gainCaptureIntent&&$('calibration-tool-import')&&!$('calibration-tool-import').disabled,'Saving the matching acquisition returns to its selected task without starting calibration');
+  assert(operations.join(',')==='model_calibration_teach_begin,model_calibration_teach_stop,model_calibration_status,model_calibration_finish_teaching','Saving starts no automatic import or replay');
+  $('calibration-tool-import').click();await settle();
+  assert(operations.length===5&&operations[4]==='model_calibration_import_trajectory'&&$('model-calibration-replay-confirm')&&!$('calibration-tool-import'),'Import stops for alignment and explicit confirmation');
+  assert(document.querySelector('.gain-time-summary').textContent.includes('5 分 24 秒'),'After import the native duration takes precedence');
+  state.session={state:'idle'};state.telemetry.model_calibration={phase:'idle'};render();
+  sources.tasks=[saved];
+  $('gain-change-source').click();await settle();
+  assert(recording()?.textContent.includes('recorded')&&$('gain-source-view').textContent.includes('选择标定任务'),'A compatible previous record is offered directly');
+  recording().click();await settle();
+  assert(document.querySelectorAll('.gain-calibration-page .task-stage-button').length===4,'A prepared task enables setup, execution, measurements and application');
  } finally {api.request=originalRequest;}
  document.querySelectorAll('.gain-calibration-page .task-stage-button')[1].click();
  assert(document.querySelector('.task-progress-empty').getClientRects().length>0,'Idle acquisition stage explains how to begin');

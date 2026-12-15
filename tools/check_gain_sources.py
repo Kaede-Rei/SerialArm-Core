@@ -13,6 +13,7 @@ from check_adaptive_gain_flow import Native, ROOT, prepare_config
 
 sys.path.insert(0, str(ROOT / 'apps' / 'launcher' / 'backend'))
 import gain_sources
+from persistence import CalibrationTrajectoryPreview
 from trajectory_library import TrajectoryLibrary
 import teach_record
 
@@ -70,6 +71,11 @@ def check(terminal, root):
     assert not gain_sources.inventory(library, info)['tasks']
     task = gain_sources.create_task(library, info, params)
     assert task['trajectory']['samples'] == count and not task['has_result']
+    assert task['source_name'] == meta['name']
+    preview = CalibrationTrajectoryPreview().sample(task['directory'], task['task_id'], .25)
+    assert preview['samples'] == count and preview['joint_names'] == names
+    assert preview['urdf_fingerprint'] == inventory['model']['urdf_fingerprint']
+    assert preview['sample_index'] == 125 and math.isclose(preview['positions'][1], .9 + .04*math.sin(1.5*math.pi))
     assert task['metadata']['trajectory_origin']['content_revision'] == params['content_revision']
     assert not (Path(task['directory']) / 'gain-candidate.json').exists()
     assert all(file.read_bytes() == data for file, data in original.items())

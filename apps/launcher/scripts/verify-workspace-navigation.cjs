@@ -622,7 +622,7 @@ async function verifyWorkspaces(){
  const stallAfter=marker.getBoundingClientRect().top;
  assert(Math.abs(stallAfter-stallTarget)>2&&Math.abs(stallAfter-stallTarget)<Math.abs(stallStart-stallTarget),
   'A main-thread stall does not snap an active spring to its target',{stallStart,stallAfter,stallTarget});
- const calls=await api.fixtureCalls(),readOnly=new Set(['status','logs','profile_library','profiles','inspect','readiness','profile_editor_load','model','hardware_inspect','model_preview','trajectory_list','geometry_fixed_state','geometry_repeat_status']);
+ const calls=await api.fixtureCalls(),readOnly=new Set(['status','logs','gain_source_inventory','pose_library:load','profile_library','profiles','inspect','readiness','profile_editor_load','model','hardware_inspect','model_preview','trajectory_list','geometry_fixed_state','geometry_repeat_status']);
  assert(calls.every(name=>readOnly.has(name)),'All fixture requests are reads; no connection, motion or configuration write was issued',{calls});
  return checks;
 }

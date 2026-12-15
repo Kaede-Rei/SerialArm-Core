@@ -579,6 +579,7 @@ function resetProfileWorkspaceState() {
     state.setupReturn=null;state.setupFocus=null;state.commissioningFeedbackError='';state.studioRouteReturn=null;state.geometryRecordId=null;state.geometryExperimentId=null;state.commissioningContext=null;state.commissioningDrafts={};state.commissioningResults={};state.profileSavedForSession=false;state.profileSaveNotice=false;
     state.profileDirty=false;state.profileGroup='model';clearProfileFormState();
     state.profileInteractionGoal=null;state.responseAnalysis=null;state.responseRecording=null;state.gravityVerifyDraft=null;
+    state.gainSources=null;state.gainSourceView=null;state.gainCaptureIntent=null;
     state.savePreview=null;state.pendingTarget=null;state.pendingMotionId=null;
     reportedCalibrationErrors.clear();lastTeachReplayErrorKey='';lastRuntimeFaultKey='';
 }
@@ -1183,6 +1184,7 @@ async function openSetupTarget(action, {reviewScope=null}={}) {
         action.page==='workbench'?'workbench:'+(action.tab||'control'):action.page;
     const prepareView=()=>{
         if(commissioningContext || before.page==='lifecycle')state.commissioningContext=commissioningContext;
+        if(commissioningContext && route==='calibration:gain')studioTaskViewState.set(studioTaskViewKey('records-gain'),false);
         if (action.page === 'profile_setup') {
             state.profileCenterView='edit';state.profileSearchQuery='';
             state.profileReviewOrigin=null;
@@ -6201,7 +6203,7 @@ function calibrationCandidatesHtml(kind) {
 
 function calibrationToolHistoryHtml(kind) {
     const selected=state.calibrationToolSelected[kind],records=state.calibrationToolRecords[kind] || [],page=state.calibrationHistoryPages[kind] || {},recent=state.telemetry?.model_calibration || {};
-    const canExport=!!selected || (kind==='dynamics' && !!state.advancedReport?.candidate_urdf) || (kind==='gravity' && !!state.modelCalibrationOffline?.result?.gravity_result) || (recent.workflow_kind===kind && !!recent.directory);
+    const canExport=kind==='gain'?!!selected?.gain_candidate:!!selected || (kind==='dynamics' && !!state.advancedReport?.candidate_urdf) || (kind==='gravity' && !!state.modelCalibrationOffline?.result?.gravity_result) || (recent.workflow_kind===kind && !!recent.directory);
     const tx=busyText, query=page.query || '', offset=page.offset || 0, filtered=!!query.trim();
     const description=kind==='gain'
         ? tx('这里只显示含示教轨迹或增益候选的标定任务，普通轨迹库中的轨迹不会自动导入',
@@ -6211,14 +6213,14 @@ function calibrationToolHistoryHtml(kind) {
     if (page.total===0) {
         if (filtered) empty=tx('没有符合关键词的标定任务，请修改或清空搜索内容后再查找',
             'No calibration tasks match your search, change or clear the search field and try again');
-        else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，请到「标定数据采集」录制并保存轨迹，或打开任务文件夹',
-            'No gain tasks yet, record and save a trajectory in Calibration data acquisition or open a saved calibration task folder');
+        else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，返回后可从轨迹库选择示教轨迹，或到「标定数据采集」录制新轨迹',
+            'No gain tasks yet, go back to choose a measured path from the library or record a new one');
         else empty=tx('当前机械臂暂无可用的标定记录，可打开已有任务的文件夹',
             'No calibration records for this robot, open a saved task folder to load one');
     }
     const recordKinds={teaching_only:tx('示教采集','Recording'),completed:tx('已完成','Completed'),interrupted:tx('已中断','Interrupted')};
     const results=records.map((r,i)=>`<button type="button" class="button calibration-tool-record" data-tool-select="${kind}" data-tool-index="${i}">
-        <b>${esc(r.task_id || '')}</b><small>${esc(recordKinds[r.record_kind] || r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${tx('帧','frames')}</small></button>`).join('');
+        <b>${esc(r.source_name || r.task_id || '')}</b><small>${r.source_name?esc(r.task_id)+'　':''}${esc(recordKinds[r.record_kind] || r.record_kind || '')}　${esc(r.trajectory?.samples ?? 0)} ${tx('帧','frames')}</small></button>`).join('');
     return `<section class="workspace-section calibration-tool-history">
         <div class="workspace-section-head"><h3>${tx('标定任务记录','Calibration task records')}</h3></div>
         <p class="hint">${description}</p>
@@ -6259,7 +6261,8 @@ async function refreshCalibrationCandidates(kind,directory,selectedPath) {
 }
 async function selectCalibrationToolRecord(kind,selection,candidate=null) {
     if(!selection?.directory)throw new Error(busyText('请选择有效任务','Choose a valid task'));
-    state.calibrationToolSelected[kind]=selection;
+    if (kind==='gain')gainSourceSelected(selection);
+    else state.calibrationToolSelected[kind]=selection;
     if(['gravity','dynamics'].includes(kind)) {
         await refreshCalibrationCandidates(kind,selection.directory,candidate?.path);
         const selected=candidate || state.calibrationCandidateSelection[kind];
@@ -7369,23 +7372,26 @@ function calibrationStandalonePanelHtml(kind) {
     const robotActive = state.telemetry?.robot_state === 'ACTIVE';
     const selected = state.calibrationToolSelected[kind];
     const waiting = live && phase === 'waiting_replay_confirmation';
-    const active = live && modelCalibrationActive(status);
+    const active = live && !!status.phase && modelCalibrationActive(status);
+    if (kind==='gain' && gainNeedsSource(status,selected))return gainSourcePanelHtml();
     const buttons = [];
     if (live && ['idle', 'complete', 'cancelled', 'failed'].includes(phase) && isTeach)
         buttons.push(`<button id="model-calibration-teach-start" class="button primary" ${robotActive ? '' : 'disabled'}>${en ? 'Start demonstration' : '开始拖拽示教'}</button>`);
+    if (isTeach && gainCaptureActive() && !waiting && !active)
+        buttons.push(`<button type="button" id="gain-capture-back" class="button">${busyText('返回增益标定','Back to gain calibration')}</button>`);
     if (live && phase === 'teaching' && isTeach)
         buttons.push(`<button id="model-calibration-teach-stop" class="button primary">${robotActive ? (en ? 'Stop demonstration' : '结束示教') : (en ? 'Close interrupted demonstration' : '结束中断的示教并清理')}</button>`);
     if (live && isTeach && status.teaching_cleanup_pending && ['failed', 'cancelled'].includes(phase))
         buttons.push(`<button id="model-calibration-teach-cleanup" class="button">${en ? 'Finish interrupted teaching cleanup' : '清理中断示教'}</button>`);
     if (isTeach && waiting)
-        buttons.push(`<button id="calibration-finish-teaching" class="button primary">${en ? 'Save trajectory and finish' : '保存轨迹并结束任务'}</button>`);
+        buttons.push(`<button id="calibration-finish-teaching" class="button primary">${gainCaptureActive()?busyText('保存并返回增益标定','Save and return to gain calibration'):busyText('保存轨迹并结束任务','Save trajectory and finish')}</button>`);
     if (kind === 'gain' && waiting)
         buttons.push(`<button id="model-calibration-replay-confirm" class="button primary" ${status.source_task_id && !calibrationAlignment(status).aligned ? 'disabled' : ''}>${en ? 'Confirm automatic calibration' : '开始标定'}</button>`);
-    if (kind === 'gain' && selected && live && ['idle', 'complete', 'failed', 'cancelled'].includes(phase))
-        buttons.push(`<button id="calibration-tool-import" class="button primary" ${robotActive ? '' : 'disabled'} title="${robotActive ? '' : (en ? 'Activate the robot before importing the trajectory' : '请先使能机械臂再导入轨迹')}">${en ? 'Import selected trajectory (no motion)' : '导入所选示教轨迹（不运动）'}</button>`);
+    if (kind === 'gain' && selected?.directory && selected.trajectory?.valid!==false && !active && !waiting)
+        buttons.push(`<button id="calibration-tool-import" class="button${selected.gain_candidate?'':' primary'}" ${live && robotActive ? '' : 'disabled'}>${en ? 'Import path' : '导入轨迹'}</button>`);
     if (kind === 'gain' && live && status.workflow_kind === 'gain' && status.directory && ['complete', 'failed', 'cancelled'].includes(phase))
         buttons.push(`<button id="calibration-gain-load-live" class="button">${en ? 'Review this gain task' : '查看本次增益候选'}</button>`);
-    if (active && kind === 'gain')
+    if ((active || waiting) && kind === 'gain')
         buttons.push(`<button id="model-calibration-cancel" class="button danger">${en ? 'Cancel current task' : '取消当前任务'}</button>`);
     const gainCandidate = (selected?.gain_candidate || null);
     const isInactive = state.telemetry?.robot_state === 'INACTIVE';
@@ -7408,20 +7414,26 @@ function calibrationStandalonePanelHtml(kind) {
     if(kind==='gain') {
         const taskActions=buttons.filter(html=>!html.includes('id="calibration-gain-temp-'));
         const resultActions=buttons.filter(html=>html.includes('id="calibration-gain-temp-'));
+        const showSource=selected && !waiting && !active && !gainCandidate && !gainApplied;
+        const setupStatus=showSource?{phase:'idle',gain_budget_source_duration_s:selected.metadata?.gain_budget_source_duration_s || selected.trajectory?.duration_s}:status;
+        if(!showSource && !waiting && !active && !gainApplied)taskActions.push(gainChangeButtonHtml());
         const task=studioTaskStagesHtml('gain',selected?.directory||status.directory||status.task_id,{
-            setup:`<div class="gain-stage-setup">${gainCalibrationOptionsHtml(status,gainCandidate,active)}${calibrationTaskGuidance('gain')}</div>`,
+            setup:`<div class="gain-stage-setup">${gainCalibrationOptionsHtml(setupStatus,gainCandidate,active)}${calibrationTaskGuidance('gain')}</div>`,
             run:`${gainProbeStatusHtml(status)}<p class="hint task-progress-empty">${busyText('开始整定后在此查看运行进度','Start tuning to view its progress')}</p>`,
             measurement: gainCandidate ? studioGainMeasurementsHtml(gainCandidate) : `<p class="hint">${busyText('等待用途测量结果','Waiting for use-specific measurements')}</p>`,
             result:`${gainCandidateReviewHtml(gainCandidate)}<div class="workspace-actions gain-result-actions" ${gainCandidateReviewReady(gainCandidate)||gainApplied?'':'hidden'}>${resultActions.join('')}</div><p id="calibration-gain-action-hint" class="hint" ${gainActionHint?'':'hidden'}>${esc(gainActionHint)}</p>${studioFilePathHtml(status.directory,t('taskDirectory'))}`,
         },gainCandidate?'result':active?'run':'setup');
-        return `<section class="workspace-section calibration-standalone-card gain-calibration-page"><div class="gain-page-heading"><h3>${en?'Automatic gain calibration':'执行器增益自动标定'}</h3><span id="gain-calibration-phase" class="result-badge neutral">${esc(gainCalibrationPhaseText(status,gainCandidate))}</span></div><div class="workspace-actions gain-task-actions task-persistent-actions">${taskActions.join('')}</div>${task}</section>${calibrationToolHistoryHtml(kind)}`;
+        return `<section class="workspace-section calibration-standalone-card gain-calibration-page"><div class="gain-page-heading"><h3>${en?'Automatic gain calibration':'执行器增益自动标定'}</h3><span ${showSource?'':'id="gain-calibration-phase"'} class="result-badge neutral">${showSource?busyText('待导入','Ready to import'):esc(gainCalibrationPhaseText(status,gainCandidate))}</span></div>
+            ${showSource?gainSourceBarHtml(selected,taskActions.join('')):`<div class="workspace-actions gain-task-actions task-persistent-actions">${taskActions.join('')}</div>`}
+            ${task}</section>${calibrationToolHistoryHtml(kind)}`;
     }
     return `<section class="workspace-section calibration-standalone-card"><div class="workspace-section-head"><div><h3>${isTeach ? (en ? 'Demonstration' : '拖拽示教') : (en ? 'Automatic actuator gain calibration' : '执行器增益自动标定')}</h3><p class="hint">${isTeach ? (en ? 'Capture once, reuse across calibration tools' : '只记录安全示教轨迹，不强制运行辨识') : (en ? 'One trajectory, four gain uses, measurements and reference metrics reported per use' : '一条轨迹，四种增益用途，分别记录实测结果与参考指标')}</p></div><span ${kind === 'gain' ? 'id="gain-calibration-phase"' : ''} class="result-badge neutral">${esc(modelCalibrationPhaseText(kind === 'gain' && gainCalibrationQualityWarning(status) ? 'complete' : phase))}</span></div>
+       ${isTeach ? gainCaptureHintHtml(status) : ''}
        <div class="workspace-actions">${buttons.join('')}</div>
        ${kind === 'gain' ? gainCalibrationOptionsHtml(status, gainCandidate, active) : ''}
        ${kind === 'gain' ? `<div id="calibration-gain-action-hint" class="callout" ${gainActionHint ? '' : 'hidden'}>${esc(gainActionHint)}</div>` : ''}
        ${status.preview_error ? `<div class="callout">${state.language === 'en' ? 'Static quick preview unavailable; complete observations are retained for offline IDIM' : '静态快速预览未得到候选；完整采集继续保留，后续使用离线 IDIM 验证'}: ${esc(status.preview_error)}</div>` : ''}${status.error && kind !== 'gain' ? `<div class="callout error-callout">${esc(localizedError(status.error))}</div>` : ''}
-       ${isTeach && !active ? studioCalibrationCaptureHtml(selected) : ''}
+       ${isTeach && !active && !gainCaptureActive() ? studioCalibrationCaptureHtml(selected) : ''}
        ${studioFilePathHtml(status.directory,t('taskDirectory'))}
        </section>${calibrationToolHistoryHtml(kind)}`;
 }
@@ -7518,7 +7530,8 @@ function refreshCalibrationActionControls() {
         !connected ? (en ? 'Connect the workspace first' : '请先连接工作台')
             : !active ? (en ? 'Activate the robot before demonstrating' : '请先使能机械臂再开始示教')
                 : (en ? 'Complete or cancel the current calibration task first' : '请先完成或取消当前标定任务'));
-    setButton('calibration-tool-import', connected && active && live && ready && !!state.calibrationToolSelected.gain?.directory,
+    refreshGainSourceHint();
+    setButton('calibration-tool-import', connected && active && live && ready && !!state.calibrationToolSelected.gain?.directory && state.calibrationToolSelected.gain.trajectory?.valid!==false,
         en ? 'Connect and activate the robot before importing a saved trajectory' : '请先连接并使能机械臂再导入所选轨迹');
     setButton('model-calibration-import-trajectory', connected && active && !live && ready && !!state.modelCalibrationOffline?.can_resume,
         en ? 'Requires an active robot and idle calibration' : '需要机械臂已使能且当前无运行中的标定任务');
@@ -12374,15 +12387,22 @@ function bindPage() {
             toast(busyText('标定成果已导出','Calibration result exported') + (result.context_warnings?.length ? busyText('　当前配置已变化或无法完整核对；导出采用标定时配置，详情见包内 README.txt', '　Current settings changed or could not be fully checked; exported settings come from the calibration snapshot. See README.txt in the archive') : '') + (result.review_required ? (state.language === 'en' ? '　Review only, friction disabled when unverified' : '　仅供人工审核，未通过的摩擦补偿已禁用') : ''),false,result.path);
         }));
         if ($('calibration-finish-teaching')) $('calibration-finish-teaching').onclick = () => blockingOperation(busyText('正在保存示教任务', 'Saving demonstration'), async () => {
+            const epoch=state.workbenchEpoch;
             const result = await workbenchRequest('model_calibration_finish_teaching', modelCalibrationTaskParams());
+            if(epoch!==state.workbenchEpoch || !result)return;
             if (state.telemetry) state.telemetry.model_calibration = result;
             state.modelCalibrationDirectory = result.directory || '';
-            render();
+            try {
+                await finishGainCapture(result,epoch);
+            } finally {
+                if(state.calibrationEntry==='teaching' && epoch===state.workbenchEpoch)render();
+            }
         });
         if ($('calibration-tool-import')) $('calibration-tool-import').onclick = () => blockingOperation(busyText('正在导入轨迹', 'Importing saved trajectory'), async () => {
-            const record = state.calibrationToolSelected[state.calibrationEntry];
-            if (!record?.directory) throw new Error('请先选择示教轨迹任务');
+            const record = state.calibrationToolSelected[state.calibrationEntry],epoch=state.workbenchEpoch;
+            if (!record?.directory || record.trajectory?.valid===false) throw new Error(busyText('请先选择有轨迹的示教任务','Select a task with a valid path'));
             const result = await workbenchRequest('model_calibration_import_trajectory', { directory: record.directory, ...captureModelCalibrationOptions({ validate: false }) });
+            if(epoch!==state.workbenchEpoch || !result)return;
             if (state.telemetry) state.telemetry.model_calibration = result;
             state.modelCalibrationOffline = null;
             state.modelCalibrationCandidateSource = 'online';
@@ -12490,6 +12510,7 @@ function bindPage() {
             captureModelCalibrationOptions();
             const result=await workbenchRequest('model_calibration_teach_begin',state.modelCalibrationOptions);
             if(epoch!==state.workbenchEpoch || !result)return;
+            if(state.calibrationEntry==='teaching' && gainCaptureActive())state.gainCaptureIntent.task=result.task_id;
             state.modelCalibrationCandidateSource='online';
             state.modelCalibrationOffline=null;
             state.calibrationToolSelected[state.calibrationEntry]=null;

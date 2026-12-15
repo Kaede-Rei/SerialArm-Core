@@ -56,7 +56,8 @@ def record_summary(record, kind):
             report=_json(report_path)
             if report and report.get('schema')=='serial_arm_advanced_identification':
                 reports.append({**report,'report':str(report_path)})
-    return {'kind':kind, 'task_id':record.get('task_id'), 'directory':str(directory),
+    origin = (record.get('metadata') or {}).get('trajectory_origin')
+    return {'kind':kind, 'source_name':origin.get('name') if isinstance(origin,dict) else None, 'task_id':record.get('task_id'), 'directory':str(directory),
             'metadata':{key: (record.get('metadata') or {}).get(key) for key in ('profile','urdf_fingerprint','core_fingerprint','joint_names')},
             'source_task_id': (record.get('metadata') or {}).get('source_task_id'),
             'trajectory':record.get('trajectory'), 'record_kind':record.get('record_kind'),
