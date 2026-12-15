@@ -8451,7 +8451,7 @@ function teachReplayPanelHtml() {
         composition?'':selected.unsaved?tx('未保存','Unsaved'):tx('已保存','Saved'),selected.input_type==='waypoints'&&!composition?tx('旧版路点 · 自动配时','Legacy waypoints · automatic timing'):''].filter(Boolean).join('　·　')
         :tx('使能后开始拖拽示教，按实际节奏记录关节运动','Activate to record joint motion at your own pace');
     const actions=items=>items.map(([id,label,disabled,variant,hidden])=>`<button type="button" class="button ${variant||''}" id="${id}" ${disabled?'disabled':''} ${hidden?'hidden':''}>${label}</button>`).join('');
-    const itemRows=state.teachTrajectories.map(x=>`<button type="button" class="teach-trajectory-item ${!draft&&state.teachSelectedId===x.id?'selected':''}" data-teach-select="${esc(x.id)}" ${busy?'disabled':''}><b>${esc(x.name)}</b>${x.compatible===false?`<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>`:''}<small>${x.samples} ${tx('点','samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('这台机械臂还没有保存的轨迹','No saved trajectories for this robot')}</p>`;
+    const itemRows=state.teachTrajectories.map(x=>`<button type="button" class="teach-trajectory-item ${!draft&&state.teachSelectedId===x.id?'selected':''}" data-teach-select="${esc(x.id)}" aria-pressed="${!draft&&state.teachSelectedId===x.id}" ${busy?'disabled':''}><b>${esc(x.name)}</b>${x.compatible===false?`<span class="warning-text">${tx('历史记录　仅供查看','Historical record　view only')}</span>`:''}<small>${x.samples} ${tx('点','samples')}　${x.duration_s==null?tx('无时标','Untimed'):Number(x.duration_s).toFixed(1)+' s'}</small></button>`).join('') || `<p class="hint teach-library-empty">${tx('这台机械臂还没有保存的轨迹','No saved trajectories for this robot')}</p>`;
     return `<div class="workspace-panel teach-replay-panel">
       <div class="teach-flex teach-toolbar">
         ${teachModeTabsHtml('source',tx('轨迹来源','Trajectory source'),[['record',tx('拖拽示教','Drag teaching')],['compose',tx('姿态组合','Pose sequence')]],composition?'compose':'record',busy)}
@@ -8480,16 +8480,8 @@ function teachReplayPanelHtml() {
             <button type="button" class="button" id="teach-retry-rate" hidden></button>
           </div>
           ${teachTimelineHtml()}
-          ${saved?`<div class="teach-flex teach-record-links">
-            ${!composition?actions([['teach-event-edit',tx('路点与停顿','Visits and pauses'),!canEdit,'']]):''}
-            ${actions([['teach-open-detail',tx('打开所选记录详情','Open selected record'),false,'']])}
-          </div>`:''}
+          ${saved&&!composition ? `<div class="teach-flex teach-record-links">${actions([['teach-event-edit',tx('路点与停顿','Visits and pauses'),!canEdit]])}</div>` : ''}
         </div>
-      </section>
-      <section class="teach-record-detail" hidden>
-        <div class="task-record-heading">${actions([['teach-close-detail',tx('返回轨迹列表','Back to trajectories'),false,'']])}<h3>${esc(title)}</h3></div>
-        ${selected?.directory?`<div class="teach-storage-location">${studioFilePathHtml(selected.directory,tx('选中轨迹位置','Selected trajectory folder'))}</div>`:''}
-        <div class="workspace-actions">${actions([['teach-export',tx('导出 ZIP','Export ZIP'),!saved,''],['teach-rename',tx('重命名','Rename'),!saved||busy,''],['teach-delete',tx('删除','Delete'),!saved||busy,'danger']])}</div>
       </section>
       ${teachArrivalHtml(selected,busy)}
       <details class="studio-teach-playback" id="teach-execution" ${playing?'open':''}>
@@ -8501,13 +8493,19 @@ function teachReplayPanelHtml() {
         <p id="teach-start-reason" class="hint">${esc(replayStartProblem())}</p><div id="teach-endpoint-check">${replayEndpointHtml()}</div>
         <div id="teach-session-review" class="teach-session-review">${teachSessionReviewHtml(status)}</div><p class="hint" id="teach-completed">${tx('已完成单程','Completed passes')} ${Number(status.completed||0)}</p>
       </details>
-      <details class="studio-teach-library" id="teach-library" ${!selected&&!recording?'open':''}>
-        <summary>${tx('轨迹库','Trajectory library')}　${state.teachTrajectories.length}</summary>
-        ${state.teachStorageDirectory?`<div class="teach-storage-location">${studioFilePathHtml(state.teachStorageDirectory,tx('轨迹存储目录','Storage directory'))}</div>`:''}
+      <section class="studio-teach-library" id="teach-library">
+        <header class="teach-flex"><h3>${tx('轨迹库','Trajectory library')} <small>${state.teachTrajectories.length}</small></h3>
+          <div class="workspace-actions teach-library-actions">${studioRouteButton('resources','button',tx('搜索全部','Search all'))}${actions([['teach-refresh',tx('刷新','Refresh'),false],['teach-import',tx('导入 ZIP','Import ZIP'),busy]])}</div>
+        </header>
         <div class="teach-trajectory-list">${itemRows}</div>
-        ${state.teachLastFilePath?`<div class="teach-storage-location">${studioFilePathHtml(state.teachLastFilePath,tx('最近导入或导出的文件','Last imported or exported file'))}</div>`:''}
-      </details>
-      <div class="workspace-actions teach-library-actions">${studioRouteButton('resources')}${actions([['teach-refresh',tx('刷新','Refresh'),false,''],['teach-import',tx('导入 ZIP','Import ZIP'),busy,'']])}</div>
+        ${saved||state.teachStorageDirectory||state.teachLastFilePath ? `<details class="teach-files">
+          <summary>${tx('文件管理','Manage files')}${saved?`<span>${esc(title)}</span>`:''}</summary>
+          ${saved?`<div class="workspace-actions">${actions([['teach-export',tx('导出 ZIP','Export ZIP'),false],['teach-rename',tx('重命名','Rename'),busy],['teach-delete',tx('删除','Delete'),busy,'danger']])}</div>
+            ${studioFilePathHtml(selected.directory,tx('当前轨迹','Current trajectory'))}`:''}
+          ${studioFilePathHtml(state.teachStorageDirectory,tx('存储目录','Storage folder'))}
+          ${state.teachLastFilePath!==selected?.directory ? studioFilePathHtml(state.teachLastFilePath,tx('最近导入或导出','Last import or export')) : ''}
+        </details>`:''}
+      </section>
     </div>`;
 }
 
@@ -8820,7 +8818,6 @@ function wireTeachComposition(call) {
             state.teachSelectedId=result.id;
             state.teachLoadedId='';
             if (arrival) teachArrivalDrafts.set(arrivalDraftKey(),{...arrival});
-            state.teachLastFilePath=result.directory||'';
             refreshTeachReplayPanel();
         });
     });
@@ -8892,7 +8889,7 @@ function wireTeachReplay() {
         await refreshTeachTrajectories();
         if (epoch !== state.workbenchEpoch) return;
         state.teachSelectedId = r.id; bindReplaySource(r,'general',r.id);
-        state.teachLastFilePath = r.directory || ''; refreshTeachReplayPanel(); await updateStartGhost(true);
+        refreshTeachReplayPanel(); await updateStartGhost(true);
     }));
     call('teach-rename', () => {
         const selected = state.teachTrajectories.find(x => x.id === state.teachSelectedId);

@@ -54,7 +54,7 @@
 .task-stage-navigation[data-studio-segmented] > .selected::after { content:none; }
 .task-stage-content { min-width:0; }
 .task-stage-panel { min-width:0; display:flex; flex-direction:column; gap:14px; }
-.task-stage-panel[hidden],.teach-record-detail[hidden],.teach-replay-panel > [hidden] { display:none !important; }
+.task-stage-panel[hidden],.teach-replay-panel > [hidden] { display:none !important; }
 .task-stage-panel > :is(h3,h4),.task-stage-panel > .geometry-step > b { margin:0; font-size:16px; font-weight:550; }
 .task-stage-panel > :is(.geometry-step,.geometry-card,.calibration-step) { padding:0; margin:0; border:0; background:transparent; box-shadow:none; }
 .task-stage-panel > label,.task-stage-panel .candidate-run-selectors > label { display:flex; flex-direction:column; align-items:stretch; gap:8px; min-width:0; font-size:12px; color:var(--muted); }
@@ -78,9 +78,6 @@
 .task-stage-panel:has(> .gain-probe-status:not([hidden])) > .task-progress-empty { display:none; }
 .task-record-heading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line); }
 .task-record-heading h3 { flex:1; margin:0; font-size:16px; overflow-wrap:anywhere; }
-.teach-record-detail { display:flex; flex-direction:column; gap:18px; min-width:0; }
-.teach-record-detail > .workspace-section { padding:20px 0 0; border-top:1px solid var(--line); }
-.teach-record-detail .teach-timeline { margin:0; }
 .teach-replay-panel .teach-trajectory-list { display:flex; flex-direction:column; gap:6px; }
 .teach-replay-panel .teach-trajectory-item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 16px; padding:12px 14px; border:1px solid var(--line-strong); border-radius:8px; background:var(--subtle); }
 .teach-replay-panel .teach-trajectory-item small { font-variant-numeric:tabular-nums; }
@@ -107,13 +104,6 @@
 .calibration-tool-history .calibration-tool-record { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; text-align:left; padding:13px 14px; min-height:48px; }
 .calibration-tool-history .calibration-tool-record > b { overflow-wrap:anywhere; }
 .calibration-tool-history .calibration-tool-record > small { color:var(--muted); }
-.teach-record-browser { display:grid; grid-template-columns:minmax(180px,34%) minmax(0,1fr); gap:24px; align-items:start; margin-top:18px; }
-.teach-record-preview { min-width:0; padding:0 0 0 20px; border-inline-start:1px solid var(--line); }
-.teach-record-preview h3 { margin:0; font-size:16px; }
-.teach-record-preview > .button { margin-top:14px; }
-.teach-record-preview .teach-timeline { margin-top:16px; }
-@container studio-workspace (max-width:700px) { .teach-record-browser { grid-template-columns:minmax(0,1fr); } .teach-record-preview { padding:14px 0 0; border-inline-start:0; border-top:1px solid var(--line); } }
-
 .studio-measurements { margin:0; max-width:640px; }
 .studio-measurements > div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:.5px solid var(--line); }
 .studio-measurements dd { margin:0; }

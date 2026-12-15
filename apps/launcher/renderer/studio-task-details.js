@@ -137,30 +137,6 @@ function studioRememberTaskScroll(root=$('page')) {
         if(view&&scroll&&!host.closest('[hidden]'))view.scroll[view.stage]=scroll.scrollTop;
     });
 }
-function bindStudioTeachDetails(root) {
-    const panel=root.querySelector('.teach-replay-panel');
-    if (!panel || panel.dataset.taskDetailsReady) return;
-    panel.dataset.taskDetailsReady='true';
-    const preview=panel.querySelector('.teach-record-preview'),detail=panel.querySelector('.teach-record-detail');
-    const card=panel.querySelector('.teach-plan-card'),open=panel.querySelector('#teach-open-detail'),back=panel.querySelector('#teach-close-detail');
-    const selected=activeTrajectoryRecord(),identity=studioTaskViewKey('teach-detail');
-    function showDetail(show) {
-        const key=identity+':'+(show?selected.id:'list');
-        window.serialArmStudio?.prepareContentChange(panel,key);
-        preview.hidden=show;
-        detail.hidden=!show;
-        if(open)open.hidden=show;
-        if(show)detail.append(card);
-        else preview.append(card);
-        studioTaskViewState.set(identity,show?selected.id:null);
-        window.serialArmStudio?.finishContentChange(panel,key);
-    }
-    back.onclick=()=>{showDetail(false);open?.focus({preventScroll:true});};
-    if(open)open.onclick=()=>{showDetail(true);back.focus({preventScroll:true});};
-    root.querySelectorAll('[data-teach-select]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.delete(identity)));
-    showDetail(!!open && studioTaskViewState.get(identity)===selected.id);
-    if(selected)refreshTeachTimeline();
-}
 function studioCalibrationCaptureHtml(selected) {
     const trajectory = selected?.trajectory;
     const formatTime = (value, factor, unit) => Number.isFinite(value) ? Number((value * factor).toFixed(3)) + ' ' + unit : '—';
@@ -271,7 +247,6 @@ function bindStudioGainDraft(root) {
 function bindStudioTaskDetails(root = document) {
     bindStudioTaskStages(root);
     bindStudioGainDraft(root);
-    bindStudioTeachDetails(root);
     bindStudioCalibrationRecords(root);
 }
 

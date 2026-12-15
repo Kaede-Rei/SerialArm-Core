@@ -6,12 +6,13 @@ const fs=require('node:fs'),path=require('node:path');
 const {buildFixture}=require('./studio-ui-fixture.cjs');
 const args=process.argv.slice(2),arg=(name,fallback)=>{const i=args.indexOf(name);return i<0?fallback:args[i+1];};
 const out=path.resolve(arg('--out','/tmp/serialarm-local-refresh'));
-const record=arg('--record','/home/kaede-rei/AgroTech/repos/ROS2-Workspace/temp-tomato-picker/src/tomato_picker/serial_arm_core_profile/tomato_picker/.serialarm/model-calibration/model-calibration-1794241207035');
+const replayOnly=args.includes('--replay-only');
+const record=replayOnly ? null : arg('--record','/home/kaede-rei/AgroTech/repos/ROS2-Workspace/temp-tomato-picker/src/tomato_picker/serial_arm_core_profile/tomato_picker/.serialarm/model-calibration/model-calibration-1794241207035');
 const fixture=buildFixture(path.join(out,'fixture'),{record});
 const fixtureDataPath=path.join(fixture.directory,'data.json'),fixtureData=JSON.parse(fs.readFileSync(fixtureDataPath,'utf8'));
 fixtureData.editor.original_gravity_model_validated=fixtureData.editor.core.model?.gravity_model_validated===true;
 fs.writeFileSync(fixtureDataPath,JSON.stringify(fixtureData));
-const sourceFiles=['gain-candidate.json','result.json','metadata.json','frames.csv'].map(name=>({file:path.join(record,name),bytes:fs.readFileSync(path.join(record,name))}));
+const sourceFiles=replayOnly ? [] : ['gain-candidate.json','result.json','metadata.json','frames.csv'].map(name=>({file:path.join(record,name),bytes:fs.readFileSync(path.join(record,name))}));
 const sceneSource=fs.readFileSync(path.join(__dirname,'render-studio-ui.cjs'),'utf8');
 const scene=sceneSource.slice(sceneSource.indexOf('function setScene('),sceneSource.indexOf('\nfunction snapshot('));
 fs.writeFileSync(fixture.preload,`const {contextBridge}=require('electron');
@@ -66,11 +67,22 @@ app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1280,height:1000,show:false,webPreferences:{preload:fixture.preload,sandbox:false,backgroundThrottling:false}});
  const errors=[];win.webContents.on('console-message',(_e,level,message)=>{if(level>=3){errors.push(message);console.error('RENDERER',message);}});
  const js=async code=>{try{return await win.webContents.executeJavaScript(code);}catch(error){throw Error(error.message+'\nIn fixture interaction: '+code);}},settle=()=>js('new Promise(r=>setTimeout(()=>requestAnimationFrame(()=>requestAnimationFrame(r)),550))');
- await win.loadFile(fixture.index);win.showInactive();await settle();
+ await win.loadFile(fixture.index);if(!replayOnly)win.showInactive();await settle();
  await js(`term?.dispose();term=null;fit=null;window.Terminal=undefined;window.setScene=${scene};window.viewSnapshot=${viewSnapshot};window.prepareReview=${prepareReview};window.openRecordedGain=${openRecordedGain};void 0;`);
  const report={runtime:process.versions.electron,source:'Production HTML/JS/CSS; fixture-only in-memory persistence and gain application',record,checks:[],captures:[]};
  const assert=(ok,name,details)=>{if(!ok)throw Error(name+' '+JSON.stringify(details||''));report.checks.push(name);};
  const sameView=(a,b,name)=>{assert(Math.abs(a.top-b.top)<=1&&Math.abs(a.outer-b.outer)<=1,name+' preserves actual inner and outer scroll',{a,b});assert(JSON.stringify(a.details)===JSON.stringify(b.details),name+' preserves expanded details');assert(a.focus===b.focus,name+' restores focus',{before:a,after:b});};
+ async function checkReplayRefresh(){
+  win.setContentSize(1280,1000);
+ await js(`(async()=>{setScene('workbench','light');state.workbenchTab='replay';await refreshTeachTrajectories();render();document.querySelector('[data-teach-select]:last-of-type').scrollIntoView({block:'center'});document.querySelector('#teach-refresh').focus({preventScroll:true});})()`);await settle();
+ const replayBefore=await js('viewSnapshot()');assert(replayBefore.top+replayBefore.outer>100,'saved-trajectory list creates a genuinely long replay page');await js(`document.querySelector('#teach-refresh').click();void 0;`);await settle();sameView(replayBefore,await js('viewSnapshot()'),'replay list refresh');
+ }
+ if(replayOnly){
+  await checkReplayRefresh();
+  assert(errors.length===0,'no renderer errors',errors);
+  console.log('REPLAY_REFRESH_PASS '+JSON.stringify(report.checks));
+  win.destroy();app.quit();return;
+ }
  for(const width of [1280,375]){
   win.setContentSize(width,1000);
   await js(`setScene('lifecycle','light');document.querySelectorAll('[data-readiness-section]').forEach(n=>n.open=true);void 0;`);await settle();
@@ -103,8 +115,7 @@ app.whenReady().then(async()=>{
  await js(`var precisionField=[...document.querySelectorAll('[data-profile-field]')].find(n=>JSON.parse(n.dataset.profileField).join('.')==='core.model.gravity');precisionField.focus({preventScroll:true});precisionField.setSelectionRange(2,6);render();void 0;`);assert(await js(`document.activeElement.dataset.profileField==='["core","model","gravity"]'&&document.activeElement.selectionStart===2&&document.activeElement.selectionEnd===6`),'same-group refresh preserves text-field focus and selection');
  await js(`document.querySelector('[data-profile-group="motion"]').click();void 0;`);await settle();assert((await js('viewSnapshot()')).top===0,'intentional parameter group navigation starts at the top');
  await js(`state.profileDirty=false;document.querySelector('[data-page="lifecycle"]').click();void 0;`);await settle();assert(await js("state.page==='lifecycle'&&document.querySelector('.studio-page-body').scrollTop===0"),'intentional page navigation starts at the top');
- await js(`(async()=>{setScene('workbench','light');state.workbenchTab='replay';await refreshTeachTrajectories();render();document.querySelector('#teach-refresh').scrollIntoView({block:'center'});document.querySelector('#teach-refresh').focus({preventScroll:true});})()`);await settle();
- const replayBefore=await js('viewSnapshot()');assert(replayBefore.top+replayBefore.outer>100,'saved-trajectory list creates a genuinely long replay page');await js(`document.querySelector('#teach-refresh').click();void 0;`);await settle();sameView(replayBefore,await js('viewSnapshot()'),'replay list refresh');
+ await checkReplayRefresh();
  await js(`setScene('geometry','light');document.querySelectorAll('#page details').forEach(n=>n.open=true);var fixtureScroller=document.querySelector('.studio-page-body');fixtureScroller.scrollTop=fixtureScroller.scrollHeight;document.querySelector('#geometry-rms')?.focus({preventScroll:true});void 0;`);await settle();const geometryBefore=await js('viewSnapshot()');await js('refreshGeometryPanel();void 0;');await settle();sameView(geometryBefore,await js('viewSnapshot()'),'geometry local-card refresh');
  // Live failure -> saved candidate -> existing apply / restore handlers.
  const gain=await js('openRecordedGain()');await settle();assert(gain.visible&&gain.available.join(',')==='rigid_tracking,servo_tracking','actual failed task retains precisely its completely measured parameter sets',gain);
