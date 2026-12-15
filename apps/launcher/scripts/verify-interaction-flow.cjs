@@ -225,10 +225,43 @@ async function verify(){
     state.telemetry.write_enabled=true;state.telemetryReceivedAt=Date.now();refreshReplayActions();
     assert(!$('teach-play').closest('details')&&!$('teach-play').disabled&&$('teach-play').textContent==='真机回放','Robot playback is a primary action outside settings');
     const beforeLoad=sent.length;
-    state.telemetryReceivedAt=Date.now();
-    $('teach-play').click();await tick();
-    assert($('confirm-dialog').open&&state.teachLoadedId==='A'&&sent.length===beforeLoad&&$('teach-confirm-start').disabled,'Saved trajectory loads into a single review without motion');
-    $('teach-confirm-cancel').click();await tick();
+    // Keep the production ghost check and drawing queue. The load clears the
+    // previous frame and drawing the device's plan can finish after the IPC.
+    const priorView=modelView,request=api.request,mode=graphicsState.effectiveMode;
+    const card=$('teach-play').closest('.teach-record-preview'),launch=$('teach-play');
+    let releaseDraw,loads=0,prepared=0;
+    try{
+      modelView={getRenderState:()=>({status:'ready',modelLoaded:true}),renderOnce:()=>true,setGhostPose(){},updatePose(){},resize(){}};
+      graphicsState.effectiveMode='normal';
+      graphicsAvailabilityProblem=graphics;
+      api.request=async(method,p)=>{
+        if(method==='model_preview')return new Promise(resolve=>{releaseDraw=()=>resolve({});});
+        if(method==='trajectory_load')loads++;
+        if(method==='trajectory_plan_prepare'&&p.execution)prepared++;
+        if(method==='trajectory_plan_trace')return {plan_id:p.plan_id,points:[[0,0,0]]};
+        return request(method,p);
+      };
+      graphicsState.ghostKey=state.ghostRequestKey='preview';
+      state.telemetryReceivedAt=Date.now();refreshReplayActions();
+      assert(!launch.disabled,'The saved preview has been drawn before review');
+      launch.click();await tick();
+      assert(!!releaseDraw&&!$('confirm-dialog').open&&sent.length===beforeLoad,'Review waits for the newly drawn execution pose');
+      assert(card.isConnected&&launch.disabled&&$('operation-overlay').hidden,'Pending review stays on the current card without an import overlay');
+      launch.click();
+      state.telemetryReceivedAt=Date.now();releaseDraw();await tick();
+      assert(loads===1&&prepared===1&&$('confirm-dialog').open&&state.teachLoadedId==='A'&&sent.length===beforeLoad&&$('teach-confirm-start').disabled,'One click loads, draws and reviews the saved trajectory without motion');
+      $('teach-confirm-cancel').click();await tick();
+      releaseDraw?.();await tick();
+      modelView.renderOnce=()=>false;
+      graphicsState.ghostKey=state.ghostRequestKey='preview';
+      state.telemetryReceivedAt=Date.now();refreshReplayActions();
+      releaseDraw=null;launch.click();await tick();
+      releaseDraw?.();await tick();
+      assert(releaseDraw&&!$('confirm-dialog').open&&launch.disabled&&sent.length===beforeLoad,'An undrawn pose cannot open confirmation or send a start');
+    }finally{
+      modelView=priorView;graphicsState.effectiveMode=mode;graphicsAvailabilityProblem=()=>'';api.request=request;
+      releaseDraw?.();await tick();
+    }
     assert(sent.length===beforeLoad,'Cancelling review cannot send motion');
     state.telemetry.write_enabled=false;refreshReplayActions();
     assert($('teach-play').textContent==='模拟回放','Write-disabled sessions explicitly label simulation');
@@ -310,10 +343,12 @@ async function verify(){
 const timeout=setTimeout(()=>{console.error('Interaction-flow fixture timed out');app.exit(1);},60000);
 app.whenReady().then(async()=>{
  const win=new BrowserWindow({width:1300,height:900,show:false,webPreferences:{preload:fixture.preload,contextIsolation:true,sandbox:false}});
- win.webContents.on('console-message',(_e,_level,message)=>{if(message.includes('Uncaught'))console.error(message);});
+ const errors=[];
+ win.webContents.on('console-message',(_e,_level,message)=>{if(message.includes('Uncaught'))errors.push(message);});
  await win.loadFile(fixture.index);await new Promise(r=>setTimeout(r,250));
  await win.webContents.executeJavaScript('term?.dispose();term=null;fit=null;window.Terminal=undefined;void 0;');
  const result=await win.webContents.executeJavaScript(`(${verify})()`);
+ if(errors.length)throw Error(errors.join(' / '));
  fs.writeFileSync(path.join(output,'report.json'),JSON.stringify(result,null,2));
  console.log('INTERACTION_FLOW_PASS '+JSON.stringify({checks:result.checks.length,report:path.join(output,'report.json')}));
  clearTimeout(timeout);win.destroy();app.quit();

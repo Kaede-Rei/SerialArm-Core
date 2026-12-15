@@ -7561,8 +7561,9 @@ function teachControls(status) {
     const selected = activeTrajectoryRecord();
     const connected = workbenchConnected(), recovering = workbenchRecoveryRequired();
     const recording = status?.phase === 'recording', playing = status?.phase === 'playing';
-    const busy = recording || playing || !!replayPendingReason() || recovering;
-    return {busy, recording, playing,
+    const sessionBusy = recording || playing || !!replayPendingReason() || recovering;
+    const busy = sessionBusy || !!state.teachReviewing;
+    return {busy, recording, playing, sessionBusy,
         canSave: !busy && connected && status?.phase === 'ready' && replaySourceMatches('general', selected) &&
             (!selected.input_type || selected.input_type === 'teaching'),
         canEdit: !busy && !!selected?.id && !selected.visits && selected.compatible !== false,
@@ -7576,7 +7577,8 @@ function setReplayText(id, value) {
     if (node && node.textContent !== value) node.textContent = value;
 }
 function refreshReplaySelection(context, status) {
-    const running = ['playing', 'recording'].includes(status?.phase) || !!replayPendingReason() || workbenchRecoveryRequired();
+    const running = ['playing', 'recording'].includes(status?.phase) || !!replayPendingReason() || workbenchRecoveryRequired()
+        || (context==='teach' && !!state.teachReviewing);
     const check = $('teach-check-status'), cancel = $('teach-cancel-start');
     if (check && check.hidden === !!state.session?.replay_unknown) check.hidden = !state.session?.replay_unknown;
     if (cancel && cancel.hidden === !!replayPendingReason()) cancel.hidden = !replayPendingReason();
@@ -7612,7 +7614,7 @@ function refreshReplaySelection(context, status) {
     }
     for (const node of document.querySelectorAll('#teach-rate-slider,[data-teach-rate],#teach-retry-rate')) setReplayDisabled(node,running||teachStrictTiming());
     for (const [id,visible] of [['teach-record',!controls.recording&&!controls.playing],['teach-event-live',controls.recording],
-        ['teach-record-stop',controls.recording],['teach-save',current?.unsaved&&!controls.recording&&!controls.playing],['teach-stop',controls.playing||controls.canStop]]) {
+        ['teach-record-stop',controls.recording],['teach-save',current?.unsaved&&!controls.recording&&!controls.playing],['teach-stop',controls.playing||(controls.canStop&&!state.teachReviewing)]]) {
         const node=$(id);
         if (node && node.hidden===!!visible)node.hidden=!visible;
     }
@@ -7622,6 +7624,7 @@ function refreshReplaySelection(context, status) {
     setReplayDisabled($('teach-save'), !controls.canSave);
     if (current?.draft) setReplayText('teach-composition-save',compositionSaveLabel());
     setReplayDisabled($('teach-stop'), !controls.canStop);
+    setReplayDisabled($('teach-refresh'), !!state.teachReviewing);
     setReplayDisabled($('teach-import'), controls.busy);
     setReplayDisabled($('teach-rename'), controls.busy || !state.teachSelectedId);
     setReplayDisabled($('teach-delete'), controls.busy || !state.teachSelectedId);
@@ -7829,26 +7832,29 @@ function refreshTeachEndpointState() {
     const startProblem=replayStartProblem(state.teachDirection,true), returnProblem=replayStartProblem('return',true);
     const play=$('teach-play'), back=$('teach-return'), align=$('teach-fill-start'), load=$('teach-load');
     const active=!!selected && !selected.draft && !controls.recording && !controls.playing;
-    const canReturn=active && state.teachDirection!=='reverse' && !alignment.aligned && !returnProblem;
+    const reviewing=state.teachReviewing;
+    const canReturn=active && (reviewing ? reviewing.direction==='return' :
+        state.teachDirection!=='reverse' && !alignment.aligned && !returnProblem);
     const offTarget=alignment.fresh && alignment.available && alignment.rows.some(row=>Math.abs(row.error)>row.positionLimit);
     const simulation=workbenchConnected() && state.telemetry?.write_enabled===false;
     setReplayText('teach-play-label',simulation?busyText('模拟回放','Simulate playback'):busyText('真机回放','Run on robot'));
 
     for (const [button,reason] of [[play,startProblem],[back,returnProblem]]) {
-        setReplayDisabled(button,!!reason);
+        setReplayDisabled(button,!!reason || !!reviewing);
         if (button && button.title !== reason) button.title=reason;
     }
     const canAlign=active && !controls.busy && selected.compatible!==false && offTarget && workbenchTargetFeedbackReady();
     setReplayDisabled(align,!canAlign);
     const canLoad=!!selected?.id && !selected.draft && selected.compatible!==false && !teachRecordLoaded(selected,status);
-    for (const [node,visible] of [[play,active && !replayPendingReason()],[back,canReturn],[align,canAlign && !canReturn],[load,canLoad && !controls.playing && !controls.recording]]) {
+    for (const [node,visible] of [[play,active && (!!reviewing || !replayPendingReason())],[back,canReturn],[align,canAlign && !canReturn],[load,canLoad && !controls.playing && !controls.recording]]) {
         if (node && node.hidden===visible) node.hidden=!visible;
     }
     setReplayDisabled(load,!canLoad||!workbenchConnected()||modelCalibrationActive()||controls.busy);
     const hint=canReturn ? busyText('当前在终点，可沿原轨迹返回起点','At the end, follow the recorded path back to the start')
         : startProblem===teachPreviewError?.title || startProblem===problem ? '' : startProblem;
     const next=!startProblem && canLoad ? busyText('回放前将载入所选轨迹并打开确认窗口','Load the selected trajectory and review before starting') : '';
-    setReplayText('teach-start-reason',active || replayPendingReason() ? hint || next : '');
+    setReplayText('teach-start-reason',reviewing ? busyText('正在核对轨迹和起点','Checking trajectory and starting position') :
+        active || replayPendingReason() ? hint || next : '');
     refreshTeachConfirmation();
 }
 function fillReplayEndpointDraft() {
@@ -8160,15 +8166,16 @@ function refreshTeachViewControls() {
     const unclocked = teachViewSource==='recorded' && selected?.input_type==='waypoints';
     const blocked=teachViewRoute()==='replay' && teachViewSource==='generated' && (!!replayInputProblem() || !!teachPreviewError?.limit);
     const running=teachViewRoute()==='replay' && (state.telemetry?.teach_replay || state.teachRuntime)?.phase==='playing';
-    const previewUnavailable=running || blocked || !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection;
+    const previewLocked=running || (teachViewRoute()==='replay' && !!state.teachReviewing);
+    const previewUnavailable=previewLocked || blocked || !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection;
     if (play) { play.checked=teachClock.playing; play.disabled=previewUnavailable; }
     setReplayDisabled($('teach-preview-toggle'),previewUnavailable);
     setReplayText('teach-preview-label',teachClock.playing ? busyText('暂停预览','Pause preview') : busyText('模型预览','Preview model'));
-    setReplayDisabled($('teach-preview-time'),running || blocked || !!selected?.draft && selected.compatible===false);
+    setReplayDisabled($('teach-preview-time'),previewLocked || blocked || !!selected?.draft && selected.compatible===false);
     if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = previewUnavailable; }
     if (source) {
         const geometry = teachViewRoute()==='geometry-repeat', previous = source.value;
-        setReplayDisabled(source,running || !selected);
+        setReplayDisabled(source,previewLocked || !selected);
         source.value = geometry && teachViewSource==='generated' && state.geometryPreviewKind==='withdraw' ? 'withdraw' : teachViewSource;
         setReplayDisabled(source.options[0],selected?.unsaved);
         const locked = geometry && !(selected && state.geometryContactReady && replaySourceMatches('contact_first', selected));
@@ -8522,7 +8529,7 @@ function refreshTeachPhase(status) {
     const phase=({playing:tx('正在回放','Playing'),recording:tx('正在录制','Recording'),failed:tx('任务失败','Failed')})[status?.phase];
     const badge=selected?.draft ? tx('草稿','Draft') : selected?.unsaved ? tx('未保存','Unsaved')
         : !selected ? '' : teachRecordLoaded(selected,status) ? tx('已载入','Loaded') : tx('已保存','Saved');
-    setReplayText('teach-replay-phase',replayPendingReason() || (status?.phase==='recording' ? '' : phase || badge));
+    setReplayText('teach-replay-phase',state.teachReviewing ? badge : replayPendingReason() || (status?.phase==='recording' ? '' : phase || badge));
     if(status?.phase==='recording') setReplayText('teach-caption',Number(status.duration_s||0).toFixed(3)+' s　·　'+(status.samples||0)+' '+tx('点','samples'));
 }
 function teachReplayPanelHtml() {
@@ -8669,15 +8676,14 @@ function refreshTeachConfirmation() {
     setReplayDisabled(start,!$('teach-released').checked || !!problem);
 }
 async function teachSafetyConfirm(direction) {
-    if (graphicsAvailabilityProblem(true)) return;
-    const dialog=$('confirm-dialog');if(!dialog||dialog.open)return;
-    const problem=replayInputProblem(direction);
-    if(problem)return toast(problem,true);
-    const startProblem = replayStartProblem(direction);
-    if(startProblem)return toast(startProblem,true);
+    const dialog=$('confirm-dialog');
+    if (!dialog || dialog.open) return;
+    // Loading invalidates the old ghost. Only the new device plan and its
+    // freshly drawn pose can authorize review, checked together below.
     invalidateTeachPlayback();
     const previous = teachReviewedPlan, cursor = state.teachPreviewFraction, context = teachViewContext(direction);
     const previousSource=teachViewSource;
+    if (!context.execution) return;
     let reviewed;
     try {
         reviewed = await prepareTeachPlan(context);
@@ -8997,10 +9003,11 @@ function wireTeachRate() {
     const retry=$('teach-retry-rate');
     retry.onclick=()=>commit(retry.dataset.rate);
 }
-async function loadTeachSelection() {
+async function loadTeachSelection(review = null) {
     const selected=activeTrajectoryRecord(), epoch=state.workbenchEpoch, revision=teachSelectionRequest;
+    const controls=teachControls(state.telemetry?.teach_replay || state.teachRuntime);
     if (!workbenchConnected() || !selected?.id || selected.draft || selected.compatible===false ||
-        modelCalibrationActive() || teachControls(state.telemetry?.teach_replay || state.teachRuntime).busy) return false;
+        modelCalibrationActive() || (review ? controls.sessionBusy : controls.busy)) return false;
     const id=selected.id;
     invalidateTeachPlayback();
     discardTeachPlan();
@@ -9008,25 +9015,47 @@ async function loadTeachSelection() {
     if (epoch!==state.workbenchEpoch || revision!==teachSelectionRequest || teachViewRoute()!=='replay' ||
         activeTrajectoryRecord()?.id!==id || !workbenchConnected()) return false;
     if (result.loaded_id!==id || result.source_kind!=='general' ||
-        (selected.content_revision && result.content_revision!==selected.content_revision))
+        (selected.content_revision && result.content_revision!==selected.content_revision) ||
+        activeTrajectoryRecord()?.content_revision!==selected.content_revision)
         throw new Error(busyText('载入的轨迹版本已变化，请刷新轨迹库后重新选择','Trajectory version changed, refresh the library and reselect'));
     bindReplaySource(result,'general',id);
     state.teachRuntime=result;
     if (state.telemetry) state.telemetry.teach_replay=result;
-    teachViewSource='generated';
-    state.teachPosePreview=null;
-    teachViewError('');
-    refreshTeachReplayPanel();
+    if (review) {
+        refreshTeachPhase(result);
+        refreshReplayActions();
+    } else {
+        teachViewSource='generated';
+        state.teachPosePreview=null;
+        teachViewError('');
+        refreshTeachReplayPanel();
+    }
     return true;
 }
 async function reviewTeachSelection(direction) {
     const record=activeTrajectoryRecord(), status=state.telemetry?.teach_replay || state.teachRuntime;
-    if (replayStartProblem(direction,true)) return;
-    if (!teachRecordLoaded(record,status)) {
-        if (!canLoadForReplay(record,status) || !await blockingOperation(busyText('正在载入轨迹','Loading trajectory'),loadTeachSelection)) return;
-        if (activeTrajectoryRecord()?.id!==record.id || !teachRecordLoaded(record,state.teachRuntime)) return;
+    const dialog=$('confirm-dialog');
+    if (state.blockingBusy || state.teachReviewing || !dialog || dialog.open || replayStartProblem(direction,true)) return;
+    const owner=state, review={direction};
+    owner.teachReviewing=review;
+    try {
+        refreshReplayActions();
+        refreshTeachViewControls();
+        if (!teachRecordLoaded(record,status)) {
+            if (!canLoadForReplay(record,status) || !await loadTeachSelection(review)) return;
+            if (owner!==state || owner.teachReviewing!==review || !teachRecordLoaded(record,state.teachRuntime)) return;
+        }
+        await teachSafetyConfirm(direction);
+    } finally {
+        if (owner.teachReviewing===review) {
+            owner.teachReviewing=null;
+            if (state===owner && teachViewRoute()==='replay') {
+                refreshTeachPhase(state.telemetry?.teach_replay || state.teachRuntime);
+                refreshReplayActions();
+                refreshTeachViewControls();
+            }
+        }
     }
-    return teachSafetyConfirm(direction);
 }
 function wireTeachReplay() {
     if (state.page !== 'workbench' || state.workbenchTab !== 'replay') return;
@@ -9303,7 +9332,7 @@ function synchronizeWorkbenchSession(session) {
         if(!running) state.modelReloadPending=false;
         state.teachReplayBehavior=null; state.geometryReplayBehavior=null; state.teachPreviewDirection=null;
         state.replaySource=null; state.teachLoadedId=''; state.geometryLoadedId=''; state.geometryContactReady=false;
-        state.replayStarting=null; discardTeachPlan(false);
+        state.replayStarting=null; state.teachReviewing=null; discardTeachPlan(false);
         state.ghostRequestKey='';
         ghostGeneration++;
         modelView?.clearGhostPose?.();
@@ -12481,8 +12510,9 @@ async function workbenchCommand(action) {
     const methods = { activate: 'activate', park: 'park', deactivate: 'deactivate', hold: 'hold', rigid_hold: state.telemetry?.robot_state === 'FAULT' ? 'fault_rigid' : 'hold', clear_fault: 'clear_fault', fault_drag_recovery: 'fault_drag_recovery', fault_rigid: 'fault_rigid' };
     const method = methods[action];
     if (!method) throw new Error('unknown workspace action');
-    if (['hold','deactivate'].includes(method) && (teachPreparation?.execution || teachReviewedPlan?.execution || state.replayStarting)) {
-        invalidateTeachPlayback(); discardTeachPlan(false); state.replayStarting=null;
+    if (['hold','deactivate'].includes(method) && (state.teachReviewing || teachPreparation?.execution || teachReviewedPlan?.execution || state.replayStarting)) {
+        invalidateTeachPlayback(); discardTeachPlan(false); state.replayStarting=null; state.teachReviewing=null;
+        refreshReplayActions();
     }
     state.commandState = 'submitting';
     try {
