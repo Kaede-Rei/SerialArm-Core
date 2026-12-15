@@ -8498,12 +8498,37 @@ async function teachNative(method, params = {}) {
     if (result && typeof result === 'object') { state.teachRuntime = result; if (state.telemetry) state.telemetry.teach_replay = result; }
     return result;
 }
-function teachNameDialog(title, initial, handler) {
+function teachNameDialog(title, initial, handler, {rename=false, action=''}={}) {
     const dialog = $('confirm-dialog'); if (!dialog || dialog.open) return;
-    const tx = (zh, en) => busyText(zh, en);
-    dialog.innerHTML = `<h3>${esc(title)}</h3><label>${tx('轨迹名称', 'Trajectory name')}<input id="teach-name-input" maxlength="80" value="${esc(initial || '')}"></label><p class="hint">${tx('轨迹保存在当前 Profile 的 .serialarm/teach-replay/轨迹名-时间戳 目录', 'Saved under this Profile: .serialarm/teach-replay/name-timestamp')}</p><div class="actions"><button id="teach-name-cancel" class="button">${tx('取消', 'Cancel')}</button><button id="teach-name-okay" class="button primary">${tx('确认', 'Confirm')}</button></div>`;
-    showWorkspaceDialog(dialog); $('teach-name-cancel').onclick = () => dialog.close();
-    $('teach-name-okay').onclick = () => { const name = $('teach-name-input').value.trim(); if (!name) return; dialog.close(); blockingOperation(busyText('正在保存轨迹', 'Saving trajectory'), () => handler(name)); };
+    const label = action || (rename ? busyText('保存名称','Save name') : busyText('保存轨迹','Save trajectory'));
+    dialog.innerHTML = `<h3>${esc(title)}</h3>
+        <form class="teach-name-form">
+            <label for="teach-name-input">${busyText('轨迹名称','Trajectory name')}</label>
+            <input id="teach-name-input" maxlength="80" required autofocus autocomplete="off" value="${esc(initial || '')}">
+            ${rename ? '' : `<p class="hint">${busyText('保存到当前 Profile 的轨迹库','Save to the current profile library')} <code>.serialarm/teach-replay</code></p>`}
+            <div class="actions">
+                <button type="button" id="teach-name-cancel" class="button">${t('cancel')}</button>
+                <button type="submit" id="teach-name-okay" class="button primary">${esc(label)}</button>
+            </div>
+        </form>`;
+    const input=$('teach-name-input'), submit=$('teach-name-okay');
+    let composing=false;
+    input.addEventListener('compositionstart',()=>{ composing=true; });
+    input.addEventListener('compositionend',()=>{ composing=false; });
+    input.onkeydown=event=>{ if (event.key==='Enter' && (event.isComposing || composing)) event.preventDefault(); };
+    input.oninput=()=>{ submit.disabled=!input.value.trim() || (rename && input.value.trim()===initial); };
+    input.oninput();
+    $('teach-name-cancel').onclick=()=>dialog.close();
+    input.form.onsubmit=event=>{
+        event.preventDefault();
+        const name=input.value.trim();
+        if (!dialog.open || composing || submit.disabled || !name) return;
+        submit.disabled=true;
+        dialog.close();
+        blockingOperation(busyText('正在保存轨迹','Saving trajectory'),()=>handler(name));
+    };
+    showWorkspaceDialog(dialog);
+    if (initial) input.select();
 }
 async function teachSafetyConfirm(direction) {
     if (graphicsAvailabilityProblem(true)) return;
@@ -8835,7 +8860,7 @@ function wireTeachReplay() {
             if (epoch !== state.workbenchEpoch) return;
             await refreshTeachTrajectories();
             refreshTeachReplayPanel();
-        });
+        },{rename:true});
     });
     call('teach-import', () => operation(async () => { const source = await api.selectTrajectory(); if (!source) return; await blockingOperation(busyText('正在导入示教轨迹', 'Importing trajectory'), async () => { const r = await api.request('trajectory_import', { config: state.config, source }); await refreshTeachTrajectories(); teachCompositionState().editing=false; state.teachSelectedId = r.id; state.teachLoadedId = ''; state.teachPosePreview=null;state.teachPreviewFraction=0;state.teachLastFilePath = r.directory || ''; refreshTeachReplayPanel();await loadTeachPosePreview(0); }); }));
     call('teach-export', () => artifactExport($('teach-export'), async () => { const r = await api.request('trajectory_export', { config: state.config, id: state.teachSelectedId }); state.teachLastFilePath = r.path || ''; toast(busyText('轨迹已导出','Trajectory exported'),false,r.path); refreshTeachReplayPanel(); }));

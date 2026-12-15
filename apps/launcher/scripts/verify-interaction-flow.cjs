@@ -216,6 +216,16 @@ async function verify(){
     state.teachSelectedId='';state.telemetry.teach_replay=phase('','general');bindReplaySource(state.telemetry.teach_replay,'general');
     render();await tick();
     assert(teachViewContext().execution==='general'&&teachControls(state.telemetry.teach_replay).canSave,'Unsaved ordinary teaching can prepare and save');
+    let savedName='';
+    teachNameDialog('保存示教轨迹','',async name=>{savedName=name;});
+    const input=$('teach-name-input'),save=$('teach-name-okay');
+    assert(save.disabled&&input===document.activeElement&&input.getBoundingClientRect().top>input.labels[0].getBoundingClientRect().bottom,'Save name has a separate label and focused field');
+    input.value='   ';input.dispatchEvent(new Event('input'));assert(save.disabled,'Empty names stay disabled');
+    input.value='  测试  ';input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new CompositionEvent('compositionstart'));input.form.requestSubmit();
+    assert(!savedName&&$('confirm-dialog').open,'IME candidate selection cannot submit a name');
+    input.dispatchEvent(new CompositionEvent('compositionend'));input.form.requestSubmit();await tick();
+    assert(savedName==='测试'&&!$('confirm-dialog').open,'Name saves trimmed once ready');
     const motion=state.telemetry.motion;
     state.telemetry.motion={state:'running'};refreshTeachEndpointState();
     assert($('teach-play').disabled && $('teach-start-reason').textContent.includes('等待机械臂稳定到位'),'A pending point move cannot start replay');

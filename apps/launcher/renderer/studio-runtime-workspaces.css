@@ -387,6 +387,13 @@
   #page .teach-replay-panel .teach-arrival-settings .row { grid-template-columns:minmax(0,1fr); }
 }
 #page .teach-arrival-settings[open] > .hint { overflow-wrap:anywhere; }
+.studio-dialog:has(.teach-name-form) { width:min(440px,calc(100vw - 40px)); scrollbar-gutter:auto; }
+.studio-dialog .teach-name-form { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+.studio-dialog .teach-name-form label { font-size:14px; font-weight:500; }
+.studio-dialog .teach-name-form input { box-sizing:border-box; min-width:0; width:100%; min-height:36px; padding:7px 11px; }
+.studio-dialog .teach-name-form .hint { margin:0; color:var(--muted); font-size:12px; line-height:1.6; }
+.studio-dialog .teach-name-form code { display:inline-block; max-width:100%; overflow-wrap:anywhere; }
+.studio-dialog .teach-name-form .actions { margin-top:12px; }
 .studio-dialog:has(.teach-event-fields) .teach-event-fields {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr)); gap:14px 16px;
 }
