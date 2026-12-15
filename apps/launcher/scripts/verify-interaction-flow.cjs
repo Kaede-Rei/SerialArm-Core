@@ -128,6 +128,7 @@ async function verify(){
  const tick=()=>new Promise(resolve=>setTimeout(resolve,20));
  api.request=async (method,p)=>{
     if(method==='geometry_repeat_load')return new Promise(resolve=>{finishLoad=()=>resolve(phase(p.id));});
+    if(method==='trajectory_load')return phase(p.id,'general');
     if(method==='trajectory_preview'){
       const frame={joint_names:names,positions:names.map(()=>p.id==='A'?.1:.2),model_preview_available:true,time_s:1,duration_s:2};
       if(p.id==='B' && !finishFrame)return new Promise(resolve=>{finishFrame=()=>resolve(frame);});
@@ -213,8 +214,20 @@ async function verify(){
       assert(refresh===document.activeElement&&camera===$('workbench-viewport'),'Local recovery keeps focus and viewport');
       status.phase='recording';updateWorkbenchLive();assert(controls.every(node=>node.disabled),'Recording locks all trajectory editors');
     }
+    status.phase='ready';state.teachLoadedId='';state.replaySource=null;
+    state.telemetry.write_enabled=true;state.telemetryReceivedAt=Date.now();refreshReplayActions();
+    assert(!$('teach-play').closest('details')&&!$('teach-play').disabled&&$('teach-play').textContent==='真机回放','Robot playback is a primary action outside settings');
+    const beforeLoad=sent.length;
+    $('teach-play').click();await tick();
+    assert($('confirm-dialog').open&&state.teachLoadedId==='A'&&sent.length===beforeLoad&&$('teach-confirm-start').disabled,'Saved trajectory loads into a single review without motion');
+    $('teach-confirm-cancel').click();await tick();
+    assert(sent.length===beforeLoad,'Cancelling review cannot send motion');
+    state.telemetry.write_enabled=false;refreshReplayActions();
+    assert($('teach-play').textContent==='模拟回放','Write-disabled sessions explicitly label simulation');
     state.teachSelectedId='';state.telemetry.teach_replay=phase('','general');bindReplaySource(state.telemetry.teach_replay,'general');
     render();await tick();
+    state.telemetryReceivedAt=Date.now();refreshReplayActions();
+    assert(!$('teach-play').hidden&&!$('teach-play').disabled&&$('teach-preview-toggle').textContent==='模型预览','Unsaved recording has distinct model and execution buttons');
     assert(teachViewContext().execution==='general'&&teachControls(state.telemetry.teach_replay).canSave,'Unsaved ordinary teaching can prepare and save');
     let savedName='';
     teachNameDialog('保存示教轨迹','',async name=>{savedName=name;});
@@ -244,10 +257,15 @@ async function verify(){
     state.telemetryReceivedAt=Date.now();
     assert(replayMayStart(), 'Fresh unsaved playback available '+replayStartProblem());
     document.querySelector('[data-workspace-preview]').open=true;
-    await teachSafetyConfirm(current.direction);
-    assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed');
-    $('teach-released').click();$('teach-confirm-start').click();await tick();
-    assert(sent.at(-1)?.id===''&&sent.at(-1)?.plan_id===plan.plan_id,'Unsaved recording submits its own verified plan');
+    refreshReplayActions();
+    assert(!$('teach-play').disabled,'Execution button unlocks on fresh telemetry');
+    $('teach-play').click();await tick();
+    assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed '+JSON.stringify([$('confirm-dialog').open,plan.options.rate,replayStartProblem(),$('confirm-dialog').innerText.slice(0,160)]));
+    state.telemetryReceivedAt=Date.now();
+    $('teach-released').click();
+    assert(!$('teach-confirm-start').disabled,'Current review and fresh telemetry enable confirmed execution '+replayStartProblem());
+    $('teach-confirm-start').click();await tick();
+    assert(sent.at(-1)?.id===''&&sent.at(-1)?.plan_id===plan.plan_id,'Unsaved recording submits its own verified plan '+JSON.stringify(sent.at(-1)));
     state.telemetry.teach_replay=phase('','general');
     state.session.replay_unknown=true;refreshReplayActions();
     assert($('teach-play').disabled&&$('teach-start-reason').textContent.includes('未知'),'Unknown admission blocks duplicate starts');
