@@ -237,8 +237,8 @@
 }
 #page .studio-page-context .workspace-operation-panel { container:robot-actions / inline-size }
 #page .studio-page-context .robot-operation-bar {
-    /* The two rows share the middle track so each button group can use it */
-    grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);
+    /* Size the state to its label, leaving the middle track for both button groups */
+    grid-template-columns:fit-content(30%) minmax(0,1fr) 32%;
     grid-template-areas:"state power power" "recovery recovery guidance";
     background:var(--paper); border-radius:10px; box-shadow:var(--card-shadow);
     padding:10px 14px; gap:8px 16px;
@@ -247,7 +247,8 @@
 #page .studio-page-context .robot-operation-bar .button { padding:5px 10px; min-height:32px; font-size:13px }
 #page .studio-page-context .robot-operation-state { flex-wrap:wrap; gap:8px; padding:0 }
 #page .studio-page-context #control-task-state { color:var(--text); font:500 13px/1.6 var(--studio-mono-font) }
-#page .studio-page-context .robot-operation-guidance .hint { margin:0; font-size:12px; line-height:1.6 }
+#page .studio-page-context .robot-operation-guidance .hint { margin:0; font-size:12px; line-height:1.6; text-wrap:balance }
+#page .studio-page-context #control-operation-next:has(> #control-operation-configure[hidden]) { display:none }
 #page .studio-page-context .robot-operation-recovery { padding:0; border:0 }
 /* Keep recovery actions together when there is no guidance or the dock narrows */
 #page .studio-page-context .robot-operation-bar:has(#control-operation-hint:empty):has(#control-operation-configure[hidden]) .robot-operation-recovery { grid-column:1/-1 }

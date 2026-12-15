@@ -176,6 +176,12 @@ app.whenReady().then(async()=>{
   assert(gainCard.querySelector('.gain-source-bar').getBoundingClientRect().bottom-startButton.getBoundingClientRect().bottom>=12,'Calibration actions have breathing room above the next divider');
   const controls=document.querySelector('.studio-page-context .workspace-operation-panel');
   controls.style.width='646px';
+  const guidance=$('control-operation-hint');
+  guidance.textContent='尚未读取当前路径的停放配置';
+  $('control-operation-configure').hidden=true;
+  const hintText=document.createRange();
+  hintText.selectNodeContents(guidance);
+  assert(hintText.getClientRects().length===1,'A short parking hint stays on one line beside the recovery actions');
   const compactRows=['.robot-operation-main','.robot-operation-recovery'].map(selector=>
    new Set([...controls.querySelectorAll(selector+' button')].filter(n=>n.offsetWidth).map(n=>n.offsetTop)).size);
   assert(compactRows.every(rows=>rows===1),'Power and recovery each stay on one row beside the model dock');
