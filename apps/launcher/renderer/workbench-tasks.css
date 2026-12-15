@@ -235,7 +235,11 @@
     grid-column:1/-1; min-width:0; margin:0; padding:0;
     border:0; border-radius:0; background:transparent; backdrop-filter:none;
 }
+#page .studio-page-context .workspace-operation-panel { container:robot-actions / inline-size }
 #page .studio-page-context .robot-operation-bar {
+    /* The two rows share the middle track so each button group can use it */
+    grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);
+    grid-template-areas:"state power power" "recovery recovery guidance";
     background:var(--paper); border-radius:10px; box-shadow:var(--card-shadow);
     padding:10px 14px; gap:8px 16px;
 }
@@ -245,6 +249,19 @@
 #page .studio-page-context #control-task-state { color:var(--text); font:500 13px/1.6 var(--studio-mono-font) }
 #page .studio-page-context .robot-operation-guidance .hint { margin:0; font-size:12px; line-height:1.6 }
 #page .studio-page-context .robot-operation-recovery { padding:0; border:0 }
+/* Keep recovery actions together when there is no guidance or the dock narrows */
+#page .studio-page-context .robot-operation-bar:has(#control-operation-hint:empty):has(#control-operation-configure[hidden]) .robot-operation-recovery { grid-column:1/-1 }
+#page .studio-page-context .robot-operation-guidance:has(#control-operation-hint:empty):has(#control-operation-configure[hidden]) { display:none }
+@container robot-actions (max-width:620px) {
+    #page .studio-page-context .robot-operation-bar {
+        grid-template-areas:"state power" "recovery recovery";
+        grid-template-columns:auto minmax(0,1fr); gap:6px 10px;
+    }
+    #page .studio-page-context .robot-operation-guidance { grid-area:auto / 1 / auto / -1; justify-self:start; text-align:start; flex-wrap:wrap }
+    #page .studio-page-context .robot-operation-bar .button { white-space:normal }
+}
+#page .calibration-alignment-panel .workspace-table :is(th,td) { padding:9px 8px; font-size:13px }
+#page .calibration-alignment-panel .workspace-table thead th { white-space:normal; overflow-wrap:normal; word-break:normal; line-height:1.5; text-wrap:balance }
 #page .studio-page-context:has(#workbench-session-details:not([hidden])) .workspace-status > div:has([data-status-field=connection],[data-status-field=behavior]) { order:-1 }
 #page.studio-page > .studio-page-context[data-session-moving] {
     --session-progress:clamp(0, (var(--session-height) - var(--session-closed)) / max(1px, var(--session-open) - var(--session-closed)), 1);
@@ -283,7 +300,6 @@
     #page .studio-page-context .robot-operation-bar .button { font-size:12px; padding-inline:8px; min-height:30px }
 }
 @media(max-width:1080px) {
-    #page .studio-page-context .robot-operation-bar { grid-template-columns:auto minmax(0,1fr); gap:6px 10px }
     #page .studio-page-context .workspace-status { gap:4px 12px }
 }
 

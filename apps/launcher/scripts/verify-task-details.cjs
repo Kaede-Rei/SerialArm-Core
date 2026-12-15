@@ -174,6 +174,14 @@ app.whenReady().then(async()=>{
   assert(gainHeader.getBoundingClientRect().top-gainCard.getBoundingClientRect().top>=16,'After alignment the gain heading clears the top divider');
   assert(currentRecord.textContent.includes(longId)&&!gainHeader.textContent.includes(longId)&&gainHeader.querySelector('.task-record-toolbar'),'The actual imported reference sits next to its actions, leaving the header for title, phase and browsing');
   assert(gainCard.querySelector('.gain-source-bar').getBoundingClientRect().bottom-startButton.getBoundingClientRect().bottom>=12,'Calibration actions have breathing room above the next divider');
+  const controls=document.querySelector('.studio-page-context .workspace-operation-panel');
+  controls.style.width='646px';
+  const compactRows=['.robot-operation-main','.robot-operation-recovery'].map(selector=>
+   new Set([...controls.querySelectorAll(selector+' button')].filter(n=>n.offsetWidth).map(n=>n.offsetTop)).size);
+  assert(compactRows.every(rows=>rows===1),'Power and recovery each stay on one row beside the model dock');
+  controls.style.width='480px';
+  assert(controls.scrollWidth<=controls.clientWidth+1,'Narrow robot controls keep guidance inside the panel');
+  controls.style.removeProperty('width');
   gainCard.style.width='298px';
   assert(currentRecord.scrollWidth<=currentRecord.clientWidth+1&&startButton.getBoundingClientRect().top>currentRecord.getBoundingClientRect().bottom,'Narrow panels wrap the full ID above the actions without overflow');
   state.session={state:'idle'};state.telemetry.model_calibration={phase:'idle'};render();

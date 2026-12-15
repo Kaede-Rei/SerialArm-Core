@@ -90,12 +90,7 @@
   #page .studio-workspace-task .control-workspace .control-settings { grid-column:1/-1; margin:0; }
 }
 
-/* With no guidance, give the hold and recovery controls the entire second row. */
 #page:has(.teach-replay-panel) .studio-page-context .workspace-status { gap:5px 12px; }
-#page:has(.teach-replay-panel) .robot-operation-bar:has(#control-operation-hint:empty):has(#control-operation-configure[hidden]) {
-  grid-template-areas:"state power" "recovery recovery";
-}
-#page:has(.teach-replay-panel) .robot-operation-guidance:has(#control-operation-hint:empty):has(#control-operation-configure[hidden]) { display:none; }
 
 /* Keep the selected trajectory and its preview together at every dock width. */
 #page .teach-replay-panel { display:grid; grid-template-columns:minmax(0,1fr); gap:14px; align-items:start; font-variant-numeric:tabular-nums; }
