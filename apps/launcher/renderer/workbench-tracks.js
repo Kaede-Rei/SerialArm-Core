@@ -70,7 +70,7 @@ window.workbenchTracks = (() => {
                 if(!current()||generation!==request)return;
                 records=(Array.isArray(data)?data:data.items||[]).filter(item=>item?.id&&typeof item.name==='string');
                 if(search){search.disabled=false;list();return;}
-                if(!records.length){note(tx('尚无可预览的轨迹，请先在录制与回放中保存轨迹','Save a trajectory in Record and replay first'));return;}
+                if(!records.length){note(tx('尚无可预览的轨迹，请先在「示教与回放」中保存一条轨迹','Save a trajectory in Record and replay first'));return;}
                 select.disabled=false;
                 for(const item of records)select.add(new Option(item.name+' · '+duration(item),item.id));
                 const id=selected?.key===key?selected.id:state.teachSelectedId;

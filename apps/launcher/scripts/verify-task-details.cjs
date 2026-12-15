@@ -100,9 +100,13 @@ app.whenReady().then(async()=>{
  idimInput.value='/offline/independent';document.querySelector('#idim-workflow [data-task-stage=fit]').click();document.querySelector('#idim-workflow [data-task-stage=validation]').click();
  assert(document.getElementById('idim-validation')===idimInput&&idimInput.value==='/offline/independent','IDIM phase navigation preserves settings');
  assert(document.querySelector('#idim-workflow [data-task-panel=data] [data-studio-route="calibration:gravity"]')&&!document.querySelector('#idim-workflow [data-studio-route="calibration:teaching"]'),'Full dynamics links back to measured data, never just a taught path');
- state.idimAudit={phases:{static_forward:41,static_reverse:20,friction_forward_fast:0},warnings:['friction_forward_fast'],acquisition_complete:false};
+ state.idimAudit={phases:{static_forward:41,static_reverse:20,friction_forward_fast:0},warnings:['缺少双向静态/双向双速度阶段: friction_forward_fast'],acquisition_complete:false};
  const auditNode=document.createElement('div');auditNode.innerHTML=idimAuditHtml();
  assert(auditNode.querySelectorAll('tbody td').length===6&&auditNode.textContent.includes('41')&&auditNode.textContent.includes('不足')&&!auditNode.textContent.includes('friction_forward_fast'),'Audit distinguishes missing and measured frames per direction and names stages in the current language');
+ assert(auditNode.textContent.includes('高速正向摩擦采集')&&!auditNode.textContent.includes('双向双速度'),'A missing pass names its speed and direction');
+ const reportNode=document.createElement('div');
+ reportNode.innerHTML=idimResultHtml({input_checks:{motion_phase_coverage:false},blocking_reasons:['纯重力项未证明改善: insufficient_heldout_poses','缺少另一个独立验证会话']});
+ assert(reportNode.textContent.includes('至少需要两组')&&reportNode.textContent.includes('独立验证')&&!/heldout_poses|motion_phase_coverage/.test(reportNode.textContent),'Offline checks explain missing validation data without solver identifiers');
  state.idimAudit=null;
  const initialRequest=api.request;
  const lookups=[];
@@ -167,7 +171,7 @@ app.whenReady().then(async()=>{
   assert(recordRequests.length===1,'Confirming IME composition does not launch a search');
   search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
   await new Promise(resolve=>setTimeout(resolve,60));
-  assert(recordRequests.length===2&&recordRequests[1].query==='零件'&&gainHistory().querySelector('.task-record-empty')?.textContent.includes('没有符合关键词'),'Enter searches and distinguishes an unmatched query from an empty library');
+  assert(recordRequests.length===2&&recordRequests[1].query==='零件'&&gainHistory().querySelector('.task-record-empty')?.textContent.includes('换个关键词或清空搜索内容'),'Enter searches and distinguishes an unmatched query from an empty library');
   const backToGain=gainHistory().querySelector('.workspace-section-head .task-record-toolbar > button:not([hidden])');
   assert(backToGain?.getClientRects().length,'The back action sits inside the record heading');
   backToGain.click();

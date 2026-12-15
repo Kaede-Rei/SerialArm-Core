@@ -21,9 +21,9 @@ const words = {
     calibrationNav: ['控制整定与模型标定', 'Control tuning & model calibration'], calibrationTitle: ['控制整定与模型标定', 'Control tuning & model calibration'], calibrationDesc: ['重力补偿验证、拖拽示教、执行器增益自动标定与模型辨识', 'Gravity verification, teaching, automatic actuator gain calibration and model identification'],
     parametersNav: ['参数配置', 'Parameter configuration'], adapterNav: ['启动适配层', 'Start adapters'], connectionDiagNav: ['连接与诊断', 'Connection & diagnostics'], monitorTab: ['运行监视', 'Live monitor'],
     controlTab: ['控制', 'Control'], replayTab: ['示教回放', 'Teach & replay'], tuningTab: ['响应整定', 'Response tuning'], calibrationTab: ['标定', 'Calibration'], runtimeDiagTab: ['诊断', 'Diagnostics'], startWorkbench: ['连接工作台', 'Connect workspace'], stopWorkbench: ['断开工作台', 'Disconnect workspace'], activateRobot: ['使能', 'Activate'], deactivateRobot: ['立即失能', 'Immediate disable'], holdRobot: ['当前位置保持', 'Hold current'], parkRobot: ['停放并失能', 'Park, then disable'], clearFault: ['清除故障', 'Clear fault'], dragRecovery: ['拖拽恢复', 'Drag recovery'], rigidRecovery: ['返回刚性保持', 'Return rigid hold'], apply: ['应用', 'Apply'], reset: ['重置', 'Reset'], previewSave: ['预览保存差异', 'Preview save diff'], saveConfig: ['确认保存', 'Save confirmed changes'], exportData: ['导出会话数据', 'Export session data'], actual: ['实际', 'Actual'], target: ['目标', 'Target'], delta: ['相对增量', 'Relative delta'], speedScale: ['速度比例', 'Speed scale'], executeAbsolute: ['执行绝对目标', 'Execute absolute target'], executeRelative: ['执行相对目标', 'Execute relative target'], observerMode: ['Observer 模式', 'Observer mode'], staticCalibration: ['静态残差标定', 'Static residual calibration'], staticValidation: ['独立静态验证', 'Independent static validation'], frictionCalibration: ['双向摩擦标定', 'Bidirectional friction calibration'], capturePose: ['采集当前姿态', 'Capture current pose'], finishFit: ['完成拟合', 'Finish fit'], cancelTask: ['取消任务', 'Cancel task'], startRecording: ['开始示教记录', 'Start demonstration'], stopRecording: ['结束示教记录', 'Stop demonstration'], startReplay: ['确认安全并开始回放', 'Confirm safety & replay'], feedbackAge: ['距最近反馈', 'Time since feedback'], commandState: ['命令状态', 'Command state'],
-    modelCalibration: ['重力模型校正', 'Gravity model calibration'], modelCalibrationDesc: ['示教后采集双向静态与双向双速度数据，保存后统一离线分析与审核', 'Capture bidirectional static and two-speed motion data, then identify and review offline'], modelCalibrationStart: ['开始拖动示教', 'Start demonstration'], modelCalibrationStopTeach: ['结束示教', 'Stop demonstration'], modelCalibrationConfirmReplay: ['确认松手并开始自动回放', 'Confirm release and start replay'], pauseTask: ['暂停', 'Pause'], resumeTask: ['继续', 'Resume'], applyCandidate: ['应用候选重力', 'Apply candidate gravity'], restoreCandidate: ['恢复校正前运行配置', 'Restore pre-calibration runtime configuration'], saveCandidate: ['保存候选', 'Save candidate'], exportCandidate: ['导出候选 URDF', 'Export candidate URDF'], loadRecord: ['加载任务记录', 'Load task record'], recomputeRecord: ['离线重算', 'Recompute offline'],
+    modelCalibration: ['重力模型校正', 'Gravity model calibration'], modelCalibrationDesc: ['示教后沿轨迹往返采集静止、慢速和快速运动数据，保存后可离线分析', 'Capture bidirectional static and two-speed motion data, then identify and review offline'], modelCalibrationStart: ['开始拖动示教', 'Start demonstration'], modelCalibrationStopTeach: ['结束示教', 'Stop demonstration'], modelCalibrationConfirmReplay: ['确认松手并开始自动回放', 'Confirm release and start replay'], pauseTask: ['暂停', 'Pause'], resumeTask: ['继续', 'Resume'], applyCandidate: ['应用候选重力', 'Apply candidate gravity'], restoreCandidate: ['恢复校正前运行配置', 'Restore pre-calibration runtime configuration'], saveCandidate: ['保存候选', 'Save candidate'], exportCandidate: ['导出候选 URDF', 'Export candidate URDF'], loadRecord: ['加载任务记录', 'Load task record'], recomputeRecord: ['离线重算', 'Recompute offline'],
     impedanceMode: ['阻抗模式', 'Impedance mode'], modelFeedforward: ['模型前馈', 'Model feedforward'], jointCommand: ['关节命令', 'Joint command'], joint: ['关节', 'Joint'], admittanceParameters: ['导纳 M / D / K', 'Admittance M / D / K'], gravityScale: ['重力补偿比例', 'Gravity scale'], noChanges: ['没有变化', 'No changes'],
-    sourceLive: ['在线会话', 'Live session'], sourceOffline: ['离线记录', 'Offline record'], sourceWaiting: ['离线', 'Offline'], poseBudget: ['姿态数量上限', 'Pose budget'], validationFraction: ['留出验证比例', 'Validation fraction'], regularizationStrength: ['正则化起点（按姿态自动交叉验证）', 'Regularization baseline (pose-group CV)'], svdRelativeThreshold: ['SVD 相对阈值', 'SVD relative threshold'], minimumInformationScore: ['最小信息量', 'Minimum information score'], taskIdentifier: ['任务标识', 'Task identifier'], progressLabel: ['任务进度', 'Progress'], trajectorySamples: ['轨迹采样点', 'Trajectory samples'], trainingValidationGroups: ['训练 / 留出姿态组', 'Training / validation groups'], validStaticSamples: ['有效静态样本', 'Valid static samples'], acceptedDroppedFrames: ['已接收 / 丢弃原始帧', 'Accepted / dropped raw frames'],
+    sourceLive: ['在线会话', 'Live session'], sourceOffline: ['离线记录', 'Offline record'], sourceWaiting: ['离线', 'Offline'], poseBudget: ['姿态数量上限', 'Pose budget'], validationFraction: ['预留作验证的姿态比例', 'Validation fraction'], regularizationStrength: ['正则化起点（按姿态自动交叉验证）', 'Regularization baseline (pose-group CV)'], svdRelativeThreshold: ['SVD 相对阈值', 'SVD relative threshold'], minimumInformationScore: ['最小信息量', 'Minimum information score'], taskIdentifier: ['任务标识', 'Task identifier'], progressLabel: ['任务进度', 'Progress'], trajectorySamples: ['轨迹采样点', 'Trajectory samples'], trainingValidationGroups: ['训练 / 留出姿态组', 'Training / validation groups'], validStaticSamples: ['有效静态样本', 'Valid static samples'], acceptedDroppedFrames: ['已接收 / 丢弃原始帧', 'Accepted / dropped raw frames'],
     currentUrdfRms: ['原模型 RMS', 'Source model RMS'], currentScaleRms: ['当前 gravity_scale RMS', 'Current gravity_scale RMS'], candidateRms: ['候选 RMS', 'Candidate RMS'], candidateP99: ['候选 P99', 'Candidate P99'], candidateMaximum: ['候选最大误差', 'Candidate maximum'], noiseRms: ['噪声 RMS', 'Noise RMS'], staticPassed: ['静态验证通过', 'Static validation passed'], staticFailed: ['静态验证未通过', 'Static validation failed'], frictionPassed: ['摩擦验证通过', 'Friction validation passed'], frictionFailed: ['摩擦验证未通过', 'Friction validation failed'], dynamicsNotIdentified: ['完整惯性参数尚未验证', 'Full inertial parameters not yet validated'], numericalRank: ['数值秩', 'Numerical rank'], candidateComparison: ['候选模型比较', 'Candidate model comparison'], candidateScope: ['静态重力校正　质心处惯量沿用原模型', 'Static gravity correction　source inertia-at-COM retained'], fixedMass: ['固定质量', 'Fixed mass'], currentCom: ['当前 COM', 'Current COM'], candidateCom: ['候选 COM', 'Candidate COM'], comOffset: ['偏移', 'Offset'], observableAxes: ['可观测轴', 'Observable axes'], restoreSavedConfig: ['恢复校正前保存配置', 'Restore configuration from before calibration save'], taskDirectory: ['任务目录', 'Task directory'], singleCalibrationTools: ['单项标定工具', 'Individual calibration tools'], staticCalibrationDesc: ['逐姿态采集并拟合静态残差', 'Capture poses and fit static residuals'], start: ['开始', 'Start'], startValidation: ['开始验证', 'Start validation'], taskType: ['任务类型', 'Task type'], taskPhase: ['任务阶段', 'Task phase'], errorLabel: ['错误', 'Error'], replayReadyHint: ['示教路径已冻结', 'Demonstration path is frozen'], samplePoints: ['采样姿态', 'Sampling poses'], replayRate: ['回放速度比例', 'Replay rate'], estimatedDuration: ['预计自动阶段', 'Estimated automatic stage'], durationLimit: ['任务上限', 'Task limit'], releaseSafetyHint: ['请检查机械臂路径、负载、线缆和周围空间，并完全松手后确认回放', 'Check the robot path, load, cables, and surrounding space, then fully release the robot before confirming replay'],
     telemetryTitle: ['实时遥测', 'Live telemetry'], frameTitle: ['坐标系', 'Frame'], dynamicsTitle: ['动力学', 'Dynamics'], jointActuatorTitle: ['关节 / 执行器', 'Joint / actuator'], onlineLabel: ['在线', 'Online'], enabledLabel: ['使能', 'Enabled'], positionLabel: ['位置', 'Position'], quaternionLabel: ['四元数 xyzw', 'Quaternion xyzw'], gravityLabel: ['重力项', 'Gravity'], gravityCompLabel: ['重力补偿', 'Gravity compensation'], coriolisLabel: ['科氏项', 'Coriolis'], inverseDynamicsLabel: ['逆动力学', 'Inverse dynamics'], actualTelemetry: ['实际状态　实时反馈', 'Actual state　live telemetry'], offlineWaiting: ['离线状态　等待工作台连接', 'Offline　waiting for workspace connection'], modelNotLoaded: ['模型尚未加载', 'Model is not loaded'], processing: ['正在处理', 'Processing...'], stopTeaching: ['结束示教', 'Stop demonstration'],
     modelLoad: ['加载模型', 'Load model'], modelReload: ['重新加载', 'Reload'], modelTree: ['模型树', 'Model tree'], modelViewport: ['模型视图', 'Model view'], modelInspector: ['参数检查器', 'Inspector'],
@@ -259,7 +259,7 @@ function describeRuntimeFault(snapshot) {
         const value=Number.isFinite(f.value)?(f.value*1000).toFixed(2):'?';
         const limit=Number.isFinite(f.limit)?(f.limit*1000).toFixed(2):'?';
         const received=f.feedback_age_source==='host_transport_receive';
-        const subject=received?(en?`${name || 'Joint'} host-received feedback age`:`${name || '关节'} 的主机接收距最近反馈`):
+        const subject=received?(en?`${name || 'Joint'} host-received feedback age`:`距主机上次收到 ${name || '关节'} 反馈已过`):
             (en?'State read interval (receive timestamp unavailable)':'状态读取间隔（缺少接收时间戳）');
         return {code:'STATE_TIMEOUT',category:'safety',
             message:en?`${subject} ${value} ms exceeds ${limit} ms`:`${subject} ${value} ms，超过 ${limit} ms 安全限制`,
@@ -482,7 +482,7 @@ function shell() {
     if ($('model-calibration-task-disable')) $('model-calibration-task-disable').onclick = () => calibrationTaskAction('deactivate');
     if ($('model-calibration-task-gains')) $('model-calibration-task-gains').onclick = () => operation(openGainLiveWindow);
     if ($('model-calibration-task-close')) $('model-calibration-task-close').onclick = dismissCalibrationTaskReview;
-    $('model-calibration-task-close')?.insertAdjacentHTML('beforebegin', `<button id="model-calibration-task-candidate" class="button" hidden>${busyText('查看已测候选','Review measured candidates')}</button>`);
+    $('model-calibration-task-close')?.insertAdjacentHTML('beforebegin', `<button id="model-calibration-task-candidate" class="button" hidden>${busyText('查看实测表现','View measurements')}</button>`);
     $('model-calibration-task-candidate').onclick = reviewCalibrationTaskCandidate;
     $('operation-safety-actions')?.addEventListener('cancel', event => event.preventDefault());
     if ($('operation-hold')) $('operation-hold').onclick = () => interruptParking('hold');
@@ -1541,8 +1541,8 @@ function commissioningPathTabs(commissioning,compact=false) {
     return `<nav class="${compact?'segmented':'commissioning-path-tabs'}" data-studio-subpage-nav="commissioning-path" aria-label="${label}">${tabs}</nav>`;
 }
 function commissioningPathHint() {
-    return profileSelectionLocked() ? busyText('请先断开会话再切换执行路径','Disconnect the session before switching paths')
-        : busyText('切换会保存到当前配置，下次连接生效','Switching saves this profile and takes effect on the next connection');
+    return profileSelectionLocked() ? busyText('请先断开工作台，再切换执行路径','Disconnect the session before switching paths')
+        : busyText('切换后自动保存，下次连接时生效','Switching saves this profile and takes effect on the next connection');
 }
 function commissioningPathSettings() {
     return setupActionHtml({page:'profile_setup',group:'execution'},busyText('配置执行路径','Configure execution path'));
@@ -4200,10 +4200,10 @@ function workbenchStatusValues() {
     const fault=reported&&!['NONE','OK'].includes(reported)?reported:x.robot_state==='FAULT'?busyText('故障','Fault'):'';
     return {
         connection:[busyText('连接','Connection'),connection,hardware?'ready':''],
-        source:[busyText('来源','Source'),offline?busyText('离线模拟','Offline simulation'):fresh?busyText('原生会话','Native session'):unread,''],
+        source:[busyText('来源','Source'),offline?busyText('离线模拟','Offline simulation'):fresh?busyText('本机控制器','Local controller'):unread,''],
         behavior:[fresh&&x.control_path?busyText('执行路径','Execution path'):busyText('配置路径','Configured path'),(fresh&&x.control_path||configured)?profileOptionLabel(fresh&&x.control_path?x.control_path:configured):unread,''],
         task:[busyText('交互模式','Interaction mode'),fresh&&x.impedance_mode?taskStateLabel(x.impedance_mode):unread,''],
-        age:[busyText('距最近反馈','Time since feedback'),Number.isFinite(age)?age.toFixed(0)+' ms':unread,Number.isFinite(age)&&!fresh?'warning':''],
+        age:[busyText('距上次反馈','Time since feedback'),Number.isFinite(age)?age.toFixed(0)+' ms':unread,Number.isFinite(age)&&!fresh?'warning':''],
         fault:[busyText('故障状态','Fault state'),fault||(fresh&&x.robot_state?busyText('无故障','No fault'):unread),fault?'error':''],
     };
 }
@@ -4267,9 +4267,9 @@ function workbenchTargetProblem({previewOnly = false} = {}) {
     const en = state.language === 'en', names = state.telemetry?.joint_names || [];
     if(state.modelReloadPending) return en ? 'Model changed on disk; reconnect before moving' : '模型已修改，请重新连接后再移动';
     if(!previewOnly && state.speedInputError) return state.speedInputError;
-    if (workbenchConnected() && !telemetryFresh()) return en ? 'Waiting for fresh feedback before moving' : '等待新鲜反馈后才能移动，请检查连接与电机反馈';
+    if (workbenchConnected() && !telemetryFresh()) return en ? 'Waiting for fresh feedback before moving' : '尚未收到最新关节位置，请检查连接和电机反馈后再移动';
     if (state.workbenchTargetEpoch !== state.workbenchEpoch || !names.length || state.workbenchTargets.length !== names.length)
-        return en ? 'Synchronize fresh feedback to create a target draft' : '请等待新鲜反馈或同步实际位置，以建立目标草稿';
+        return en ? 'Synchronize fresh feedback to create a target draft' : '目标位置尚未同步，请等待最新反馈或同步实际位置';
     const joints = new Map((state.modelData?.model?.joints || []).map(joint => [joint.name, joint]));
     for (const [index, name] of names.entries()) {
         const value = state.workbenchTargets[index], joint = joints.get(name), limits = effectiveJointBounds(name,index,joint);
@@ -4612,7 +4612,7 @@ function admittanceCapabilityState() {
     if(x.robot_state==='FAULT'||x.gravity_verification?.active||modelCalibrationActive())return {key:'suspended',text:busyText('已挂起','Suspended'),reason:busyText('当前故障或验证任务不允许正常退让','The current fault or verification task prevents normal yielding')};
     if(telemetryFresh(x)&&x.admittance_active===true&&x.observer_valid===true)return {key:'running',text:busyText('导纳运行中','Admittance running'),reason:busyText('使用有效外力观测推进退让参考','Valid effort observation advances the yielding reference')};
     if(x.robot_state==='ACTIVE'&&x.observer_valid!==true)return {key:'suspended',text:busyText('等待有效外力观测','Waiting for valid effort observation'),reason:busyText('保留已接受偏移，观测恢复有效后继续','Retains the accepted offset until observation is valid again')};
-    return {key:'ready',text:busyText('等待使能或新鲜反馈','Waiting for activation or fresh feedback'),reason:busyText('运行值来自当前会话，草稿不会自动应用','Runtime values come from this session; drafts do not apply automatically')};
+    return {key:'ready',text:busyText('等待使能或更新关节反馈','Waiting for activation or fresh feedback'),reason:busyText('运行值来自当前会话，草稿不会自动应用','Runtime values come from this session; drafts do not apply automatically')};
 }
 function admittanceMayTune() {
     const x = state.telemetry || {};
@@ -4759,7 +4759,7 @@ function gravityVerificationPanelHtml() {
         ${csp ? v.active?controlPanelHtml():'' : `<section class="gravity-scale-editor">
             <div class="workspace-section-head"><h3>${tx('重力补偿比例','Gravity compensation scales')}</h3>
                 <button class="button" type="button" id="gravity-save-scales" ${names.length?'':'disabled'}>${tx('应用到参数配置','Save to configuration')}</button></div>
-            <p class="hint">${tx('目标值可写入参数配置，受控拖拽时可先平滑应用到本次验证','Save targets to configuration or try them during controlled drag')}</p>
+            <p class="hint">${tx('受控拖拽时可先试用目标比例，确认效果后再写入参数配置','Save targets to configuration or try them during controlled drag')}</p>
             ${names.length?`<div class="gravity-verify-grid">
                 <div class="gravity-verify-joint gravity-verify-head"><span>${tx('关节','Joint')}</span><span>${tx('调整比例','Adjust scale')}</span><span>${tx('目标','Target')}</span><span>${tx('已保存','Saved')}</span><span>${tx('实时','Live')}</span></div>
                 ${names.map((name,i)=>`<div class="gravity-verify-joint">
@@ -5235,8 +5235,8 @@ function modelCalibrationPhaseText(phase) {
     const labels = {
         idle: ['未启动', 'Idle'], teaching: ['拖动示教中', 'Teaching'], waiting_replay_confirmation: ['请松手并确认回放', 'Waiting for replay confirmation'], gain_adaptation: ['执行器测量与增益整定', 'Actuator measurement and gain tuning'],
         recorded_only: ['已录制轨迹　未标定', 'Recorded　Not calibrated'],
-        static_reverse: ['反向回放　重力姿态及动力学数据', 'Reverse replay　gravity and dynamic data'], static_forward: ['正向静态停留采样', 'Forward static sampling'], gravity_fitting: ['拟合候选重力模型', 'Fitting gravity candidate'],
-        friction_reverse_slow: ['低速反向摩擦采集', 'Slow reverse friction sampling'], friction_forward_slow: ['低速正向摩擦采集', 'Slow forward friction sampling'], friction_reverse_fast: ['高速反向摩擦采集', 'Fast reverse friction sampling'], friction_forward_fast: ['正向回放　动力学采集', 'Forward dynamic sampling'],
+        static_reverse: ['反向静态停留采样', 'Reverse replay　gravity and dynamic data'], static_forward: ['正向静态停留采样', 'Forward static sampling'], gravity_fitting: ['拟合候选重力模型', 'Fitting gravity candidate'],
+        friction_reverse_slow: ['低速反向摩擦采集', 'Slow reverse friction sampling'], friction_forward_slow: ['低速正向摩擦采集', 'Slow forward friction sampling'], friction_reverse_fast: ['高速反向摩擦采集', 'Fast reverse friction sampling'], friction_forward_fast: ['高速正向摩擦采集', 'Fast forward friction sampling'],
         friction_fitting: ['拟合并验证摩擦模型', 'Fitting and validating friction'], paused: ['已暂停并保持当前位置', 'Paused and holding'], complete: ['任务完成', 'Complete'], cancelled: ['任务已取消', 'Cancelled'], failed: ['任务失败', 'Failed'],
     };
     const value = labels[phase] || [phase || '—', phase || '—']; return state.language === 'en' ? value[1] : value[0];
@@ -5371,13 +5371,13 @@ function gainMeasurementPhaseLabel(phase) {
     const subject=match[1]==='native'?(en?'Shared native tracking':'共享原生跟踪'):match[1]==='compliant'?(en?'Compliant':'柔性'):gainPurposeLabel(({rigid_tracking:'rigid',compliant_tracking:'compliant',compliant_drag:'drag',servo_tracking:'rigid'})[match[1]] || match[1]);
     return subject+(en?' ':'')+action[en?1:0];
 }
-function gainMeasurementReasonLabel(reason) {
+function gainMeasurementReasonLabel(reason, fallback='') {
     const raw=String(reason||'').trim(),en=state.language==='en';
     if(!raw)return en?'No specific measurement reason was recorded':'记录未注明具体测量原因';
     const label=gainWarningLabel(raw);if(label!==raw||/[\u3400-\u9fff]/.test(raw))return label;
     const translated=localizedError(raw);
     if(translated!==raw&&!translated.includes(raw))return translated;
-    return en?'This measurement did not complete; its original technical reason was retained':'该项测量未完成，原始技术原因已保留';
+    return fallback || (en?'This measurement did not complete; its original technical reason was retained':'该项测量未完成，原始技术原因已保留');
 }
 function gainWarningLabel(warning) {
     const rawText=String(warning),marker='measurement_warning:',warningIndex=rawText.indexOf(marker);
@@ -5391,6 +5391,17 @@ function gainWarningLabel(warning) {
         const details=rawText.slice(warningIndex+marker.length),separator=details.indexOf(':'),phase=separator>=0?details.slice(0,separator):'',reason=separator>=0?details.slice(separator+1):'';
         return `${gainMeasurementPhaseLabel(phase)||busyText('阶段测量','Stage measurement')}　${gainMeasurementReasonLabel(reason)}${state.language==='en'?'; ':'；'}${busyText('该阶段测量未完成，流程已继续','The stage measurement is incomplete; the workflow continued')}`;
     }
+    // Earlier recordings include use and stage prefixes, sometimes both on the same reason
+    const recordedReason=rawText.replace(/^(?:(?:rigid_tracking|compliant_tracking|compliant_drag|servo_tracking|rigid|compliant|drag)(?:-[a-z-]+)?:)+/,'');
+    const explanation={
+        'cannot select hold verification controls':['未能切换到保持验证所需的控制参数，保持验证未完成','Could not select the controls needed to verify position hold'],
+        'demonstrated trajectory endpoint still needs alignment after bounded settling; measured results were preserved':['等待停稳后仍未对齐示教端点，已保留测量结果','The arm was still off the taught endpoint after settling, measurements were saved'],
+        'endpoint preparation requires the nearby demonstrated endpoint; return along the demonstrated path from an interior pose':['当前位置离示教端点较远，需要沿示教路径回到端点后再测','Measurement requires the arm to return along the taught path to an endpoint'],
+        'completed endpoint reference continuity or fresh feedback was lost':['到达端点后参考位置不连续，或未及时收到新的关节反馈','The endpoint reference changed abruptly or joint feedback stopped updating'],
+        compliant_measurement_incomplete:['柔性测量未完成','Compliance measurement incomplete'],
+    }[recordedReason];
+    if(Array.isArray(explanation))return explanation[state.language==='en'?1:0];
+    if(recordedReason!==rawText && recordedReason==='hold_compensation_measurement_interrupted')return gainWarningLabel(recordedReason);
     const phaseSeparator=rawText.indexOf(':'),phase=phaseSeparator>0?rawText.slice(0,phaseSeparator):'';
     if(phase.includes('-')&&gainMeasurementPhaseLabel(phase))return `${gainMeasurementPhaseLabel(phase)}　${gainMeasurementReasonLabel(rawText.slice(phaseSeparator+1))}`;
     const mitWrapper=rawText.match(/^(frequency_identification_incomplete_keep_measured_controller|frequency_identification_warning|frequency_identification_protocol_variations_unresolved):([^:]+)(?::(.*))?$/);
@@ -5483,7 +5494,7 @@ function gainWarningLabel(warning) {
     const terminalLabels={
         visiting_demonstrated_interior_measurement_anchor:['正在沿已检查示教路径前往内部测量位置，不另设到位精度门槛', 'Following the checked demonstrated path to an interior measurement pose without an arrival-accuracy gate'],
         demonstrated_measurement_anchor_reached:['内部测量位置的示教路径行程已完成，准备用途测量', 'Demonstrated-path travel to the interior measurement pose is complete; preparing use-specific measurements'],
-        taught_local_correction_plan:['示教短段实测比较计划','Measured taught-segment comparison plan'],
+        taught_local_correction_plan:['选取示教片段对比增益','Measured taught-segment comparison plan'],
         taught_local_complete_group_comparison:['示教短段整组参数实测比较','Measured whole-set comparison on a taught segment'],
         taught_local_comparison_repeat:['同一短段补充比较', 'Repeated comparison on the same segment'],
         taught_local_common_initial_state_missing:['缺少共同入口状态，保留原参数', 'The common entry state is missing; retain the prior gains'],
@@ -5514,7 +5525,7 @@ function gainWarningLabel(warning) {
         observed_taught_error_selected_short_same_direction_segment:['按已测跟随误差选择同方向示教短段','Select a same-direction taught segment using observed tracking error'],
         empirical_bounded_coordinate_poll_for_measured_overshoot_or_oscillation:['按实测超调或反复运动安排小幅单参数比较','Measured overshoot or repeated motion supports a small single-coordinate comparison'],
         empirical_bounded_coordinate_poll_for_measured_static_bias_or_same_direction_lag:['按实测静差或同向滞后安排小幅单参数比较','Measured static bias or same-direction lag supports a small single-coordinate comparison'],
-        taught_measurement_anchor_visit:['沿示教路径访问内部测量位置', 'Demonstrated-path visit to an interior measurement pose'],
+        taught_measurement_anchor_visit:['沿示教路径移到测量点', 'Demonstrated-path visit to an interior measurement pose'],
         rigid_purpose_local_comparison:['刚性用途整组参数实测比较', 'Measured whole-set comparison for rigid use'],
         compliant_purpose_local_comparison:['柔性用途整组参数实测比较', 'Measured whole-set comparison for compliant use'],
         interior_purpose_measurement_skipped:['内部用途测量未安排', 'Interior use-specific measurement not scheduled'],
@@ -5876,12 +5887,12 @@ function modelCalibrationMetricTable(status) {
         return value !== undefined && value !== null && Number.isFinite(Number(value)) ? Number(value).toFixed(4) : '—';
     };
     const rows = names.map((name, i) => `<tr><td>${esc(name)}　${jointNativeUnits(name).effort}</td><td>${metric(original, 'rms', i)}</td><td>${metric(scaled, 'rms', i)}</td><td>${metric(candidate, 'rms', i)}</td><td>${metric(candidate, 'p99', i)}</td><td>${metric(candidate, 'max', i)}</td><td>${metric({ noise: result.noise_rms }, 'noise', i)}</td></tr>`).join('');
-    const testName = offline ? (en ? 'Offline static holdout' : '离线静态留出评价') : (en ? 'Online static holdout' : '在线静态留出评价');
+    const testName = offline ? (en ? 'Offline static holdout' : '离线计算在预留姿态上的误差') : (en ? 'Online static holdout' : '在线计算在预留姿态上的误差');
     const testResult = result.static_validation_status === 'unavailable' ? (en ? 'Unavailable' : '不可用')
         : result.static_validation_status === 'limited' ? (en ? 'Limited validation　review only' : '验证姿态不足　仅供审核')
             : (result.static_pass ? (en ? 'Within validation limits' : '满足验证容差') : (en ? 'Exceeds validation limits' : '超出验证容差'));
     const noiseTitle = offline ? (en ? 'Scoring scale (not sensor noise)' : '评分归一化尺度（非传感器噪声）') : t('noiseRms');
-    return `<div class="model-calibration-results"><div class="result-badges"><span class="result-badge neutral">${testName}</span><span class="result-badge ${result.static_validation_status === 'unavailable' ? 'neutral' : result.static_pass ? 'pass' : 'warn'}">${testResult}</span><span class="result-badge ${status.friction_status === 'not_evaluated' || status.friction_status === 'requires_refit_or_review' ? 'neutral' : status.friction_pass ? 'pass' : 'warn'}">${status.friction_status === 'not_evaluated' || status.friction_status === 'requires_refit_or_review' ? (en ? 'Friction not retested' : '摩擦未复验') : t(status.friction_pass ? 'frictionPassed' : 'frictionFailed')}</span><span class="result-badge neutral">${t('dynamicsNotIdentified')}</span><span class="result-badge neutral">${t('numericalRank')} ${Number(result.numerical_rank ?? 0)}</span>${Number.isFinite(Number(result.selected_regularization)) ? `<span class="result-badge neutral">CV λ ${Number(result.selected_regularization).toPrecision(3)}</span>` : ''}${result.constraints_ok === false ? `<span class="result-badge fail">${en ? 'Mass/COM out of bounds' : '质量或质心超界'}</span>` : ''}${result.prior_preferred ? `<span class="result-badge warn">${en ? 'Prior preferred' : '交叉验证倾向原模型'}</span>` : ''}</div><p class="hint">${offline ? (en ? 'Offline scoring evaluates a different full-data fit and does not share the online acceptance threshold. It cannot certify unvisited poses or hardware holding' : '离线以完整记录重算质量与质心，评价门槛与在线不同，不代表未示教姿态或真机保持已验证') : (en ? 'Online tests only the fixed-mass first-moment fit with its own validation and torque-offset model, not the offline URDF' : '在线仅评价固定质量的一阶质量矩候选，验证时使用自身的力矩偏置口径，不能与离线 URDF 评分直接比较')}</p><div class="table-scroll"><table class="workspace-table calibration-metrics"><thead><tr><th>${t('joint')}</th><th>${t('currentUrdfRms')}</th><th>${t('currentScaleRms')}</th><th>${t('candidateRms')}</th><th>${t('candidateP99')}</th><th>${t('candidateMaximum')}</th><th>${noiseTitle}</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+    return `<div class="model-calibration-results"><div class="result-badges"><span class="result-badge neutral">${testName}</span><span class="result-badge ${result.static_validation_status === 'unavailable' ? 'neutral' : result.static_pass ? 'pass' : 'warn'}">${testResult}</span><span class="result-badge ${status.friction_status === 'not_evaluated' || status.friction_status === 'requires_refit_or_review' ? 'neutral' : status.friction_pass ? 'pass' : 'warn'}">${status.friction_status === 'not_evaluated' || status.friction_status === 'requires_refit_or_review' ? (en ? 'Friction not retested' : '摩擦未复验') : t(status.friction_pass ? 'frictionPassed' : 'frictionFailed')}</span><span class="result-badge neutral">${t('dynamicsNotIdentified')}</span><span class="result-badge neutral">${t('numericalRank')} ${Number(result.numerical_rank ?? 0)}</span>${Number.isFinite(Number(result.selected_regularization)) ? `<span class="result-badge neutral">CV λ ${Number(result.selected_regularization).toPrecision(3)}</span>` : ''}${result.constraints_ok === false ? `<span class="result-badge fail">${en ? 'Mass/COM out of bounds' : '质量或质心超界'}</span>` : ''}${result.prior_preferred ? `<span class="result-badge warn">${en ? 'Prior preferred' : '交叉验证倾向原模型'}</span>` : ''}</div><p class="hint">${offline ? (en ? 'Offline scoring evaluates a different full-data fit and does not share the online acceptance threshold. It cannot certify unvisited poses or hardware holding' : '离线以完整记录重算质量与质心，评价门槛与在线不同，不代表未示教姿态或真机保持已验证') : (en ? 'Online tests only the fixed-mass first-moment fit with its own validation and torque-offset model, not the offline URDF' : '在线计算固定质量，只调整一阶质量矩，力矩偏置的处理方式与离线 URDF 不同，两者评分不能直接比较')}</p><div class="table-scroll"><table class="workspace-table calibration-metrics"><thead><tr><th>${t('joint')}</th><th>${t('currentUrdfRms')}</th><th>${t('currentScaleRms')}</th><th>${t('candidateRms')}</th><th>${t('candidateP99')}</th><th>${t('candidateMaximum')}</th><th>${noiseTitle}</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 function modelCalibrationCandidateTable(status) {
     const result = status?.gravity_result; const moments = result?.first_moments || []; if (!moments.length) return '';
@@ -5903,7 +5914,7 @@ function modelCalibrationCandidateTable(status) {
             : '—';
         return `<tr><td>${esc(item.link_name)}</td><td>${massText}</td><td>${esc(vectorText(sourceCom, 5))}</td><td>${candidate.every(Number.isFinite) ? esc(vectorText(candidate, 5)) : '—'}</td><td>${Number.isFinite(offset) ? (offset * 1000).toFixed(2) + ' mm' : '—'}</td><td>${axes}</td></tr>`;
     }).join('');
-    return `<div class="table-scroll"><table class="workspace-table"><thead><tr><th>Link</th><th>${state.language === 'en' ? 'Candidate mass' : '候选质量'}</th><th>${t('currentCom')}</th><th>${modelCalibrationModelBinding().historical ? (state.language === 'en' ? 'Historical candidate COM' : '历史候选 COM') : t('candidateCom')}</th><th>${t('comOffset')}</th><th>${t('observableAxes')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    return `<div class="table-scroll"><table class="workspace-table"><thead><tr><th>${busyText('连杆','Link')}</th><th>${state.language === 'en' ? 'Candidate mass' : '候选质量'}</th><th>${t('currentCom')}</th><th>${modelCalibrationModelBinding().historical ? (state.language === 'en' ? 'Historical candidate COM' : '历史候选 COM') : t('candidateCom')}</th><th>${t('comOffset')}</th><th>${t('observableAxes')}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 // The view mirrors Core's hard replay preflight, but never substitutes for it.
 function calibrationAlignment(status = currentModelCalibration(), telemetry = state.telemetry) {
@@ -5986,7 +5997,7 @@ function modelCalibrationPanelHtml() {
     if (live && (taskActive || phase === 'waiting_replay_confirmation')) actions.push(`<button id="model-calibration-cancel" class="button danger">${t('cancelTask')}</button>`);
     if (!live && state.modelCalibrationOffline?.can_resume) {
         const readyToImport = workbenchConnected() && robotActive && ['idle', 'complete', 'cancelled', 'failed'].includes(state.telemetry?.model_calibration?.phase || 'idle');
-        actions.push(`<button id="model-calibration-import-trajectory" class="button primary" ${readyToImport ? '' : 'disabled'} title="${state.language === 'en' ? 'Requires an active robot, idle calibration, and matching configuration' : '需要机械臂 ACTIVE、当前无标定任务、且配置匹配'}">${state.language === 'en' ? 'Reuse trajectory (no movement)' : '恢复轨迹到当前会话（不运动）'}</button>`);
+        actions.push(`<button id="model-calibration-import-trajectory" class="button primary" ${readyToImport ? '' : 'disabled'} title="${state.language === 'en' ? 'Requires an active robot, idle calibration, and matching configuration' : '请先确认机械臂已使能，当前配置与记录一致，且没有标定任务在运行'}">${state.language === 'en' ? 'Reuse trajectory (no movement)' : '载入轨迹'}</button>`);
     }
     if (live && status.teaching_cleanup_pending && ['cancelled','failed'].includes(phase))
         actions.push(`<button id="model-calibration-teach-cleanup" class="button">${tx('清理中断的示教','Close interrupted teaching')}</button>`);
@@ -5999,7 +6010,7 @@ function modelCalibrationPanelHtml() {
     const totalEstimate = Number(status.estimated_total_duration_s || teaching + estimate);
     const recorded = Number(status.recorded_duration_s || 0);
     const planningReady = live && phase === 'waiting_replay_confirmation' && status.planner_id === 'local_hermite' && status.calibration_strategy === 'bidirectional_two_speed_v1' && Number.isFinite(estimate) && estimate > 0 && singlePass > 0;
-    const replayHint = planningReady ? `<div class="callout"><b>${state.language === 'en' ? 'Online capture time estimate' : '已选示教轨迹　在线采集耗时预估'}</b>
+    const replayHint = planningReady ? `<div class="callout"><b>${state.language === 'en' ? 'Online capture time estimate' : '沿这条轨迹采集数据的预计用时'}</b>
       <div>${state.language === 'en' ? 'Demonstration' : '自由示教'} ${teaching.toFixed(1)} s　${state.language === 'en' ? 'Recorded track' : '原始轨迹'} ${recorded.toFixed(1)} s　${state.language === 'en' ? 'Retimed one-way pass' : '优化后单程'} ${singlePass.toFixed(1)} s</div>
       <div>${state.language === 'en' ? 'Parking now cancels the pending automatic replay; saved task records remain on disk' : '此时选择停放会结束待确认的自动回放，已记录的任务数据仍保存在磁盘中'}</div>
       <div>${state.language === 'en' ? 'Retimed waypoints / original samples' : '重定时关键点 / 原始采样'} ${Number(status.geometric_waypoints || 0)} / ${Number(status.original_samples || 0)}</div>
@@ -6007,17 +6018,23 @@ function modelCalibrationPanelHtml() {
       <div>${tx('停稳或拟合可能需要更多时间，以上估算不含离线计算','Settling and fitting can take longer, offline analysis is excluded')} ${t('releaseSafetyHint')}</div></div>` : (phase === 'teaching' ? `<div class="callout">${state.language === 'en' ? 'Teaching is not time-limited' : '示教时间不设上限，结束示教后根据轨迹运动量和关节安全限制计算自动回放时间'}</div>` : (phase === 'waiting_replay_confirmation' ? `<div class="callout error-callout">${state.language === 'en' ? 'Native Core is outdated; reinstall before automatic playback' : '正在运行的 C++ Core 未加载新的轨迹规划器，请重新安装编译后再自动回放'}</div>` : ''));
     const resumeSafetyHint = live && status.source_task_id ? `<div class="callout"><b>${state.language === 'en' ? 'Imported demonstration' : '已恢复历史轨迹'}：${esc(status.source_task_id)}</b>
       <div>${status.original_start_selected ? (state.language === 'en' ? 'Current pose was closer to original FIRST pose: imported path was reversed. The same recorded path is replayed, without an extra move' : '当前位置更接近原示教起点：已自动选择从这一端开始，沿原示教路径采集，无须额外归位') : (state.language === 'en' ? 'Current pose was closer to original LAST pose: standard reverse/forward collection' : '当前位置更接近原示教终点：采用原反向／正向采集流程')}</div>
-      <div>${state.language === 'en' ? 'Return to the starting pose by manual dragging. Support the arm and check the workspace; standalone Core has no environment collision planner' : '此处通过人工拖拽返回起点，请支撑机械臂并检查周围空间；Standalone Core 未提供环境碰撞规划'}</div></div>` : '';
-    const offlineHint = offlineRecord ? `<div class="callout"><b>${esc(state.language === 'en' ? ({ teaching_only: 'Recorded demonstration', interrupted: 'Interrupted task', completed: 'Completed calibration' }[offlineRecord.record_kind] || 'Task record') : ({ teaching_only: '仅有示教轨迹', interrupted: '标定中断', completed: '标定已完成' }[offlineRecord.record_kind] || '任务记录'))}</b><div>${esc(offlineRecord.note || '')}</div><div>${state.language === 'en' ? 'Saved trajectory' : '保存的轨迹'}：${Number(offlineRecord.trajectory?.samples || 0)} ${state.language === 'en' ? 'samples' : '帧'}　${Number(offlineRecord.trajectory?.duration_s || 0).toFixed(1)} s</div><div>${esc(Object.entries(offlineRecord.files || {}).map(([name, exists]) => `${name}: ${exists ? '✓' : '—'}`).join('　'))}</div><div>${offlineRecord.trajectory?.source === 'trajectory.checkpoint.csv' ? (state.language === 'en' ? 'Partial teaching checkpoint　must verify before replay' : '中断示教检查点　回放前必须重新校验') : ''}</div><div>${state.language === 'en' ? 'Importing the saved path creates a new task. Confirm replay separately; acquisition restarts from the beginning' : '导入保存路径后创建新任务，自动采集从头执行，并需再次确认回放'}</div></div>` : '';
+      <div>${state.language === 'en' ? 'Return to the starting pose by manual dragging. Support the arm and check the workspace; standalone Core has no environment collision planner' : '请支撑机械臂并检查周围空间，再手动拖回起点，独立运行时系统不会自动避开周围障碍'}</div></div>` : '';
+    const offlineHint = offlineRecord ? `<div class="callout">
+        <b>${esc(({teaching_only:tx('仅有示教轨迹','Recorded path only'),interrupted:tx('标定中断','Interrupted task'),completed:tx('标定已完成','Calibration complete')})[offlineRecord.record_kind] || tx('任务记录','Task record'))}</b>
+        <div>${tx('已录轨迹','Saved trajectory')}　${Number(offlineRecord.trajectory?.samples || 0)} ${tx('帧','samples')}　${Number(offlineRecord.trajectory?.duration_s || 0).toFixed(1)} s</div>
+        ${offlineRecord.trajectory?.source==='trajectory.checkpoint.csv'?`<div>${tx('这条轨迹在录制时中断，回放前必须重新校验','Recording was interrupted, recheck the path before replay')}</div>`:''}
+        ${offlineRecord.note?`<div>${esc(offlineRecord.note)}</div>`:''}
+        ${Object.keys(offlineRecord.files||{}).length?`<details><summary>${tx('查看采集文件','Recorded files')}</summary>${Object.entries(offlineRecord.files).map(([name,exists])=>`<div>${esc(name)}　${exists?tx('已保存','Saved'):tx('缺失','Missing')}</div>`).join('')}</details>`:''}
+    </div>` : '';
     const resultBasis = state.modelCalibrationCandidateSource === 'offline'
         ? (['static_centered_svd_ridge_pose_cv', 'static_raw_svd_ridge_pose_cv'].includes(result?.solver)
-            ? (state.language === 'en' ? 'Offline static mass and first moments　trusted links fixed throughout fitting　not applied automatically' : '离线静态质量与一阶矩求解　可信连杆在整个求解过程中固定　不自动应用')
-            : (state.language === 'en' ? 'Historical offline candidate　inspect the recorded solver and scope before reuse' : '历史离线候选　重用前核对记录的求解方法与辨识范围'))
-        : (state.language === 'en' ? 'Online quick preview; fixed mass; final analysis uses the saved bidirectional observations' : '在线快速预览　固定质量；最终模型以保存后的双向数据分析为准');
+            ? (state.language === 'en' ? 'Offline static mass and first moments　trusted links fixed throughout fitting　not applied automatically' : '离线计算质量和一阶质量矩，已锁定的连杆保持原值，结果不会自动应用')
+            : (state.language === 'en' ? 'Historical offline candidate　inspect the recorded solver and scope before reuse' : '这是以往离线计算的结果，使用前请核对计算方法和参与辨识的连杆'))
+        : (state.language === 'en' ? 'Online quick preview; fixed mass; final analysis uses the saved bidirectional observations' : '在线预览只调整质心，质量保持不变，最终结果以保存后的往返数据分析为准');
     const fitted=result?.first_moments?.length && ['complete','failed'].includes(phase);
-    const resultBlock=fitted?`<div class="callout"><b>${state.language === 'en' ? 'Candidate meaning' : '当前候选含义'}</b><div>${resultBasis}</div>${result.prior_preferred ? `<div class="idim-recommendation">${state.language==='en'?'Source model retained; no new mass or COM update':'保留原模型：没有新的质量或质心更新；偏置变化不等于重力补偿改善'}</div>` : ''}<div>${state.language === 'en' ? 'Validation covers the saved holdout poses; test the candidate on hardware before adopting it' : '验证结果覆盖本次留出姿态，采用候选前还需进行实机对比'}</div></div><div class="candidate-compare-head"><h4>${t('candidateComparison')}</h4><span>${t('candidateScope')}</span></div>${(!result.static_pass || result.review_warnings?.length) ? `<div class="callout"><b>${state.language === 'en' ? 'Needs human review' : '需要人工审核'}</b>　${esc(result.failure_reason || 'holdout result not approved')}　${state.language === 'en' ? 'Candidate may be exported for manual review if values are finite and physically valid, but automatic application requires passing validation' : '未通过自动验收的候选仍可导出供人工审核，但不会被允许临时应用到真机'}</div>` : ''}${result.identification_mode === 'local' ? `<div class="callout">${state.language === 'en' ? 'Local fit' : '局部辨识'}　${state.language === 'en' ? 'Locked' : '锁定'} ${esc((result.locked_links || []).join(', ') || '—')}　${state.language === 'en' ? 'Fitted' : '允许校正'} ${esc((result.fitted_links || []).join(', ') || '—')}</div>` : ''}${status.friction_status === 'requires_refit_or_review' ? `<div class="callout">${state.language === 'en' ? 'Friction result belongs to a different gravity candidate; do not reuse it' : '摩擦参数属于原来的重力候选，当前离线重算结果尚未重新匹配摩擦模型，不可直接复用'}</div>` : ''}${modelCalibrationCandidateTable(status)}`:'';
-    const saveBlock=fitted?`<div class="workspace-actions">${result.static_pass ? `<button id="model-calibration-preview-save" class="button">${t('previewSave')}</button>${state.modelCalibrationSavePreview ? `<button id="model-calibration-save" class="button primary">${t('saveCandidate')}</button>` : ''}` : ''}<span class="gravity-export-hint">${state.modelCalibrationCandidateSource === 'offline' ? (state.language === 'en' ? 'Offline candidate mass and COM, computed from saved data; source inertia-at-COM remains unchanged; review holdout separately' : '离线重算的质量与质心候选，质量和质心可同时变化；惯性张量保留原值，须独立评估留出表现') : (state.language === 'en' ? 'Original masses and inertia tensors are retained; only fitted COM values are updated' : '保留原始质量和惯性张量，仅更新辨识质心')}</span>${state.modelCalibrationSaved ? `<button id="model-calibration-restore-config" class="button">${t('restoreSavedConfig')}</button>` : ''}</div>${gravityValidationNoticeHtml(state.modelCalibrationSaved)}${state.modelCalibrationSavePreview ? `${gravityValidationNoticeHtml(state.modelCalibrationSavePreview,true)}<div class="diff-box">${studioFilePathHtml(state.modelCalibrationSavePreview.path)}${(state.modelCalibrationSavePreview.changes || []).map(x => `<div><del>${esc(x.before)}</del><ins>${esc(x.after)}</ins></div>`).join('') || `<p>${t('noChanges')}</p>`}</div>` : ''}${state.modelCalibrationFrictionExport ? `<div class="callout"><b>${state.language === 'en' ? 'Friction candidate　review only' : '摩擦候选　仅供审核'}</b>${studioFilePathHtml(state.modelCalibrationFrictionExport.path)}<div>${state.modelCalibrationFrictionExport.matches_current_candidate ? (state.language === 'en' ? 'Gravity source matches' : '重力来源一致') : (state.language === 'en' ? 'Gravity model has changed; friction fit needs revalidation' : '重力候选已变化，原摩擦结果需要重新验证')}</div></div>` : ''}${state.modelCalibrationExport ? `<div class="callout"><b>${t('exportCandidate')}</b>${studioFilePathHtml(state.modelCalibrationExport.path || state.modelCalibrationExport.candidate_urdf)}${state.modelCalibrationExport.verification_warning ? `<div class="callout">${esc(state.modelCalibrationExport.verification_warning)}</div>` : ''}${state.modelCalibrationExport.verification ? `<div>gravity RMS ${Number(state.modelCalibrationExport.verification.gravity_rms_nm || 0).toExponential(3)} ${aggregateEffortUnit()}　FK Δp ${Number(state.modelCalibrationExport.verification.fk_max_position_error_m || 0).toExponential(3)} m</div>` : ''}</div>` : ''}` : '';
-    const setup = `<label>${state.language === 'en' ? 'Tool, payload and gripper state' : '末端配置、载荷与夹爪状态'}<input id="model-cal-load" type="text" value="${esc(options.load_description==='unspecified'?'':options.load_description || '')}" placeholder="${state.language === 'en' ? 'Record the actual mounting and gripper state before acquisition' : '例如已安装相机，夹爪闭合，无额外载荷'}" ${optionsDisabled ? 'disabled' : ''}></label><div class="model-calibration-identification"><b>${state.language === 'en' ? 'Gravity identification' : '重力模型辨识范围'}</b><div class="mode-buttons"><button id="model-cal-mode-global" type="button" class="button ${options.mode !== 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Global' : '全局辨识'}</button><button id="model-cal-mode-local" type="button" class="button ${options.mode === 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Local' : '局部辨识'}</button>${options.mode === 'local' ? `<button id="model-cal-lock-select" type="button" class="button" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Trusted links' : '选择固定连杆'}</button><span>${state.language === 'en' ? 'Locked' : '已锁定'} ${(options.locked_links || []).length}</span>` : ''}</div><p class="hint">${options.mode === 'local' ? (state.language === 'en' ? 'Trusted links stay fixed; online estimates first moments, offline fits mass and first moments from static poses' : '所选连杆的参数保持不变，在线只校正一阶质量矩，离线重算时也估计质量') : (state.language === 'en' ? 'Global selects all controlled links; online fixes mass, offline fits mass + first moments' : '计算所有受控连杆的参数，在线保持质量不变，离线重算时同时估计质量和一阶质量矩')}${!calibrationSelectableLinks().length ? (state.language === 'en' ? '　No link list yet: load the model or a calibration record' : '　加载模型或任务后可选择连杆') : ''}</p></div><div class="model-calibration-options"><label>${t('poseBudget')}<input id="model-cal-pose-budget" type="number" min="5" max="16" step="1" value="${Number(options.pose_budget)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('validationFraction')}<input id="model-cal-validation" type="number" min="0.15" max="0.45" step="0.05" value="${Number(options.validation_fraction)}" ${optionsDisabled ? 'disabled' : ''}></label></div>
+    const resultBlock=fitted?`<div class="callout"><b>${state.language === 'en' ? 'Candidate meaning' : '重力参数的计算方式'}</b><div>${resultBasis}</div>${result.prior_preferred ? `<div class="idim-recommendation">${state.language==='en'?'Source model retained; no new mass or COM update':'建议保留原模型，质量和质心都没有变化，仅凭偏置变化无法判断补偿是否改善'}</div>` : ''}<div>${state.language === 'en' ? 'Validation covers the saved holdout poses; test the candidate on hardware before adopting it' : '本次只验证了预留的姿态，采用新参数前还需在真机上对比'}</div></div><div class="candidate-compare-head"><h4>${t('candidateComparison')}</h4><span>${t('candidateScope')}</span></div>${(!result.static_pass || result.review_warnings?.length) ? `<div class="callout"><b>${state.language === 'en' ? 'Needs human review' : '需要人工审核'}</b>　${esc(result.failure_reason || 'holdout result not approved')}　${state.language === 'en' ? 'Candidate may be exported for manual review if values are finite and physically valid, but automatic application requires passing validation' : '新参数未通过自动验收，可导出复核，暂不能用于真机'}</div>` : ''}${result.identification_mode === 'local' ? `<div class="callout">${state.language === 'en' ? 'Local fit' : '局部辨识'}　${state.language === 'en' ? 'Locked' : '锁定'} ${esc((result.locked_links || []).join(', ') || '—')}　${state.language === 'en' ? 'Fitted' : '允许校正'} ${esc((result.fitted_links || []).join(', ') || '—')}</div>` : ''}${status.friction_status === 'requires_refit_or_review' ? `<div class="callout">${state.language === 'en' ? 'Friction result belongs to a different gravity candidate; do not reuse it' : '摩擦参数属于原来的重力候选，当前离线重算结果尚未重新匹配摩擦模型，不可直接复用'}</div>` : ''}${modelCalibrationCandidateTable(status)}`:'';
+    const saveBlock=fitted?`<div class="workspace-actions">${result.static_pass ? `<button id="model-calibration-preview-save" class="button">${t('previewSave')}</button>${state.modelCalibrationSavePreview ? `<button id="model-calibration-save" class="button primary">${t('saveCandidate')}</button>` : ''}` : ''}<span class="gravity-export-hint">${state.modelCalibrationCandidateSource === 'offline' ? (state.language === 'en' ? 'Offline candidate mass and COM, computed from saved data; source inertia-at-COM remains unchanged; review holdout separately' : '重算时可同时调整质量和质心，惯性张量保持不变，请用预留的姿态检查误差') : (state.language === 'en' ? 'Original masses and inertia tensors are retained; only fitted COM values are updated' : '保留原始质量和惯性张量，仅更新辨识质心')}</span>${state.modelCalibrationSaved ? `<button id="model-calibration-restore-config" class="button">${t('restoreSavedConfig')}</button>` : ''}</div>${gravityValidationNoticeHtml(state.modelCalibrationSaved)}${state.modelCalibrationSavePreview ? `${gravityValidationNoticeHtml(state.modelCalibrationSavePreview,true)}<div class="diff-box">${studioFilePathHtml(state.modelCalibrationSavePreview.path)}${(state.modelCalibrationSavePreview.changes || []).map(x => `<div><del>${esc(x.before)}</del><ins>${esc(x.after)}</ins></div>`).join('') || `<p>${t('noChanges')}</p>`}</div>` : ''}${state.modelCalibrationFrictionExport ? `<div class="callout"><b>${state.language === 'en' ? 'Friction candidate　review only' : '摩擦候选　仅供审核'}</b>${studioFilePathHtml(state.modelCalibrationFrictionExport.path)}<div>${state.modelCalibrationFrictionExport.matches_current_candidate ? (state.language === 'en' ? 'Gravity source matches' : '重力来源一致') : (state.language === 'en' ? 'Gravity model has changed; friction fit needs revalidation' : '重力候选已变化，原摩擦结果需要重新验证')}</div></div>` : ''}${state.modelCalibrationExport ? `<div class="callout"><b>${t('exportCandidate')}</b>${studioFilePathHtml(state.modelCalibrationExport.path || state.modelCalibrationExport.candidate_urdf)}${state.modelCalibrationExport.verification_warning ? `<div class="callout">${esc(state.modelCalibrationExport.verification_warning)}</div>` : ''}${state.modelCalibrationExport.verification ? `<div>gravity RMS ${Number(state.modelCalibrationExport.verification.gravity_rms_nm || 0).toExponential(3)} ${aggregateEffortUnit()}　FK Δp ${Number(state.modelCalibrationExport.verification.fk_max_position_error_m || 0).toExponential(3)} m</div>` : ''}</div>` : ''}` : '';
+    const setup = `<label>${state.language === 'en' ? 'Tool, payload and gripper state' : '末端配置、载荷与夹爪状态'}<input id="model-cal-load" type="text" value="${esc(options.load_description==='unspecified'?'':options.load_description || '')}" placeholder="${state.language === 'en' ? 'Record the actual mounting and gripper state before acquisition' : '例如已安装相机，夹爪闭合，无额外载荷'}" ${optionsDisabled ? 'disabled' : ''}></label><div class="model-calibration-identification"><b>${state.language === 'en' ? 'Gravity identification' : '重力模型辨识范围'}</b><div class="mode-buttons"><button id="model-cal-mode-global" type="button" class="button ${options.mode !== 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Global' : '全局辨识'}</button><button id="model-cal-mode-local" type="button" class="button ${options.mode === 'local' ? 'active' : ''}" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Local' : '局部辨识'}</button>${options.mode === 'local' ? `<button id="model-cal-lock-select" type="button" class="button" ${optionsDisabled ? 'disabled' : ''}>${state.language === 'en' ? 'Trusted links' : '选择固定连杆'}</button><span>${state.language === 'en' ? 'Locked' : '已锁定'} ${(options.locked_links || []).length}</span>` : ''}</div><p class="hint">${options.mode === 'local' ? (state.language === 'en' ? 'Trusted links stay fixed; online estimates first moments, offline fits mass and first moments from static poses' : '所选连杆的参数保持不变，在线只校正一阶质量矩，离线重算时也估计质量') : (state.language === 'en' ? 'Global selects all controlled links; online fixes mass, offline fits mass + first moments' : '计算所有受控连杆的参数，在线保持质量不变，离线重算时同时估计质量和一阶质量矩')}${options.mode==='local' && !calibrationSelectableLinks().length ? (state.language === 'en' ? '　No link list yet: load the model or a calibration record' : '　加载模型或任务后可选择连杆') : ''}</p></div><div class="model-calibration-options"><label>${t('poseBudget')}<input id="model-cal-pose-budget" type="number" min="5" max="16" step="1" value="${Number(options.pose_budget)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('validationFraction')}<input id="model-cal-validation" type="number" min="0.15" max="0.45" step="0.05" value="${Number(options.validation_fraction)}" ${optionsDisabled ? 'disabled' : ''}></label></div>
         <details class="calibration-extra"><summary>${tx('高级拟合设置','Advanced fitting settings')}</summary>
         <div class="model-calibration-options"><label>${t('regularizationStrength')}<input id="model-cal-regularization" type="number" min="0.00000001" max="10" step="0.001" value="${Number(options.regularization)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('svdRelativeThreshold')}<input id="model-cal-svd" type="number" min="0.00000001" max="0.2" step="0.0001" value="${Number(options.svd_relative_threshold)}" ${optionsDisabled ? 'disabled' : ''}></label><label>${t('minimumInformationScore')}<input id="model-cal-information" type="number" min="0.00000001" max="1000" step="0.0001" value="${Number(options.minimum_information_score)}" ${optionsDisabled ? 'disabled' : ''}></label></div></details>`;
     const objective=`<div class="model-calibration-options"><label>${state.language === 'en' ? 'Next offline fitting objective' : '下一次离线拟合目标'}<select id="model-calibration-objective" ${taskActive ? 'disabled' : ''}><option value="urdf" ${state.modelCalibrationObjective === 'urdf' ? 'selected' : ''}>${state.language === 'en' ? 'Raw URDF prediction (experimental)' : 'URDF 直接预测（实验对照）'}</option><option value="bias_separated" ${state.modelCalibrationObjective === 'bias_separated' ? 'selected' : ''}>${state.language === 'en' ? 'Separate constant feedback offsets (compatibility default)' : '分离反馈常值偏置（兼容默认）'}</option></select></label></div><p class="hint">${state.language === 'en' ? 'Used for the next recompute. Raw prediction may absorb feedback errors into mass/COM; both objectives use raw URDF holdout evaluation before hardware comparison' : '此设置仅用于下次重算，直接预测可能把反馈误差计入质量和质心，两种方法都要用预留的姿态与原模型对比，再上机验证'}</p>`;
@@ -6028,7 +6045,8 @@ function modelCalibrationPanelHtml() {
     const busy=live && (taskActive || pending);
     if (!busy)actions.push(`<button id="model-calibration-load-record" class="button">${tx('打开任务文件夹','Open task folder')}</button>`);
     if (offlineRecord)actions.push(`<button id="model-calibration-refresh-record" class="button">${tx('重新读取','Reload')}</button>`);
-    const sourceHint=offlineRecord ? tx('可查看已保存的数据，导入轨迹会新建任务，确认后才会回放','Review the saved data or import the path to start a new task, replay requires confirmation'):
+    const sourceHint=offlineRecord ? (offlineRecord.can_resume ? tx('载入轨迹只会新建任务，确认回放后才从头采集','Reusing the path creates a task, acquisition restarts only after you confirm replay') :
+            tx('可查看已保存的数据，这条记录无法直接回放','You can inspect the saved measurements, replay is unavailable')):
         busy ? tx('先确认支撑和周围空间，随时可以取消任务','Check support and clearance, you can cancel at any time'):
         tx('先记录末端负载，再拖动示教，已有轨迹可从任务记录中选择','Describe the payload, then guide the arm or choose a path from task records');
     const back=()=>calibrationStep(tx('还没有重力参数','No corrected parameters yet'),
@@ -6052,19 +6070,19 @@ function modelCalibrationPanelHtml() {
             ${fitOptions}${calibrationCandidatesHtml('gravity')}
             ${fitted?calibrationStep(tx('对比校正前后的误差','Compare prediction errors'),'',calibrationNext('validation',tx('查看验证误差','View validation errors'))):''}`,
         validation:fitted?`${gravityValidationSummary(result)}${modelCalibrationMetricTable(status)}
-            ${calibrationStep(tx('上机前核对验证结果','Check validation before using the model'),
-                tx('这里比较未参与拟合的姿态，实际补偿效果还需要上机确认','The comparison uses held-out poses, verify compensation on hardware'),
+            ${calibrationStep(tx('核对验证结果','Check validation before using the model'),
+                tx('这些误差来自未参与拟合的姿态，实际补偿效果请在「重力补偿验证」中检查','The comparison uses held-out poses, verify compensation on hardware'),
                 calibrationNext('result',tx('查看应用与导出','Apply & export')))}`:back(),
         result:`${fitted?gravityCandidatePreviewPanelHtml()+saveBlock:back()}
             ${application.length?calibrationStep(tx('本次在线校正','Live correction'),tx('请先支撑机械臂并失能','Support and disable the arm first'),application.join('')):''}
             ${measured?calibrationStep(tx('使用采集数据','Use the measurements'),
-                tx('完整动力学辨识会检查往返采集是否齐全','Full dynamics checks the recorded passes before fitting'),
+                tx('要估算惯量，请先检查静止、慢速和快速三个阶段的往返数据','Full dynamics checks the recorded passes before fitting'),
                 `${fitted?`<button class="button" data-tool-export="gravity">${tx('导出校正结果','Export correction')}</button>`:''}
                     ${calibrationReuseButton('dynamics',tx('检查动力学数据','Check dynamics data'),directory)}`):''}`,
     },fitted?'fit':'setup');
     return `<section class="workspace-section model-calibration-card calibration-flow">
         ${calibrationHeading(tx('采集受力数据，校正重力模型','Measure joint effort and correct gravity'),
-            tx('沿示教轨迹往返采集，在多个姿态停稳测量，再以两种速度往返运动','Measure effort at rest in both directions, then repeat at two speeds'),
+            tx('在多个姿态停稳测量，校正重力计算所用的参数，再以两种速度往返采集运动数据','Measure effort at rest in both directions, then repeat at two speeds'),
             `<span id="model-calibration-phase" class="result-badge neutral">${esc(phaseLabel)}</span>`)}
         ${detail}
     </section>`;
@@ -6088,6 +6106,33 @@ function singleCalibrationToolsHtml() {
         <p id="cal-task-error" class="workspace-error" role="status">${esc(c.error ? localizedError(c.error) : '')}</p>${detail}</div>${cspCalibrationPositioning() && ['static','validation'].includes(state.telemetry?.calibration?.kind) ? `<p class="hint">${busyText('CSP 首次外力标定保持刚性，下方目标定位限定为 10%','Initial CSP observation calibration keeps rigid control with target moves capped at 10%')}</p>${controlPanelHtml()}` : ''}`;
 }
 
+// Saved reports can contain the original solver messages and stage identifiers
+function idimReviewText(value) {
+    const text=String(value);
+    const gravity=text.match(/^纯重力项未证明改善: (.+)$/);
+    if(gravity){
+        const outcomes={
+            unavailable:['没有可用的静态受力数据，无法比较重力误差','No static measurements for comparing gravity errors'],
+            insufficient_heldout_poses:['验证姿态不足，至少需要两组未参与拟合的姿态','At least two validation poses are needed'],
+            equivalent:['新旧模型的重力误差接近，改善未达到要求','Gravity errors are similar, improvement is too small'],
+            degraded:['新模型的重力误差更大','Gravity error increased with the new model'],
+        };
+        return outcomes[gravity[1]]?.[state.language==='en'?1:0] || text;
+    }
+    const labels={
+        '训练记录量程或 q/dq 一致性未通过':['请核对拟合记录中的量程、关节位置和速度','Check the range, positions and velocities in the fit data'],
+        '训练记录六阶段未齐全':['拟合数据不完整，请检查六个采集阶段','Check all six passes in the fit data'],
+        '训练或验证中有运动阶段的关节缺少有效方程':['部分关节的运动数据不足，请检查拟合和验证记录','Some joints lack motion data, check both recordings'],
+        '缺少另一个独立验证会话':['请再采集一份数据，用于独立验证','Record another run for independent validation'],
+        '未归档可信的连接后逐轴量程，不能确认采集编解码范围':['记录中缺少连接后读到的各轴量程，无法核对采样范围','The recording lacks joint ranges read after connecting'],
+        '完整候选或锁定源惯量非物理，禁止 URDF 导出':['新参数或锁定连杆的原始惯量未通过物理检查，无法导出 URDF','New parameters or locked inertias failed physical checks, URDF export is blocked'],
+        '运动回归缺秩，需审核激励与干扰项可区分性':['运动数据无法区分部分参数的影响，请检查采集时的动作和干扰','Motion data cannot separate some parameter effects, check excitation and disturbances'],
+    };
+    if(Array.isArray(labels[text]))return labels[text][state.language==='en'?1:0];
+    return text.replace('缺少双向静态/双向双速度阶段: ',busyText('缺少以下采集数据　','Missing passes  '))
+        .replace('部分阶段不足连续 3.5 秒，不能完成独立滤波: ',busyText('这些阶段的连续数据不足 3.5 秒，无法单独滤波　','Less than 3.5 s of continuous data for filtering  '))
+        .replace(/(?:static_(?:forward|reverse)|friction_(?:forward|reverse)_(?:slow|fast))/g,modelCalibrationPhaseText);
+}
 function idimResultHtml(report) {
     const en = state.language === 'en';
     if (!report) return `<div class="calibration-empty-guidance" role="status">${en ? 'No identification result yet. Choose a saved task, review the settings and run identification to compare the source and candidate models' : '尚无辨识结果，请先选择采集任务并确认设置，计算后在此查看原模型、候选与推荐结论'}</div>`;
@@ -6105,19 +6150,20 @@ function idimResultHtml(report) {
         return `<tr><th>${esc(link.link)}${(report.locked_links || []).includes(link.link)?'　'+(en?'fixed':'锁定'):''}</th><td>${metric(a[0])} → ${metric(b[0])}</td><td>${ca.map(x=>metric(x*1000)).join(', ')}<br>→ ${cb.map(x=>metric(x*1000)).join(', ')}</td><td>${dc.toFixed(3)}</td><td>${di.toExponential(3)}</td><td>${link.physical?'✓':'✗'}</td></tr>`;
     }).join('');
     const recommendation = report.recommendation === 'keep_source_prior' || report.status === 'prior_retained'
-        ? (en ? 'Keep the source model; fitted alternative is for review' : '推荐保留原模型；拟合候选仅供审核对照')
-        : report.exportable ? (en ? 'Offline checks passed; hardware validation pending' : '离线检查通过；尚未完成真机验收') : (en ? 'Review candidate; checks remain incomplete' : '待审核候选；尚有检查未完成');
+        ? (en ? 'Keep the source model; fitted alternative is for review' : '建议保留原模型，新参数仅供对比')
+        : report.exportable ? (en ? 'Offline checks passed; hardware validation pending' : '离线检查已通过，还需在真机上验收') : (en ? 'Review candidate; checks remain incomplete' : '新模型暂不能正式导出，请核对下方未通过的检查');
     const inputLabels = {
-        training_measurement: en ? 'Training feedback' : '训练反馈', training_phases: en ? 'Training phases' : '训练六阶段',
+        training_measurement: en ? 'Training feedback' : '拟合数据的关节反馈', training_phases: en ? 'Training phases' : '拟合数据的六个采集阶段',
+        motion_phase_coverage: en ? 'Motion data for each joint' : '各关节运动数据',
         load_description: en ? 'Mounting record' : '装机说明', unmeasured_joint_positions: en ? 'Unmeasured joint positions' : '未采样关节位置',
-        independent_session: en ? 'Independent session' : '独立会话', validation_measurement: en ? 'Validation feedback' : '验证反馈',
-        validation_phases: en ? 'Validation phases' : '验证六阶段', validation_load_description: en ? 'Validation mounting record' : '验证装机说明',
+        independent_session: en ? 'Independent session' : '单独采集的验证数据', validation_measurement: en ? 'Validation feedback' : '验证反馈',
+        validation_phases: en ? 'Validation phases' : '验证数据的六个采集阶段', validation_load_description: en ? 'Validation mounting record' : '验证装机说明',
     };
     return `<div class="callout"><b>${esc(recommendation)}</b><div class="result-badges"><span class="result-badge neutral">${en?'Model changed':'参数更新'} ${report.candidate_changed?'✓':'—'}</span><span class="result-badge ${report.physical_pass?'pass':'warn'}">${en?'Physical consistency':'物理一致性'} ${report.physical_pass?'✓':'✗'}</span></div></div>
-      <div class="calibration-capability-grid"><div><span>${en?'Motion prediction RMS':'运动预测 RMS'}</span><b>${metric(m?.baseline?.rms_nm)} → ${metric(m?.candidate?.rms_nm)} ${aggregateEffortUnit(report.joint_names)}</b><small>${esc(({same_session_disjoint_blocks:en?'Same-session block holdout; independent session still needed':'同会话按时间块留出；仍需独立会话',independent_session:en?'Independent recording session':'独立采集会话'})[report.validation_scope] || report.validation_scope || '')}</small></div><div><span>${en?'Gravity-only RMS':'纯重力项 RMS'}</span><b>${metric(g.baseline_rms_nm)} → ${metric(g.candidate_rms_nm)} ${aggregateEffortUnit(report.joint_names)}</b><small>${Number(g.poses || 0)} ${en?'pose groups; no fitted offset added':'组姿态；未叠加拟合偏置'}</small></div></div>
+      <div class="calibration-capability-grid"><div><span>${en?'Motion prediction RMS':'运动时的预测误差 RMS'}</span><b>${metric(m?.baseline?.rms_nm)} → ${metric(m?.candidate?.rms_nm)} ${aggregateEffortUnit(report.joint_names)}</b><small>${esc(({same_session_disjoint_blocks:en?'Same-session block holdout; independent session still needed':'使用本次采集中预留的时间段验证，还需另采一份数据',independent_session:en?'Independent recording session':'使用另一次采集的数据验证'})[report.validation_scope] || report.validation_scope || '')}</small></div><div><span>${en?'Gravity-only RMS':'仅计算重力时的误差 RMS'}</span><b>${metric(g.baseline_rms_nm)} → ${metric(g.candidate_rms_nm)} ${aggregateEffortUnit(report.joint_names)}</b><small>${Number(g.poses || 0)} ${en?'pose groups; no fitted offset added':'组姿态，未计入拟合出的偏置'}</small></div></div>
       <div class="result-badges">${Object.entries(report.input_checks || {}).map(([name,passed])=>`<span class="result-badge ${passed?'pass':'neutral'}">${esc(inputLabels[name]||name)} ${passed?'✓':en?'Pending':'待补'}</span>`).join('')}</div>
-      ${(report.blocking_reasons || []).length?`<div class="callout"><b>${en?'Outstanding checks':'尚待完成的检查'}</b><ul class="idim-reasons">${report.blocking_reasons.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`:''}
-      ${rows?`<details class="calibration-locks" open><summary>${en?'Full parameter comparison':'完整参数对比'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>Link</th><th>${en?'Mass (kg)':'质量 kg'}</th><th>COM xyz　mm</th><th>|ΔCOM| mm</th><th>||ΔI_COM|| kg·m²</th><th>${en?'Physical':'物理'}</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:''}
+      ${(report.blocking_reasons || []).length?`<div class="callout"><b>${en?'Outstanding checks':'尚待完成的检查'}</b><ul class="idim-reasons">${report.blocking_reasons.map(x=>`<li>${esc(idimReviewText(x))}</li>`).join('')}</ul></div>`:''}
+      ${rows?`<details class="calibration-locks" open><summary>${en?'Full parameter comparison':'完整参数对比'}</summary><div class="table-scroll"><table class="workspace-table"><thead><tr><th>${busyText('连杆','Link')}</th><th>${en?'Mass (kg)':'质量 kg'}</th><th>COM xyz　mm</th><th>|ΔCOM| mm</th><th>||ΔI_COM|| kg·m²</th><th>${en?'Physical':'物理'}</th></tr></thead><tbody>${rows}</tbody></table></div></details>`:''}
       <details class="calibration-locks"><summary>${en?'Solver and model selection':'求解与模型选择依据'}</summary><p>${esc(report.solver || '')}　${esc(report.physical_completion?.solver_status || report.physical_completion?.status || '')}</p><p>${en?'Regularization':'正则系数'}: ${esc(report.physical_completion?.regularization ?? '—')}　${en?'Training-only CV':'仅训练集交叉验证'}</p>${studioFilePathHtml(report.report_path)}</details>`;
 }
 function idimPanelHtml() {
@@ -6131,13 +6177,13 @@ function idimPanelHtml() {
     const resultLabel = !report ? (en ? 'Not computed' : '未计算') : retained ? (en ? 'Source retained' : '保留原模型')
         : report.exportable ? (en ? 'Offline checks passed' : '离线检查通过') : (en ? 'Needs review' : '待审核');
     const runHint = workbenchConnected()
-        ? (en ? 'Disable and disconnect the session before offline computation' : '计算前请先失能并断开会话，再执行离线辨识')
+        ? (en ? 'Disable and disconnect the session before offline computation' : '计算前请先支撑机械臂并失能，再断开工作台')
         : !directory ? (en ? 'Choose a saved acquisition task first' : '请先选择已保存的采集任务')
-            : (en ? 'Uses saved data; computation does not move the robot or apply parameters' : '使用已保存的数据计算，不驱动机械臂或自动应用参数');
+            : (en ? 'Uses saved data; computation does not move the robot or apply parameters' : '计算只使用已保存的数据，机械臂不会运动，结果也不会自动应用');
     const choose=`<button class="button${directory?'':' primary'}" id="idim-load">${tx('打开采集文件夹','Open acquisition folder')}</button>`;
     const audit=directory?`<button class="button primary" id="idim-audit">${tx('检查采集数据','Check measurements')}</button>`:'';
     const data=`${calibrationStep(directory?tx('已选采集任务','Selected task'):tx('选择一份测量记录','Choose a measurement'),
-            tx('从任务记录或文件夹读取静态、慢速和快速的往返数据，只有示教轨迹还不够','Open recorded static, slow and fast passes in both directions, a taught path alone is insufficient'),choose)}
+            tx('请选择重力模型校正时保存的往返测量记录，单独录制的示教轨迹缺少关节受力数据','Open recorded static, slow and fast passes in both directions, a taught path alone is insufficient'),choose)}
         ${studioFilePathHtml(directory,t('taskDirectory'))}
         ${directory?calibrationStep(tx('检查六个采集阶段','Check all six passes'),
             tx('核对各阶段的有效帧、关节量程和反馈数据','Check valid frames, joint ranges and feedback'),audit):''}
@@ -6151,15 +6197,15 @@ function idimPanelHtml() {
         data,
         fit:`<section class="calibration-step"><h4>${en?'Identification settings':'辨识设置'}</h4><div class="model-calibration-options"><label>${en?'Scope':'辨识范围'}<select id="idim-scope"><option value="global" ${state.idimScope==='global'?'selected':''}>${en?'Global':'全局辨识'}</option><option value="local" ${state.idimScope==='local'?'selected':''}>${en?'Local':'局部辨识'}</option></select></label></div>
       <p class="hint">${tx('全局辨识计算所有连杆，局部辨识会保留勾选连杆的原始参数','Global fitting includes all links, local fitting keeps the selected links fixed')}</p>
-      <fieldset class="idim-locks"><legend>${en?'Trusted links　checked = fixed':'保留原参数的连杆'}</legend>${links.map(l=>`<label class="calibration-advanced-link"><input type="checkbox" data-idim-locked="${esc(l.name)}" ${locked.has(l.name)?'checked':''} ${state.idimScope==='local'?'':'disabled'}><span>${esc(l.name)}</span></label>`).join('') || `<span class="hint">${en?'Load a model or task to select links':'加载模型或任务后可选择连杆'}</span>`}<small id="idim-lock-hint">${en?'Global fits all links; local preserves selected links throughout fitting':'全局同时拟合全部连杆；局部在整个求解过程中保持所选连杆不变'}</small></fieldset>
-      <details class="calibration-locks idim-advanced"><summary>${en?'Advanced settings and experimental conditions':'高级设置与实验条件'}</summary><div class="model-calibration-options"><label>${en?'Estimator':'估计器'}<select id="idim-estimator">${['OLS','WLS','IRLS'].map(x=>`<option ${state.idimEstimator===x?'selected':''}>${x}</option>`).join('')}</select></label><label>${en?'Position bandwidth (Hz)':'位置滤波带宽 Hz'}<select id="idim-cutoff">${[2,5,10].map(x=>`<option ${Number(state.idimCutoff)===x?'selected':''}>${x}</option>`).join('')}</select></label></div><label>${en?'Known mounting / payload (operator declaration)':'补充已知装机与载荷（操作者声明，不改原记录）'}<input id="idim-load-description" value="${esc(state.idimLoadDescription || '')}" placeholder="${en?'Only declare known conditions held constant throughout':'已知且全程不变时填写；不能凭猜测补录'}"></label><label>${en?'Known fixed unmeasured joint positions (SI, by model joint type)':'未采样关节的已知固定位置（SI，按模型关节类型）'}<input id="idim-fixed-joints" value="${esc(state.idimFixedJointText || '')}" placeholder="${en?'joint7=0, joint7-1=0; use actual positions':'joint7=0, joint7-1=0；按实际状态填写'}"></label><p class="hint">${en?'Fitting enforces physical consistency without empirical mass/COM limits. Undeclared positions remain reported assumptions':'拟合直接施加物理一致性约束，不设置质量、质心经验硬边界；未填写的位置会作为假设列入报告'}</p></details></section>
+      <fieldset class="idim-locks"><legend>${en?'Trusted links　checked = fixed':'保留原参数的连杆'}</legend>${links.map(l=>`<label class="calibration-advanced-link"><input type="checkbox" data-idim-locked="${esc(l.name)}" ${locked.has(l.name)?'checked':''} ${state.idimScope==='local'?'':'disabled'}><span>${esc(l.name)}</span></label>`).join('') || `<span class="hint">${en?'Load a model or task to select links':'加载模型或任务后可选择连杆'}</span>`}<small id="idim-lock-hint">${en?'Global fits all links; local preserves selected links throughout fitting':'全局辨识会重新计算全部连杆，切换到局部辨识后可锁定部分连杆'}</small></fieldset>
+      <details class="calibration-locks idim-advanced"><summary>${en?'Advanced settings and experimental conditions':'高级设置与实验条件'}</summary><div class="model-calibration-options"><label>${en?'Estimator':'估计器'}<select id="idim-estimator">${['OLS','WLS','IRLS'].map(x=>`<option ${state.idimEstimator===x?'selected':''}>${x}</option>`).join('')}</select></label><label>${en?'Position bandwidth (Hz)':'位置滤波带宽 Hz'}<select id="idim-cutoff">${[2,5,10].map(x=>`<option ${Number(state.idimCutoff)===x?'selected':''}>${x}</option>`).join('')}</select></label></div><label>${en?'Known mounting / payload (operator declaration)':'补充安装情况和负载信息，原记录保持不变'}<input id="idim-load-description" value="${esc(state.idimLoadDescription || '')}" placeholder="${en?'Only declare known conditions held constant throughout':'仅填写已确认且采集期间没有变化的信息'}"></label><label>${en?'Known fixed unmeasured joint positions (SI, by model joint type)':'未采样关节的已知固定位置（SI，按模型关节类型）'}<input id="idim-fixed-joints" value="${esc(state.idimFixedJointText || '')}" placeholder="${en?'joint7=0, joint7-1=0; use actual positions':'joint7=0, joint7-1=0；按实际状态填写'}"></label><p class="hint">${en?'Fitting enforces physical consistency without empirical mass/COM limits. Undeclared positions remain reported assumptions':'拟合时会检查参数是否符合物理约束，不按经验限制质量和质心范围，未填写的关节位置会在报告中标为假设值'}</p></details></section>
             ${calibrationStep(directory?tx('设置验证数据','Choose validation data'):tx('请先选择采集数据','Choose data first'),'',
                 directory?calibrationNext('validation',tx('设置验证与计算','Set up validation')):calibrationNext('data',tx('选择数据','Choose data')))}`,
         validation:`<h4>${tx('选择独立的验证轨迹','Choose an independent validation path')}</h4>
             <p class="hint">${tx('可填写另一份采集任务的目录，留空时系统会从本次记录中预留完整的时间段和姿态组做验证，结果仅供审核','Optionally enter another task folder, otherwise the solver holds out time blocks and pose groups from this task for review only')}</p>
             <div class="model-calibration-options"><label>${en?'Independent validation task':'独立验证任务'}<input id="idim-validation" value="${esc(state.idimValidationDirectory || '')}" placeholder="${en?'Optional task folder':'可选，填写独立任务目录'}"></label></div><div class="workspace-actions"><button class="button primary" id="idim-run" ${directory&&!workbenchConnected()?'':'disabled'} title="${esc(runHint)}">${en?'Identify and compare':'计算并对比'}</button><span id="idim-draft-state" class="hint"></span></div><p class="hint">${runHint}</p>
             ${!directory?calibrationNext('data',tx('选择采集数据','Choose data')):''}`,
-        result:report?`<section class="calibration-step"><h4>${en?'Results and recommendation':'结果与推荐结论'}</h4><label class="idim-preview-toggle"><input type="checkbox" id="idim-preview" ${state.idimPreview!==false?'checked':''}>${en?'Show candidate COM comparison　preview only':'显示候选质心对照　仅预览，不影响控制'}</label><div id="idim-results">${idimResultHtml(report)}</div></section><section class="calibration-step"><h4>${en?'Export results':'导出成果'}</h4><div id="idim-export-actions">${idimExportHtml(report)}</div><p class="hint">${en?'After computation, the diagnostic report can be exported for any result. Review URDF requires physical validity; checked model export additionally requires all checks. Export does not apply parameters':'诊断报告可直接导出，导出待审核 URDF 需要通过物理一致性检查，导出正式模型需要通过全部离线检查，导出不会改变当前配置'}</p></section>
+        result:report?`<section class="calibration-step"><h4>${en?'Results and recommendation':'结果与推荐结论'}</h4><label class="idim-preview-toggle"><input type="checkbox" id="idim-preview" ${state.idimPreview!==false?'checked':''}>${en?'Show candidate COM comparison　preview only':'显示候选质心对照　仅预览，不影响控制'}</label><div id="idim-results">${idimResultHtml(report)}</div></section><section class="calibration-step"><h4>${en?'Export results':'导出成果'}</h4><div id="idim-export-actions">${idimExportHtml(report)}</div><p class="hint">${en?'After computation, the diagnostic report can be exported for any result. Review URDF requires physical validity; checked model export additionally requires all checks. Export does not apply parameters':'可直接导出诊断报告，物理一致性检查通过后可导出待审核 URDF，全部离线检查通过后可导出正式模型，当前配置保持不变'}</p></section>
             ${calibrationCandidatesHtml('dynamics')}`:
             calibrationStep(tx('还没有辨识结果','No fit available'),directory?runHint:tx('先选一份测量记录，检查数据后再计算','Select and check measurements before fitting'),
                 directory?calibrationNext('validation',tx('前往计算','Go to computation')):calibrationNext('data',tx('选择数据','Choose data')))+calibrationCandidatesHtml('dynamics'),
@@ -6179,14 +6225,12 @@ function idimAuditHtml() {
         [tx('快速运动','Fast'),'friction_forward_fast','friction_reverse_fast']
     ];
     const count=phase=>esc(audit.phases?.[phase]??'—');
-    const name=phase=>modelCalibrationPhaseText(phase);
-    const warning=text=>esc(String(text).replace(/(?:static_(?:forward|reverse)|friction_(?:forward|reverse)_(?:slow|fast))/g,name));
     return `<div class="result-badges">
         <span class="result-badge ${audit.measurement_ready?'pass':'warn'}">${audit.measurement_ready?tx('量程与反馈正常','Range and feedback checked'):tx('需核对量程或反馈','Check range and feedback')}</span>
         <span class="result-badge ${audit.acquisition_complete?'pass':'warn'}">${audit.acquisition_complete?tx('六个阶段齐全','All six passes recorded'):tx('部分阶段缺失或时长不足','Missing or short passes')}</span></div>
         <table class="idim-pass-counts"><thead><tr><th>${tx('采集阶段','Pass')}</th><th>${tx('正向有效帧','Forward frames')}</th><th>${tx('反向有效帧','Reverse frames')}</th></tr></thead>
         <tbody>${rows.map(([title,forward,reverse])=>`<tr><th>${title}</th><td>${count(forward)}</td><td>${count(reverse)}</td></tr>`).join('')}</tbody></table>
-        ${(audit.warnings || []).map(x=>`<p class="hint">${warning(x)}</p>`).join('')}`;
+        ${(audit.warnings || []).map(x=>`<p class="hint">${esc(idimReviewText(x))}</p>`).join('')}`;
 }
 function idimExportHtml(report) {
     const en = state.language === 'en';
@@ -6229,9 +6273,9 @@ function advancedIdentificationPanelHtml() {
       ${assessment ? `<div class="calibration-capability-grid"><div>${en ? 'Static pose groups' : '静态姿态组'}<b>${assessment.training_groups} / ${assessment.holdout_groups}</b><small>${en ? 'Train / holdout' : '训练 / 留出'}</small></div><div>${en ? 'Dynamic samples' : '有效动态帧'}<b>${assessment.valid_dynamic_samples}</b><small>${assessment.dynamic_precheck ? (en ? 'Precheck ready' : '初步具备动态数据') : (en ? 'Insufficient paired replay' : '双向激励可能不足')}</small></div></div>` : `<div class="calibration-empty-guidance" role="status">${en ? 'Load a completed task, then assess its static poses and dynamic observations' : '请先加载已完成任务，再分析静态姿态组和动态采样数据'}</div>`}</section>
       <section class="calibration-step"><h4>${en ? '02　Target and settings' : '02　辨识目标与设置'}</h4><div class="model-calibration-options"><label>${en ? 'Identification target' : '辨识目标'}<select id="advanced-target">${options.map(([id, name]) => `<option value="${id}" ${state.advancedTarget === id ? 'selected' : ''}>${name}</option>`).join('')}</select></label></div>
       <div class="calibration-muted-note">${dynamic ? (en ? 'Requires bidirectional dynamic excitation, sufficient velocity and acceleration samples, and an independent holdout check' : '需要双向动态激励及足够的速度、加速度样本，辨识后还必须检查物理一致性与留出误差') : (en ? 'Uses gravity information from static pose groups; dynamic excitation is not required for this target' : '使用静态姿态组中的重力信息，不要求动态激励数据')}</div>
-      <details class="calibration-locks"><summary>${en ? 'Lock trusted links' : '锁定可信 Link'}　${state.advancedLocked.length}</summary><div class="calibration-advanced-links">${lockList || (en ? 'Load URDF / record first' : '请先加载 URDF 或标定任务')}</div></details>
+      <details class="calibration-locks"><summary>${en ? 'Lock trusted links' : '保留原参数的连杆'}　${state.advancedLocked.length}</summary><div class="calibration-advanced-links">${lockList || (en ? 'Load URDF / record first' : '请先加载 URDF 或标定任务')}</div></details>
       <p class="hint">${en ? (state.advancedLocked.length ? 'Locked links will keep their original inertial data' : 'No locked links: all sampled links are eligible for fitting') : (state.advancedLocked.length ? '已锁定 Link 保留原始惯性参数' : '未锁定 Link，当前将尝试全局辨识')}</p><div class="callout">${limits}</div>
-      <div class="calibration-advanced-next">${result ? (en ? 'Candidate generated: review validation results, then export or reconnect to apply' : '候选已生成，请先审核验证指标并导出成果，如需临时应用再连接工作台') : missing ? (en ? 'Next: load a completed task' : '下一步：加载已完成任务') : !assessment ? (en ? 'Next: assess data' : '下一步：分析已有数据') : workbenchConnected() ? (en ? 'Next: disable and disconnect to run offline' : '下一步：失能并断开会话，再离线辨识') : disable ? (dynamic && !assessment.dynamic_precheck ? (en ? 'Dynamic data precheck did not pass. Select a static target or collect more data' : '动态数据预检查未通过，请改选静态目标或重新采集双向激励数据') : !dynamic && !assessment.gravity_ready ? (en ? 'Static data is insufficient' : '静态数据不足，需重新采集') : en ? 'Check trusted links and available targets' : '请检查可信 Link 选择和可辨识范围') : (en ? 'Ready: review target and start offline identification' : '数据具备初步条件，可确认目标并开始离线辨识')}</div><div class="workspace-actions"><button class="button primary" id="advanced-run" ${disable ? 'disabled' : ''}>${en ? 'Fit offline candidate for review' : '离线辨识并生成审核候选'}</button>${workbenchConnected() ? `<span class="hint">${en ? 'Disable and disconnect the session first' : '请先失能并断开会话，再执行离线计算'}</span>` : missing ? `<span class="hint">${en ? 'Requires a saved completed task' : '需要加载具有合法来源信息的历史任务记录'}</span>` : ''}</div></section>
+      <div class="calibration-advanced-next">${result ? (en ? 'Candidate generated: review validation results, then export or reconnect to apply' : '候选已生成，请先审核验证指标并导出成果，如需临时应用再连接工作台') : missing ? (en ? 'Next: load a completed task' : '下一步：加载已完成任务') : !assessment ? (en ? 'Next: assess data' : '下一步：分析已有数据') : workbenchConnected() ? (en ? 'Next: disable and disconnect to run offline' : '下一步：失能并断开会话，再离线辨识') : disable ? (dynamic && !assessment.dynamic_precheck ? (en ? 'Dynamic data precheck did not pass. Select a static target or collect more data' : '动态数据预检查未通过，请改选静态目标或重新采集双向激励数据') : !dynamic && !assessment.gravity_ready ? (en ? 'Static data is insufficient' : '静态数据不足，需重新采集') : en ? 'Check trusted links and available targets' : '请核对锁定的连杆和需要辨识的参数') : (en ? 'Ready: review target and start offline identification' : '数据具备初步条件，可确认目标并开始离线辨识')}</div><div class="workspace-actions"><button class="button primary" id="advanced-run" ${disable ? 'disabled' : ''}>${en ? 'Fit offline candidate for review' : '离线辨识并生成审核候选'}</button>${workbenchConnected() ? `<span class="hint">${en ? 'Disable and disconnect the session first' : '请先失能并断开会话，再执行离线计算'}</span>` : missing ? `<span class="hint">${en ? 'Requires a saved completed task' : '需要加载具有合法来源信息的历史任务记录'}</span>` : ''}</div></section>
       <section class="calibration-step"><h4>${en ? '03　Review and export' : '03　审核与导出'}</h4>
       ${result ? `<div class="callout"><b>${en ? 'Identification result' : '高级辨识结果'}　${esc(result.identification_mode)}</b><div><span class="result-badge ${result.status === 'review_passed_offline' ? 'pass' : 'warn'}">${result.status === 'review_passed_offline' ? (en ? 'Passed offline review' : '离线审核通过') : (en ? 'Needs review' : '需要审核')}</span> ${en ? 'Rank' : '数值秩'} ${Number(result.regressor_rank)}/${Number(result.regressor_columns)}</div><div>${en ? 'Holdout RMS' : '留出 RMS'} ${Number(result.original_holdout_rms_nm).toFixed(4)} → ${Number(result.candidate_holdout_rms_nm).toFixed(4)} N·m</div>${studioFilePathHtml(result.candidate_urdf)}${(result.warnings || []).map(w => `<div>${esc(w)}</div>`).join('')}<div>${en ? 'Validation scope' : '评价范围'} ${esc(result.validation_scope === 'static_gravity' ? (en ? 'Static gravity only' : '仅静态重力') : (en ? 'Dynamic inertial model' : '动态惯量'))}</div><div>${en ? 'Physical inertia check' : '惯量物理一致性'} ${result.full_dynamics_physical_pass ? (en ? 'Passed' : '通过') : (en ? 'Failed; do not apply' : '未通过，不可应用')}</div><div>${en ? 'No automatic application or hardware validation' : '未自动应用，也不代表已完成真机验证'}</div><div class="workspace-actions"><button id="advanced-temp-apply" class="button" ${result.status === 'review_passed_offline' && result.validation_scope === 'dynamic_inertia' && result.full_dynamics_physical_pass && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Temporarily apply candidate (INACTIVE)' : '临时应用惯量候选（需 INACTIVE）'}</button><button id="advanced-temp-restore" class="button" ${state.calibrationRuntimeCandidates?.dynamics_applied && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Restore original model' : '撤销并恢复原模型'}</button></div></div>` : ''}
     ${result?.candidate_urdf ? `<div class="workspace-actions"><button class="button" data-tool-export="dynamics">${en?'Export supplementary static result':'导出专项静态结果（非完整 IDIM）'}</button></div>` : ''}${!result ? `<div class="calibration-empty-guidance" role="status">${en ? 'No supplementary result yet. Review appears after the offline fit' : '尚无专项静态结果，完成离线辨识后在此审核并导出'}</div>` : ''}</section></div></details>`;
@@ -6273,7 +6317,7 @@ function selectedCandidateParams(kind) {
 function candidateSummaryValues(item) {
     const r=item?.summary || {}, raw=r.gravity_validation?.raw_urdf?.validation || r.evaluation?.raw_urdf?.validation || r.raw_urdf?.validation || r.metrics?.raw_urdf?.validation || {};
     const rows=[['轮次 / Run',item?.id],['来源 / Source',item?.source],['范围 / Scope',r.identification_mode || r.mode || r.scope],
-        ['可信连杆 / Locked links',(r.locked_links || []).join(', ') || '—'],['目标 / Objective',r.objective || r.fit_objective],
+        ['已锁定的连杆 / Locked links',(r.locked_links || []).join(', ') || '—'],['目标 / Objective',r.objective || r.fit_objective],
         ['基线 RMS / Baseline RMS',raw.baseline?.aggregate_rms_nm ?? r.baseline_rms_nm ?? r.metrics?.validation?.baseline_rms_nm],
         ['候选 RMS / Candidate RMS',raw.candidate?.aggregate_rms_nm ?? r.candidate_rms_nm ?? r.metrics?.validation?.candidate_rms_nm],
         ['结论 / Verdict',r.recommendation || r.status || (r.static_pass===true ? 'static_pass' : r.static_pass===false ? 'static_failed' : '—')]];
@@ -6300,7 +6344,7 @@ function calibrationToolHistoryHtml(kind) {
         : tx('可离线查看、选择和导出标定记录','Browse, select and export calibration records offline');
     let empty=tx('点击「查找」读取标定记录，或打开已有任务的文件夹','Search for saved calibration tasks or open a task folder');
     if (page.total===0) {
-        if (filtered) empty=tx('没有符合关键词的标定任务，请修改或清空搜索内容后再查找',
+        if (filtered) empty=tx('没有找到相关任务，换个关键词或清空搜索内容再查找',
             'No calibration tasks match your search, change or clear the search field and try again');
         else if (kind==='gain') empty=tx('暂无可用于增益标定的任务，返回后可从轨迹库选择示教轨迹，或到「标定数据采集」录制新轨迹',
             'No gain tasks yet, go back to choose a measured path from the library or record a new one');
@@ -6409,18 +6453,18 @@ function syncCompletedGainCandidate(calibration = state.telemetry?.model_calibra
 async function temporaryCandidateAction(action, kind) {
     return blockingOperation(busyText('正在切换临时参数', 'Applying temporary parameters'), async () => {
         if (!workbenchConnected()) throw new Error('请先连接工作台');
-        if (state.telemetry?.robot_state !== 'INACTIVE') throw new Error('临时应用与撤销需要先安全停放机械臂（INACTIVE）');
+        if (state.telemetry?.robot_state !== 'INACTIVE') throw new Error('请先停放机械臂并确认已失能，再临时应用或撤销参数');
         const preview = kind === 'gravity' ? gravityCandidatePreviewState() : null;
         const directory = preview?.directory || state.calibrationToolSelected[kind]?.directory || state.modelCalibrationDirectory;
-        if (action === 'apply' && !directory) throw new Error('请选择候选任务');
+        if (action === 'apply' && !directory) throw new Error('请先选择包含标定结果的任务');
         if (action==='apply' && kind==='gain') {
             const mismatch=studioGainModelProblem(state.calibrationToolSelected.gain?.gain_candidate,state.telemetry?.joint_names);
             if (mismatch) throw Error(mismatch);
         }
         if (action === 'apply' && kind === 'gravity' && !preview.canApply)
-            throw new Error('重力候选未通过静态验收，或当前模型不匹配，请检查任务和机械臂状态');
+            throw new Error('请核对重力参数的静态验收结果、当前模型和机械臂状态后再试');
         const report = kind === 'dynamics' ? (state.calibrationCandidateSelection.dynamics?.path || state.advancedReport?.report || (state.advancedReport?.candidate_urdf ? `${state.advancedReport.candidate_urdf.replace(/\/[^/]+$/, '')}/identification-report.json` : '')) : '';
-        if (action === 'apply' && kind === 'dynamics' && !report) throw new Error('请先运行高级惯量辨识并获得离线审核通过的候选');
+        if (action === 'apply' && kind === 'dynamics' && !report) throw new Error('请先选择一份通过离线审核的动力学辨识结果');
         const gainPurposes = kind === 'gain' && action === 'apply' ? selectedGainPurposes() : null;
         if (gainPurposes && !gainPurposes.length) throw new Error(busyText('请选择至少一种已完成测量的增益用途','Select at least one measured gain use'));
         state.calibrationRuntimeCandidates = await api.request('calibration_candidate_' + action, {
@@ -7281,7 +7325,7 @@ function gainCalibrationOptionsHtml(status, candidate, active) {
     const en = state.language === 'en', fine=state.gainTuningMode === 'fine';
     state.gainMode=fine?state.gainFinePurpose:'all';
     const purposes=[['rigid','刚性','Rigid'],['compliant','柔性','Compliant'],['drag','拖拽','Drag']];
-    return `<div class="gain-settings"><div class="gain-setting-grid"><label>${en?'Calibration mode':'标定模式'}<select id="gain-tuning-mode" ${active?'disabled':''}><option value="quick" ${fine?'':'selected'}>${en?'Quick calibration for all three parameter groups':'三组参数快速标定'}</option><option value="fine" ${fine?'selected':''}>${en?'Fine calibration for one use':'单用途精细标定'}</option></select></label>${fine?`<label>${en?'Gain use':'增益用途'}<select id="gain-target" ${active?'disabled':''}>${purposes.map(([key,zh,english])=>`<option value="${key}" ${state.gainFinePurpose===key?'selected':''}>${en?english:zh}</option>`).join('')}</select></label>`:''}</div>${gainBudgetHtml(status,active)}<p class="hint gain-reference-notice">${en?'Review the results after calibration and choose which uses to apply':'标定结束后查看实测结果，选择需要采用的用途'}</p>${gainCalibrationHasLinearAxes()?`<p class="workspace-error">${en?'Automatic calibration currently supports rotary joints only':'当前自动标定仅支持回转关节'}</p>`:''}</div>`;
+    return `<div class="gain-settings"><div class="gain-setting-grid"><label>${en?'Calibration mode':'标定模式'}<select id="gain-tuning-mode" ${active?'disabled':''}><option value="quick" ${fine?'':'selected'}>${en?'Quick calibration for all three parameter groups':'三组参数快速标定'}</option><option value="fine" ${fine?'selected':''}>${en?'Fine calibration for one use':'单用途精细标定'}</option></select></label>${fine?`<label>${en?'Gain use':'增益用途'}<select id="gain-target" ${active?'disabled':''}>${purposes.map(([key,zh,english])=>`<option value="${key}" ${state.gainFinePurpose===key?'selected':''}>${en?english:zh}</option>`).join('')}</select></label>`:''}</div>${gainBudgetHtml(status,active)}<p class="hint gain-reference-notice">${fine?busyText('只精调所选用途，其他两组增益保持不变','Only the selected group will be tuned'):busyText('依次测量刚性、柔性和拖拽，完成后可分别选用各组增益','Measure rigid, compliant and drag responses, then choose which gains to use')}</p>${gainCalibrationHasLinearAxes()?`<p class="workspace-error">${en?'Automatic calibration currently supports rotary joints only':'当前自动标定仅支持回转关节'}</p>`:''}</div>`;
 }
 
 function gainModelInitializationHtml(initialization, names = []) {
@@ -7403,8 +7447,34 @@ function gainTrialRecords(candidate) {
     return [...recordedExperiments,...frequencyDesigns].filter(record=>record.kind!=='frequency_response_axis_measurement'||!aggregatedAxes.has(axisKey(record.axis)));
 }
 function gainTrialLabel(experiment) {
-    const en=state.language==='en';
-    return ['taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped','taught_path_purpose_dwell','taught_measurement_anchor_visit','rigid_purpose_local_comparison','compliant_purpose_local_comparison','purpose_input_supplement_decision','purpose_input_prior','taught_local_correction_plan','taught_local_complete_group_comparison','interior_purpose_measurement_skipped','drag_actual_zero_stiffness_measurement','drag_demonstrated_motion_release','drag_input_plan','drag_input_window','drag_input_supplement_decision'].includes(experiment.kind)?gainWarningLabel(experiment.kind):experiment.kind==='online_trajectory_PD_update'?(en?'Gain update during motion':'运动中增益更新'):experiment.kind==='mit_closed_loop_controller_experiment'?(en?'Interior frequency experiment':'内部位置频响试验'):experiment.kind==='mit_indirect_frequency_autotune'?(en?'Measured closed-loop tuning':'实测闭环整定'):experiment.kind==='measurement_warning'?(en?'Stage measurement record':'阶段测量记录'):experiment.stage==='trajectory_noise'?(en?'Stationary noise and observed position steps':'静止噪声与已观测位置步进'):experiment.kind==='demonstrated_measurement_center_entry'?(en?'Demonstrated-path measurement-area entry':'沿示教路径进入测量区'):experiment.kind==='frequency_response_pd_design'?(en?'Frequency-response PD design':'频响 PD 设计'):experiment.kind==='frequency_response_axis_measurement'?(en?'Individual-joint frequency measurement':'逐轴频响测量'):experiment.label||experiment.kind||(en?'Measurement':'测量');
+    if(['taught_local_comparison_repeat','drag_damping_comparison_conditions','drag_damping_comparison_skipped','taught_path_purpose_dwell','taught_measurement_anchor_visit','rigid_purpose_local_comparison','compliant_purpose_local_comparison','purpose_input_supplement_decision','purpose_input_prior','taught_local_correction_plan','taught_local_complete_group_comparison','interior_purpose_measurement_skipped','drag_actual_zero_stiffness_measurement','drag_demonstrated_motion_release','drag_input_plan','drag_input_window','drag_input_supplement_decision'].includes(experiment.kind))return gainWarningLabel(experiment.kind);
+    const labels={
+        model_initialization_conditions:['本次使用的模型和初始参数','Model and initial parameters'],
+        measured_static_input_prior:['静止时测得的输入','Measured input at rest'],
+        feedback_bounded_endpoint_transition:['根据反馈调整端点位置','Endpoint alignment using feedback'],
+        purpose_matched_approach:['按本次用途移到测量位置','Approach to the measurement position'],
+        purpose_pulse_window_parameters:['关节脉冲的幅值与时长','Joint pulse amplitude and duration'],
+        short_experiment_parameters:['短时试验使用的参数','Short trial parameters'],
+        independent_torque_disturbance:['施加和撤去扰动力矩后的响应','Response to a torque disturbance and release'],
+        hold_parameters:['保持位置时使用的参数','Position hold parameters'],
+        hold:['位置保持效果','Position hold results'],
+        shared_disturbance_evidence:['多组增益共用的扰动测量','Shared disturbance measurement'],
+        compliant_shared_response_candidate:['根据已有响应估算的柔性增益','Compliance gains from shared measurements'],
+        gain_stage_budget_reservation:['留给后续测量的时间','Time reserved for later measurements'],
+        drag_excitation_parameters:['拖拽试验使用的激励参数','Drag excitation settings'],
+        whole_group_candidate_admission:['整组增益的选用依据','Gain set selection criteria'],
+        online_trajectory_PD_update:['运动中调整 Kp 和 Kd','Gain update during motion'],
+        mit_closed_loop_controller_experiment:['内部位置频响试验','Interior frequency experiment'],
+        mit_indirect_frequency_autotune:['实测闭环整定','Measured closed-loop tuning'],
+        measurement_warning:['阶段测量记录','Stage measurement record'],
+        demonstrated_measurement_center_entry:['沿示教路径进入测量区','Entry into the measurement area'],
+        frequency_response_pd_design:['根据频率响应计算 Kp 和 Kd','Frequency-response PD design'],
+        frequency_response_axis_measurement:['逐轴频响测量','Individual-joint frequency measurement'],
+        motion_establishment_probe:['检查关节能否双向运动','Bidirectional motion probe'],
+        reference_tracking:['参考轨迹跟踪效果','Reference tracking response'],
+    };
+    if(experiment.stage==='trajectory_noise')return busyText('静止噪声与位置变化','Stationary noise and observed position steps');
+    return labels[experiment.kind]?.[state.language==='en'?1:0] || (state.language==='en' || /[一-龥]/.test(experiment.label) ? experiment.label : '') || busyText('查看试验数据','Trial data');
 }
 function gainTrialLogHtml(candidate, page = 0) {
     const records = gainTrialRecords(candidate);
@@ -7413,7 +7483,7 @@ function gainTrialLogHtml(candidate, page = 0) {
     const items = records.slice(offset,offset+size).map((trial,i) => {
         const index = offset + i;
         return `<details class="gain-experiment-detail" data-gain-trial="${index}">
-            <summary>${index+1}　${esc(gainTrialLabel(trial))}</summary></details>`;
+            <summary title="${esc(trial.kind||trial.stage||trial.label||'')}">${index+1}　${esc(gainTrialLabel(trial))}${trial.joint&&trial.joint!=='all'?' · '+esc(trial.joint):''}</summary></details>`;
     });
     const pages = records.length > size ? `<div class="workspace-actions">
         <button type="button" class="button" data-trial-page="${page-1}" ${page?'':'disabled'}>${busyText('上一页','Previous')}</button>
@@ -7459,9 +7529,7 @@ function gainReviewPanels(candidate) {
     const warnings=Array.isArray(candidate.warnings)?candidate.warnings:[];
     const empty=counts.available===0;
     const conclusion=gainTaskConclusion({},candidate);
-
-
-    const reviewNotice=reviewReady?`<p class="hint" data-gain-result-review>${en?'Review the measured motion before choosing gains':'请根据实测表现决定是否采用参数'}</p>`:`<p class="hint" data-gain-measurement-incomplete>${en?'No complete parameter set is available to apply or export yet':'尚无完整参数组可应用或导出'}</p>`;
+    const reviewNotice=reviewReady?`<p class="hint" data-gain-result-review>${en?'Review the measured motion before choosing gains':'请根据实测表现，在「参数应用」中选择要使用的增益'}</p>`:`<p class="hint" data-gain-measurement-incomplete>${en?'No complete parameter set is available to apply or export yet':'尚无完整参数组可应用或导出'}</p>`;
     const executionFields=[];
     if(candidate.review_required===true)executionFields.push([en?'Result review':'结果查看',en?'Review measured results and missing evidence by use':'分别查看各用途的实测数据和待补测项目']);
     if(Number.isInteger(candidate.nonfatal_stage_warnings)&&candidate.nonfatal_stage_warnings>=0)executionFields.push([en?'Stage warnings followed by continued execution':'未中止标定的警告次数',String(candidate.nonfatal_stage_warnings)]);
@@ -7474,7 +7542,7 @@ function gainReviewPanels(candidate) {
     const rows=targets.map(([key,value])=>{
         const available=gainCandidatePurposeAvailable(candidate,key);
         const reasonCodes=gainPurposeMeasurementWarnings(candidate,key,value,seenMeasurementSources);
-        const reasonLabels=[...new Set(reasonCodes.map(gainWarningLabel))];
+        const reasonLabels=[...new Set(reasonCodes.map(code=>gainMeasurementReasonLabel(code,busyText('还有一条测量提示，详见试验记录','See the trial log for measurement notes'))))];
         const reason=reasonLabels[0]||'';
         const notStarted=value.error==='not_started'||value.warnings?.includes('not_started')||warnings.includes(key+':not_started');
         const stateText=available?(en?'Measured':'已测量'):notStarted?(en?'Not measured':'未测量'):(en?'Measurement incomplete':'测量不完整');
@@ -7510,9 +7578,8 @@ function gainReviewPanels(candidate) {
     }).join('');
     const budget=gainBudgetValues(candidate,true);
     const measurement=`<div class="gain-results" ${reviewReady?'':'data-gain-measurement-incomplete'}>
-        <div class="gain-results-head"><h4>${en?'Measured results':'各用途实测表现'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div>
         <div class="gain-result-outcome ${!reviewReady?'is-warning':empty?'is-empty':'is-reference'}" role="status">
-            <strong>${esc(title)}</strong>
+            <div class="gain-results-head"><h4><strong>${esc(title)}</strong></h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div>
             ${conclusion.reason?`<p title="${esc(conclusion.rawReason)}">${esc(conclusion.reason)}</p>`:''}
             ${reviewNotice}
         </div>
@@ -7522,7 +7589,7 @@ function gainReviewPanels(candidate) {
     const trials=`<div class="gain-results"><section class="gain-diagnostics">
         ${log || `<p class="hint">${busyText('这份任务没有逐次试验记录','This task has no individual trials')}</p>`}
         <h4>${busyText('任务用时与结束原因','Timing and outcome')}</h4>
-        <dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Quick calibration':'快速标定'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}
+        <dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Quick calibration':'快速标定'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${[...new Set(warnings.map(code=>gainMeasurementReasonLabel(code,busyText('有未识别的提示，请展开下方原始记录','See the original warnings below for unrecognized messages'))))].map(label=>`<li>${esc(label)}</li>`).join('')}</ul><details class="gain-experiment-detail"><summary>${busyText('原始测量提示','Original measurement warnings')}</summary><pre class="gain-record-json">${esc(warnings.join('\n'))}</pre></details>`:''}
         ${targets.some(([key])=>key!=='drag'&&gainCandidatePurposeAvailable(candidate,key))?`<details class="gain-experiment-detail"><summary>${en?'Optional supplementary path analysis':'补充路径分析'}</summary>${gainPathValidationHtml(candidate)}</details>`:''}${candidate.candidate_comparisons?.length?`<details class="gain-experiment-detail"><summary>${en?'Candidate comparisons':'候选比较'}</summary>${candidate.candidate_comparisons.map((note,index)=>note.kind==='motion_establishment'?`<details class="gain-experiment-detail"><summary>${en?'Motion establishment':'起动测量决策'} ${index+1}</summary>${gainMotionEstablishmentHtml(note,candidate.joint_names,candidate.experiments)}</details>`:'').join('')}<details class="gain-experiment-detail" data-gain-comparisons><summary>${en?'Original comparison records':'原始比较记录'}</summary></details></details>`:''}
     </section></div>`;
     const result=choices.length ? `<div class="gain-adoption">
@@ -7577,10 +7644,10 @@ function calibrationCapturePanelHtml() {
     const hint=waiting?tx('保存后可以在任务记录中找到这条轨迹','Save the path to find it in task records'):
         phase==='teaching'?tx('拖动机械臂走完要测的路径，再结束示教','Guide the arm along the path, then stop recording'):
         status.teaching_cleanup_pending?tx('请先清理上次中断的示教任务','Close the interrupted demonstration first'):
-        tx('在任务记录中也可以选择已有轨迹','You can also choose a path from task records');
+        tx('已有轨迹可从「浏览任务记录」中选择','You can also choose a path from task records');
     return `<section class="workspace-section calibration-standalone-card calibration-flow">
         ${calibrationHeading(tx('录制标定轨迹','Record a calibration path'),
-            tx('这里只记录你拖动机械臂走过的路径，保存后由你选择要做的标定','Record a path by guiding the arm, then choose how to use it'),
+            tx('这里保存关节位置和时间，后续标定时再沿这条路径采集受力数据','Save joint positions and timing now, measure effort along the path during calibration'),
             `<span class="result-badge neutral">${esc(label)}</span>`)}
         ${calibrationStep(waiting?tx('确认保存','Save this path'):tx('拖拽示教','Hand guiding'),
             gainCaptureActive()?gainCaptureHintHtml(status):`<span id="capture-instruction">${hint}</span>`,buttons.join(''))}
@@ -7726,7 +7793,7 @@ function refreshCalibrationActionControls() {
                 : (en ? 'Complete or cancel the current calibration task first' : '请先完成或取消当前标定任务'));
     if ($('model-calibration-teach-start') && $('capture-instruction')) {
         setReplayText('capture-instruction',$('model-calibration-teach-start').title ||
-            busyText('也可以在任务记录中选择已有轨迹','You can also choose a saved path from task records'));
+            busyText('已有轨迹可从「浏览任务记录」中选择','You can also choose a saved path from task records'));
     }
     refreshGainSourceHint();
     setButton('calibration-tool-import', connected && active && live && ready && !!state.calibrationToolSelected.gain?.directory && state.calibrationToolSelected.gain.trajectory?.valid!==false,
@@ -7752,7 +7819,7 @@ function refreshCalibrationActionControls() {
                     : gravity.historical ? (en ? 'Historical COM comparison is read-only, the live URDF fingerprint differs' : '历史候选仅供只读对照，当前 URDF 指纹不同，不能临时应用')
                         : !connected ? (en ? 'Connect the workspace first' : '请先连接工作台')
                             : !inactive ? (en ? 'Disable the robot first' : '请先使机械臂失能')
-                                : gravity.applied ? (en ? 'A temporary gravity override is already applied' : '当前已有临时重力覆盖') : '';
+                                : gravity.applied ? (en ? 'A temporary gravity override is already applied' : '当前正在使用临时重力参数') : '';
         setButton('calibration-gravity-temp-apply', gravity.canApply, message);
         setButton('calibration-gravity-temp-restore', gravity.applied && connected && inactive,
             en ? 'Disable the robot to restore the original gravity' : '请先使机械臂失能，再撤销临时重力');
@@ -9812,7 +9879,7 @@ function gravityCandidatePreviewPanelHtml() {
             : '模型对照显示离线计算的质心，临时应用只替换重力计算用的质量与一阶矩，保留动力学惯性张量和原始文件')
         : (en ? 'The model shows the candidate COM. Temporary application changes gravity only and leaves the original files untouched'
             : '模型对照显示校正后的质心，临时应用只调整重力项，保留原始文件');
-    return `<section class="workspace-section"><div class="workspace-section-head"><div><h3>${en ? 'Gravity candidate preview' : '重力候选预览'}</h3><p class="hint">${viewSource}</p></div><span class="result-badge ${candidate.validated ? 'pass' : 'warn'}">${candidate.validated ? (en ? 'Static check passed' : '静态评价通过') : (en ? 'Needs review' : '尚待审核')}</span></div><div class="calibration-muted-note">${description}</div><div class="workspace-actions"><button id="calibration-gravity-temp-apply" class="button" ${candidate.canApply ? '' : 'disabled'} title="${esc(reason)}">${en ? 'Apply gravity-only preview (INACTIVE)' : '临时应用候选重力项'}</button><button id="calibration-gravity-temp-restore" class="button" ${candidate.applied && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Undo temporary gravity' : '撤销重力临时应用'}</button></div>${reason ? `<p id="calibration-gravity-preview-hint" class="hint">${esc(reason)}</p>` : `<p id="calibration-gravity-preview-hint" class="hint" hidden></p>`}</section>`;
+    return `<section class="workspace-section"><div class="workspace-section-head"><div><h3>${en ? 'Gravity candidate preview' : '预览重力参数'}</h3><p class="hint">${viewSource}</p></div><span class="result-badge ${candidate.validated ? 'pass' : 'warn'}">${candidate.validated ? (en ? 'Static check passed' : '静态评价通过') : (en ? 'Needs review' : '尚待审核')}</span></div><div class="calibration-muted-note">${description}</div><div class="workspace-actions"><button id="calibration-gravity-temp-apply" class="button" ${candidate.canApply ? '' : 'disabled'} title="${esc(reason)}">${en ? 'Apply gravity-only preview (INACTIVE)' : '临时使用这组重力参数'}</button><button id="calibration-gravity-temp-restore" class="button" ${candidate.applied && workbenchConnected() && state.telemetry?.robot_state === 'INACTIVE' ? '' : 'disabled'}>${en ? 'Undo temporary gravity' : '恢复原重力参数'}</button></div>${reason ? `<p id="calibration-gravity-preview-hint" class="hint">${esc(reason)}</p>` : `<p id="calibration-gravity-preview-hint" class="hint" hidden></p>`}</section>`;
 }
 function calibrationComOverlayHtml() {
     if (state.page !== 'calibration' || !['gravity', 'dynamics'].includes(state.calibrationEntry)) return '';
@@ -10881,11 +10948,11 @@ function dismissCalibrationTaskReview() {
 async function reviewCalibrationTaskCandidate() {
     const status=calibrationTaskReviewWindow()?.status;
     if(!status?.directory)return;
-    return blockingOperation(busyText('正在读取已测候选','Loading measured candidates'),async()=>{
+    return blockingOperation(busyText('正在读取增益测量结果','Loading measured candidates'),async()=>{
         let record=state.calibrationToolSelected.gain;
         if(record?.directory!==status.directory||record?.gain_candidate?.task_id!==status.task_id){
             record=await api.request('calibration_tool_load',{kind:'gain',directory:status.directory});
-            if(record?.directory!==status.directory||record?.gain_candidate?.task_id!==status.task_id)throw new Error(busyText('读取的候选与本任务不一致','The candidate does not match this task'));
+            if(record?.directory!==status.directory||record?.gain_candidate?.task_id!==status.task_id)throw new Error(busyText('这组增益来自其他任务，请重新选择标定记录','The candidate does not match this task'));
         }
         if(state.page!=='calibration')await navigate('calibration');
         if(state.page!=='calibration')return;
@@ -11010,7 +11077,7 @@ function updateModelCalibrationTaskOverlay() {
     if ($('model-calibration-task-gains')) $('model-calibration-task-gains').hidden=status?.workflow_kind!=='gain' && !adapting;
     $('model-calibration-task-candidate').hidden=!ended||!status?.directory;
     const candidate=state.calibrationToolSelected?.gain;
-    $('model-calibration-task-candidate').textContent=candidate?.directory===status?.directory&&gainCandidateResultCounts(candidate?.gain_candidate).available?busyText('查看已测候选','Review measured candidates'):busyText('查看候选与记录','Review candidates and records');
+    $('model-calibration-task-candidate').textContent=candidate?.directory===status?.directory&&gainCandidateResultCounts(candidate?.gain_candidate).available?busyText('查看实测表现','View measurements'):busyText('查看标定记录','View calibration record');
     $('model-calibration-task-conclusion').hidden=!ended;
     overlay.querySelector('.task-joint-values').hidden=ended;
     refreshGainProbeStatus(task.kind === 'model' ? status : null, 'gain-task-probe');
@@ -11211,7 +11278,7 @@ function captureModelCalibrationOptions({ validate = true } = {}) {
         const allowed = calibrationSelectableLinks().map(item => item.name);
         const locked = state.modelCalibrationOptions.locked_links;
         if (!allowed.length || locked.some(name => !allowed.includes(name)) || locked.length >= allowed.length)
-            throw new Error('局部辨识 Link 选择无效，请重新确认可信 Link 清单');
+            throw new Error('局部辨识的连杆选择无效，请重新选择要保留原参数的连杆');
     }
     return { ...state.modelCalibrationOptions };
 }
@@ -12699,7 +12766,7 @@ function bindPage() {
         });
         if ($('idim-run')) $('idim-run').onclick = () => blockingOperation(busyText('正在统一滤波并验证完整动力学模型', 'Filtering, identifying and validating full dynamics'), async () => {
             const locks = state.idimScope === 'local' ? [...(state.idimLocked || [])] : [];
-            if (state.idimScope === 'local' && !locks.length) throw new Error('请选择至少一个可信 Link；全部自由请用全局模式');
+            if (state.idimScope === 'local' && !locks.length) throw new Error('请至少锁定一个连杆，如需重新计算所有连杆，请选择全局辨识');
             const fixed = {};
             for (const item of (state.idimFixedJointText || '').split(',').map(x => x.trim()).filter(Boolean)) {
                 const parts = item.split('='); const value = Number(parts[1]);
@@ -12720,7 +12787,7 @@ function bindPage() {
             if (!state.modelCalibrationOffline?.metadata) throw new Error('请先加载带有效来源信息的历史任务'); const dir = state.modelCalibrationDirectory || state.modelCalibrationOffline.directory; const available = calibrationSelectableLinks().map(l => l.name);
             if (!available.length) throw new Error('历史任务缺少可验证的可辨识 Link 清单');
             const invalid = state.advancedLocked.filter(n => !available.includes(n));
-            if (invalid.length) throw new Error('可信 Link 与当前任务模型不一致，请重新选择');
+            if (invalid.length) throw new Error('当前模型中找不到锁定的连杆，请重新选择');
             if (state.advancedLocked.length === available.length) throw new Error('所有可辨识 Link 均已锁定，请至少保留一个');
             const locked = available.filter(n => state.advancedLocked.includes(n));
             const result = await api.request('model_calibration_advanced', { directory: dir, mode: state.advancedTarget, locked_links: locked }); await refreshCalibrationCandidates('dynamics',dir,result.report || result.report_path || result.candidate_run_id || result.run_id); await selectCalibrationToolRecord('dynamics',{directory:dir},state.calibrationCandidateSelection.dynamics); render();

@@ -101,7 +101,7 @@
 .calibration-tool-history .calibration-tool-record > b { overflow-wrap:anywhere; }
 .calibration-tool-history .calibration-tool-record > small { color:var(--muted); }
 /* Keep measurements readable while the model pane is docked. */
-.gain-calibration-page .gain-results-head + .gain-result-outcome { margin-block:12px 4px; }
+.gain-calibration-page .gain-result-outcome { margin-block:0 4px; }
 .gain-calibration-page .gain-result-outcome p { margin-block:5px 0; }
 .gain-calibration-page .gain-trial-log { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 12px; }
 .gain-calibration-page .gain-trial-log .workspace-actions { margin:0; gap:10px; font-variant-numeric:tabular-nums; }

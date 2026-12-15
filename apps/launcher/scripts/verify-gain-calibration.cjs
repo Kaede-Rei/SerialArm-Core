@@ -93,7 +93,7 @@ context.state.gainTuningMode='fine';context.state.gainFinePurpose='rigid';
 const fine = vm.runInContext('gainCalibrationOptionsHtml({gain_budget_source_duration_s:25},null,false)',context);
 assert(fine.includes('5 分 0 秒') && fine.includes('6 分 15 秒') && fine.includes('id="gain-target"'));
 assert.equal(context.state.gainMode,'rigid');
-assert(!html.includes('data-gain-requirement')&&!fine.includes('data-gain-requirement')&&html.includes('选择需要采用的用途'),'Both modes omit obsolete accuracy inputs and state the next user action');
+assert(!html.includes('data-gain-requirement')&&!fine.includes('data-gain-requirement')&&html.includes('完成后可分别选用各组增益')&&fine.includes('只精调所选用途'),'Both modes omit obsolete accuracy inputs and state the next user action');
 for(const [mode,target,maximum] of [['quick',450,600],['fine',300,375]]){
  context.budgetInput={gain_tuning_mode:mode,gain_budget_source_duration_s:25};
  const budget=vm.runInContext('gainBudgetValues(budgetInput,true)',context);
@@ -530,6 +530,17 @@ for(const phase of ['native-noise','native-training','native-identification','na
 context.state.language='zh-CN';
 context.measurementWarning='measurement_warning:native-training:gain_endpoint_transition:measurement_path_position_resolution_or_noise_consumes_feedback_lead';
 assert(vm.runInContext('gainWarningLabel(measurementWarning)',context).includes('位置步进或噪声所需预留占满'),'Nested endpoint and path-helper causes survive the nonfatal warning prefix');
+for(const [reason,phrase] of [
+  ['compliant-passing-purpose:completed endpoint reference continuity or fresh feedback was lost','未及时收到新的关节反馈'],
+  ['rigid_tracking:rigid_tracking:cannot select hold verification controls','保持验证未完成'],
+  ['measurement_warning:compliant_tracking-frozen:demonstrated trajectory endpoint still needs alignment after bounded settling; measured results were preserved','仍未对齐示教端点'],
+  ['compliant_drag:endpoint preparation requires the nearby demonstrated endpoint; return along the demonstrated path from an interior pose','示教端点'],
+]){
+  context.reason=reason;
+  const output=vm.runInContext('gainMeasurementReasonLabel(reason)',context);
+  assert(output.includes(phrase)&&!output.includes(':'),output);
+}
+assert.equal(vm.runInContext("gainTrialLabel({kind:'hold_parameters',label:'compliant-baseline-4'})",context),'保持位置时使用的参数');
 context.unknownWarning='measurement_warning:native-training:UNMAPPED_PROTOCOL_TECHNICAL_DETAIL';
 assert(!vm.runInContext('gainWarningLabel(unknownWarning)',context).includes('UNMAPPED_PROTOCOL_TECHNICAL_DETAIL'),'An unmapped technical code is retained in original data without filling the ordinary warning with machine text');
 context.measurementWarningRecord={kind:'measurement_warning',phase:'native-training',reason:'gain_endpoint_transition_feedback_wait_timeout',continued:true,completed:false,validated:false,exit_reference:'fresh_measured_position_hold',kp:[3],kd:[.4],blocked_joint_names:['j1']};

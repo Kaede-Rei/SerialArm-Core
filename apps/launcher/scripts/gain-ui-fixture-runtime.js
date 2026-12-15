@@ -60,7 +60,7 @@ function runDomTests(){
  assert(!!$('calibration-tool-import'),'选择示教后仍保留原导入入口');
  scene('idle');
  assert(document.querySelectorAll('.gain-page-heading h3').length===1,'页面只保留一个标定标题');
- assert(!document.querySelector('[data-gain-requirement]')&&document.querySelector('.gain-settings').textContent.includes('选择需要采用的用途'),'全部验收标准输入已移除，显示选择用途说明');
+ assert(!document.querySelector('[data-gain-requirement]')&&document.querySelector('.gain-settings').textContent.includes('完成后可分别选用各组增益'),'全部验收标准输入已移除，显示选择用途说明');
  $('gain-tuning-mode').value='fine';$('gain-tuning-mode').dispatchEvent(new Event('change',{bubbles:true}));
  assert(!!$('gain-target')&&state.gainMode==='rigid','精调模式显示用途选择');
  $('gain-target').value='compliant';$('gain-target').dispatchEvent(new Event('change',{bubbles:true}));
