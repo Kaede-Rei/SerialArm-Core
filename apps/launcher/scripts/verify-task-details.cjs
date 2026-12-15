@@ -315,6 +315,37 @@ app.whenReady().then(async()=>{
  const purposes=Object.keys(gainCandidateGroups(candidate)).filter(key=>['rigid','compliant','drag'].includes(key)&&gainCandidatePurposeAvailable(candidate,key));
  assert(purposes.length>0,'The real fixture has measured gain uses for draft adoption');
  state.gainPurposeSelections={[gainSelectionKey(candidate)]:[purposes[0]]};
+ // Drive the real review and application handlers with a simulated controller
+ const applied=[];
+ try {
+  const selected=state.calibrationToolSelected.gain;
+  const task={task_id:candidate.task_id,directory:selected.directory,workflow_kind:'gain',gain_protocol:'taught_trajectory'};
+  selected.task_id=task.task_id;
+  state.telemetry.model_calibration={...task,phase:'gain_adaptation'};
+  updateModelCalibrationTaskOverlay();
+  state.telemetry.model_calibration={...task,phase:'complete',termination:candidate.termination};
+  updateModelCalibrationTaskOverlay();
+  assert(!$('model-calibration-overlay').hidden&&!$('model-calibration-task-candidate').hidden,'Completing an observed task opens its one-time review');
+  $('model-calibration-task-candidate').click();await settle();
+  const currentTab=()=>document.querySelector('.gain-calibration-page [data-task-panel]:not([hidden])')?.dataset.taskPanel;
+  assert($('model-calibration-overlay').hidden&&currentTab()==='measurement','Review opens measurements even if the operator previously visited application');
+  document.querySelector('.gain-calibration-page [data-task-stage=result]').click();
+  api.request=async(method,params)=>{
+   if(method==='workbench_request'&&params.method==='get_admittance')return null;
+   if(['calibration_candidate_apply','calibration_candidate_restore'].includes(method)&&params.kind==='gain'){
+    applied.push({method,...params});
+    return {gain_applied:method==='calibration_candidate_apply'};
+   }
+   return originalRequest(method,params);
+  };
+  $('calibration-gain-temp-apply').click();await settle();
+  assert(applied.length===1&&applied[0].method==='calibration_candidate_apply'&&applied[0].directory===task.directory&&applied[0].gain_purposes.join(',')===purposes[0],'Temporary application sends only the selected gain group from the reviewed record');
+  assert(currentTab()==='result'&&!$('calibration-gain-temp-restore').disabled,'Temporary application stays on the same tab with Restore enabled');
+  $('calibration-gain-temp-restore').click();await settle();
+  assert(applied.length===2&&applied[1].method==='calibration_candidate_restore'&&!state.calibrationRuntimeCandidates.gain_applied,'Restore clears the temporary selection');
+  for(let i=0;i<3;i++)updateModelCalibrationTaskOverlay();
+  assert($('model-calibration-overlay').hidden,'Feedback does not reopen the completed review');
+ } finally {api.request=originalRequest;}
  const savedBefore=JSON.stringify(profileSavedValues()),runtimeBefore=JSON.stringify(state.telemetry),bus=Object.keys(state.profileEditor.hardware.buses)[0];
  state.profileEditor.hardware.buses[bus].device='/dev/unsaved-review';state.profileDirty=true;
  const callsBefore=(await api.fixtureCalls()).length;
