@@ -600,7 +600,9 @@ void aggregate(JointVector &target, const JointVector &src) {
 }
 class ReplayLimit : public std::runtime_error {
 public:
-    using std::runtime_error::runtime_error;
+    explicit ReplayLimit(const std::string &message, double stretch = 0)
+        : std::runtime_error(message), stretch_needed(stretch) {}
+    double stretch_needed;
 };
 
 void require_derivative_limits(const Measures &m, const Constraint &c, const RobotCfg &cfg,
@@ -620,7 +622,7 @@ void require_derivative_limits(const Measures &m, const Constraint &c, const Rob
                     const auto b = block.geometry ? block.last : cell.last;
                     throw ReplayLimit("source " + std::to_string(a) + ".." + std::to_string(b) +
                                       " " + cfg.joint_names[j] + " " + kind + " peak=" +
-                                      std::to_string(peak) + " limit=" + std::to_string(limit));
+                                      std::to_string(peak) + " limit=" + std::to_string(limit), time_scale(m, c));
                 }
                 begin = cell.end;
             }
@@ -1509,20 +1511,37 @@ std::shared_ptr<const ReplayPlan> build_plan(const Record &input, const RobotCfg
             o["direction"].as<std::string>("forward") == "contact_cycle" ||
             (input.input_type == "timed" && !o["retime"].as<bool>(false)))
             throw;
-        // Retry at most once, without preparing or authorizing another execution.
-        const double slower = std::max(.2, std::floor(rate * 50 + 1e-9) / 100);
+        // A recorded block has fixed geometry. Its velocity, acceleration and
+        // jerk scale with r, r² and r³. A later block can be more restrictive.
+        // Bound the work and always verify the entire candidate, including
+        // effort and both directions. Never return a substituted plan.
         auto options = YAML::Clone(o);
-        options["rate"] = slower;
+        double candidate = rate, scale = failure.stretch_needed;
+        const auto check = [&](double slower) {
+            options["rate"] = slower;
+            try {
+                return bool(build_plan_impl(input, cfg, options));
+            } catch (const ReplayLimit &next) {
+                scale = next.stretch_needed;
+            } catch (const std::exception &) {
+                scale = 0;
+            }
+            return false;
+        };
         bool verified = false;
-        try {
-            verified = bool(build_plan_impl(input, cfg, options));
-        } catch (const std::exception &) {
-            // Preserve the original failure when reducing speed does not help.
+        for (int i = 0; input.input_type == "teaching" && i < 2 && scale > 1 && candidate > .2; ++i) {
+            candidate = std::max(.2, std::floor(candidate * 100 / scale + 1e-9) / 100);
+            if ((verified = check(candidate)))
+                break;
+        }
+        if (!verified && candidate > .2) {
+            candidate = std::max(.2, std::floor(candidate * 50 + 1e-9) / 100);
+            verified = check(candidate);
         }
         if (!verified)
             throw;
         std::ostringstream message;
-        message << failure.what() << " [verified_rate=" << std::fixed << std::setprecision(2) << slower << "]";
+        message << failure.what() << " [verified_rate=" << std::fixed << std::setprecision(2) << candidate << "]";
         throw ReplayLimit(message.str());
     }
 }
