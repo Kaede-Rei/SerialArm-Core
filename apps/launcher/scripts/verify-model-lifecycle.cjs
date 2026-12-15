@@ -56,7 +56,7 @@ function fixtureApi(){
  contextBridge.exposeInMainWorld('studioUiData',data);
  contextBridge.exposeInMainWorld('serialArm',{
   prefs:async()=>({theme:'light',language:'en'}),savePrefs:async()=>({}),
-  request:async(name,arg={})=>{calls.push({name,profile:arg.config?.profile,target:!!arg.target});
+  request:async(name,arg={})=>{calls.push({name,profile:arg.config?.profile,target:!!arg.target,action:arg.action});
    if(name==='status')return {installed:true,session:{state:'idle'}};
    if(name==='logs')return '';if(name==='profile_library')return {profiles:data.library};
    if(name==='profiles')return {profiles:data.library.map(p=>({name:p.profile}))};
@@ -65,6 +65,7 @@ function fixtureApi(){
    if(name==='profile_editor_load')return {...structuredClone(data.editor),profile:arg.config.profile};
    if(name==='geometry_fixed_state')return {active:false,suggested_frame:''};
    if(name==='trajectory_list')return {items:[]};
+   if(name==='gain_source_inventory')return {tasks:[],paths:[]};
    if(name==='geometry_repeat_status')return {supported:false,reason:'Read-only fixture'};
    if(name==='model'){if(flags.modelError)throw Error('Fixture native model load failure');return {...structuredClone(data.model),profile:arg.config.profile};}
    if(name==='model_preview')return ipcRenderer.invoke('fixture-model-preview',arg.positions);
@@ -236,7 +237,29 @@ async function verifyLifecycle(workbenchModelOnly=false){
  check(!preview().open&&modelView===firstView&&modelView.paused,'Geometry closes without disposing its model');
  await togglePreview();
  check(preview().open&&modelView===firstView&&modelView.canvas===firstCanvas&&!modelView.paused,'Geometry reopens the same canvas');
- await goto('calibration');check(modelView===firstView,'Calibration reuses instance');
+ state.calibrationEntry='gain';await goto('calibration');check(modelView===firstView,'Calibration reuses instance');
+ {
+  if(!preview().open)await togglePreview();
+  const overlay=document.getElementById('model-calibration-overlay'),slot=document.getElementById('model-calibration-task-preview');
+  overlay.hidden=false;setCalibrationTaskModalState(true,true);await settle();
+  const camera=slot.querySelector('#refCamera'),view=camera?.querySelector('[data-ref=view]');
+  check(slot.contains(firstCanvas)&&view&&getComputedStyle(view).display==='flex'&&view.offsetHeight>=30&&view.querySelector('svg').getBoundingClientRect().width===16,'Running task retains the styled camera controls with its canvas',
+   {canvas:slot.contains(firstCanvas),view:!!view,style:view&&getComputedStyle(view).display,height:view?.offsetHeight,task:state.calibrationEntry});
+  const axis=slot.querySelector('.ref-gizmo').getBoundingClientRect();
+  check(!slot.querySelector('.model-camera-tools')?.offsetWidth&&axis.left>camera.getBoundingClientRect().right,'Camera controls are not duplicated or obscured by the axis legend');
+  view.click();await settle();
+  const menu=camera.querySelector('[data-menu=view]'),rect=menu.getBoundingClientRect();
+  check(menu.matches(':popover-open')&&Math.abs(rect.left-view.getBoundingClientRect().left)<2,'Camera options open at the relocated trigger');
+  camera.querySelector('[data-ref=cam-front]').click();
+  const front=view.textContent;
+  camera.querySelector('[data-ref=fit]').click();
+  check(!menu.matches(':popover-open')&&view.textContent!==front,'View selection and fit work during a task');
+  camera.querySelector('[data-ref=layers]').click();await settle();
+  const layers=camera.querySelector('[data-menu=layers]');
+  check(layers.matches(':popover-open')&&layers.querySelector('[data-ref-layer]').offsetWidth>0,'Layer controls remain available inside the task');
+  layers.hidePopover();overlay.hidden=true;setCalibrationTaskModalState(false);await settle();
+  check(preview().contains(camera)&&preview().contains(firstCanvas)&&!camera.closest('[inert]'),'Closing a task restores the interactive camera and its canvas');
+ }
  state.session={state:'idle'};state.telemetry=null;await goto('model');check(!modelView.linkGroups.get(hiddenLink).visible,'Returning to model restores its hidden link');value=pose(state.modelData.native);
  check(value.actual.every((v,i)=>Math.abs(v-value.expected[i])<1e-9),'Model return restores draft pose rather than previous measured pose',value);
  state.config.serial_port='/dev/fixture-only';await inspect({captureInputs:false});
@@ -299,10 +322,11 @@ async function verifyLifecycle(workbenchModelOnly=false){
  await goto('model');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped model viewer uses preloaded scene canvas');
  await goto('workbench');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped workbench uses preloaded scene canvas');
  await goto('model');check(modelView===scopedView&&modelView.canvas===scopedCanvas,'Scoped scene returns to model viewer without rebuilding');
- const stats=await serialArm.fixtureStats(),allowed=['status','logs','profile_library','profiles','inspect','readiness','model','model_preview','profile_editor_load','hardware_inspect','geometry_fixed_state','trajectory_list','geometry_repeat_status','scene_configure','scene_sample'];
+ const stats=await serialArm.fixtureStats(),allowed=['status','logs','profile_library','profiles','inspect','readiness','model','model_preview','profile_editor_load','hardware_inspect','geometry_fixed_state','trajectory_list','gain_source_inventory','geometry_repeat_status','scene_configure','scene_sample'];
  check(JSON.stringify(stats.reads)===JSON.stringify(scopedStats.reads)&&stats.calls.filter(c=>c.name==='scene_configure').length===1,
   'Scoped navigation reuses prepared scene and mesh resources');
- check(stats.calls.every(c=>allowed.includes(c.name)),'Fixture makes only isolated read-only requests, no device command',stats.calls.filter(c=>!allowed.includes(c.name)));
+ const unexpected=stats.calls.filter(c=>!allowed.includes(c.name)&&!(c.name==='pose_library'&&(c.action??'load')==='load'));
+ check(!unexpected.length,'Fixture makes only isolated read-only requests, no device command',unexpected);
  await goto('lifecycle'); invalidateStationScene();
  await serialArm.fixtureFlags({sceneError:true});
  const sceneError=await preloadAvailableProfileModel();

@@ -172,7 +172,7 @@
             linkFrames:text('连杆坐标系','Link frames'), com:text('质心','Center of mass'), inertia:text('惯性椭球','Inertia')
         };
         const views = {isometric:text('透视图','Isometric'),front:text('正视图','Front'),right:text('右视图','Right'),left:text('左视图','Left'),top:text('俯视图','Top'),bottom:text('仰视图','Bottom'),back:text('背视图','Back')};
-        const button=(key,glyph,title,label='',cls='')=>`<button type="button" class="${cls}" data-motion="press" data-ref="${key}" title="${esc(title)}" aria-label="${esc(title)}">${sym(glyph)}${label}</button>`;
+        const button=(key,glyph,title,label='',cls='')=>`<button type="button" class="${cls}" data-motion="press" data-ref="${key}" title="${esc(title)}" aria-label="${esc(title)}">${glyph?sym(glyph):''}${label}</button>`;
         const overlay=document.createElement('div');
         overlay.className='ref-overlay';
         overlay.innerHTML = (teaching?'':`<div id="refCamera">
@@ -504,13 +504,14 @@
                 trigger.setAttribute('aria-expanded',String(open));
                 if(!open)return;
                 const r=trigger.getBoundingClientRect();
-                const below=innerHeight-r.bottom-14, above=r.top-14;
+                const bar=trigger.parentElement.getBoundingClientRect();
+                const below=innerHeight-bar.bottom-14, above=bar.top-14;
                 const flip=below<245&&above>below;
                 menu.style.maxHeight=Math.min(245,flip?above:below)+'px';
-                const right=Math.min(innerWidth-12,preview.getBoundingClientRect().right-10);
+                const right=Math.min(innerWidth-12,host.getBoundingClientRect().right-10);
                 menu.style.left=Math.max(12,Math.min(r.left,right - 198))+'px';
-                menu.style.top=flip?'auto':(r.bottom+6)+'px';
-                menu.style.bottom=flip?(innerHeight-r.top+6)+'px':'auto';
+                menu.style.top=flip?'auto':(bar.bottom+6)+'px';
+                menu.style.bottom=flip?(innerHeight-bar.top+6)+'px':'auto';
             });
             window.serialArmStudio.anchorPopover(menu,trigger);
             const dismiss=()=>{if(menu.matches(':popover-open'))menu.hidePopover();};
