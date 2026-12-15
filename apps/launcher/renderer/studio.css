@@ -754,8 +754,14 @@ details.graphics-diagnostic-section[open] > summary { margin-bottom: 14px; }
 :is(.gain-results,.gain-probe-status) .calibration-step .workspace-table thead th:not(:first-child) {
   min-width:7ch; white-space:normal; text-wrap:balance;
 }
-:is(.gain-results,.gain-probe-status) [data-gain-direct-disturbance] .workspace-table :is(th,td):last-child {
-  min-width:14ch; max-width:30ch; white-space:normal; overflow-wrap:anywhere;
+:is(.gain-results,.gain-probe-status) [data-gain-direct-disturbance] .workspace-table :is(th,td):nth-last-child(-n+2) {
+  min-width:13ch; max-width:22ch; white-space:normal; overflow-wrap:anywhere;
+}
+:is(.gain-results,.gain-probe-status) [data-gain-direct-disturbance] .workspace-table :is(th,td) {
+  padding-inline:8px;
+}
+:is(.gain-results,.gain-probe-status) [data-gain-direct-disturbance] .workspace-table thead th:nth-child(-n+3) {
+  white-space:nowrap;
 }
 .gain-diagnostics > :not(summary) + :not(.gain-experiment-detail),
 .gain-diagnostics > :not(.gain-experiment-detail,summary) + .gain-experiment-detail { margin-block-start:16px; }

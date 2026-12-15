@@ -929,6 +929,9 @@ for(const language of ['zh-CN','en']) {
  assert(drag.includes(language==='en'?'Taught-motion release':'示教带动后释放')&&drag.includes('data-studio-reveal="/tmp/gain-current/drag-taught-release.csv"')&&drag.includes('/tmp/gain-current/drag-pulse.csv'),'Actual release CSV resolves against its own pulse record rather than a different live task');
  const event=vm.runInContext('gainExperimentHtml(taughtReleaseEvent)',context);
  assert(event.includes('data-gain-taught-release')&&event.includes(language==='en'?'Release not resolved':'释放尚未分辨')&&event.includes('/tmp/gain-current/drag-taught-release.csv'));
+ const direct=vm.runInContext('gainDirectDisturbanceEvidenceHtml(directionEvidence)',context);
+ assert(direct.includes(language==='en'?'>Unresolved direction</th>':'>未分辨方向</th>'));
+ assert(direct.includes(language==='en'?'input reached its measured bound':'输入已测到边界'));
  const directions=vm.runInContext('gainCompliantScopeEvidenceHtml(directionEvidence)',context);
  assert(directions.includes('data-gain-direction-evidence')&&directions.includes(language==='en'?'Both inputs measured at their bounds; displacement unresolved':'两方向输入均测到边界，位移仍未分辨')&&!/达标|>Passed</.test(directions));
  const trial=vm.runInContext('gainExperimentHtml(responseTrial)',context);
