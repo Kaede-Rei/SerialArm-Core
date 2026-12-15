@@ -7762,6 +7762,7 @@ function replayStartProblem(direction=state.teachDirection) {
     if (workbenchRecoveryRequired()) return busyText('控制会话无响应，请先恢复连接', 'Recover the unresponsive control session first');
     if (state.modelReloadPending) return busyText('模型已修改，请重新连接后回放', 'The model changed; reconnect before playback');
     if (state.telemetry?.robot_state !== 'ACTIVE') return busyText('先使能机械臂', 'Activate the robot first');
+    if (state.telemetry?.motion?.state === 'running') return busyText('上一段移动尚未结束，请等待机械臂稳定到位', 'Wait for the current move to finish and settle');
     if (state.telemetry?.impedance_mode === 'DRAG') return busyText('先保持当前位置，退出拖拽后再回放', 'Hold the current position to leave drag mode before playback');
     if (modelCalibrationActive() || state.telemetry?.gravity_verification?.active) return busyText('先结束当前标定或重力验证任务', 'Finish the current calibration or gravity verification task first');
     if (selected.id !== state.teachLoadedId || !replaySourceMatches('general',selected) || !replayTrajectoryAvailable(status)) return busyText('将所选轨迹载入当前会话', 'Load the selected trajectory into this session');
@@ -8560,7 +8561,7 @@ async function teachSafetyConfirm(direction) {
     $('teach-confirm-start').onclick=()=>{
         if(!$('teach-released').checked || !replayMayStart(direction) || !reviewCurrent(context, reviewed))return;
         submitted=true;dialog.close();
-        operation(()=>submitReplay(context, reviewed));
+        submitReplay(context, reviewed).catch(error=>showPriorityError(error,'replay'));
     };
 }
 

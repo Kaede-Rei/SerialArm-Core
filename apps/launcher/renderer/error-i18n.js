@@ -24,6 +24,15 @@
         [/time_budget_insufficient_for_complete_measurement/i, '当前时限不足以完成所选用途的必要测量，尚未启动；请重新选择标定用途或示教路径'],
         [/gain calibration measurements are incomplete; review is not ready/i, '增益测量未完成，尚未生成可审核结果；请补齐缺测项后再应用或导出'],
         [/replay mode must be RIGID_TRACKING or COMPLIANT_TRACKING/i, '回放任务状态无效，请重新选择执行器增益用途'],
+        [/replay requires the reviewed record, fresh ACTIVE feedback and free command ownership/i, '回放未启动，请核对载入的轨迹、使能状态和实时反馈，确认上一段运动已结束'],
+        [/replay control mode has changed/i, '控制模式已变化，请重新确认回放计划'],
+        [/replay source or session has changed/i, '当前会话或轨迹已变化，请重新载入轨迹'],
+        [/missing or stale replay confirmation/i, '这次回放确认已失效，请重新核对计划'],
+        [/replay requires a settled point motion/i, '上一段移动尚未确认到位，请等待到位或检查偏差后使用当前位置刚性保持'],
+        [/another motion owns command output during replay start/i, '其他运动任务正在控制机械臂，请先结束该任务'],
+        [/replay start requires valid timing on every axis/i, '部分关节的反馈时间无效，请检查通信后再回放'],
+        [/replay endpoint feedback dimension mismatch/i, '实际反馈和轨迹的关节数量不一致，请核对当前模型'],
+        [/process dwell requires explicit arrival tolerances/i, '轨迹含工艺停留，请在回放设置中填写到位容差、稳定时间和超时'],
         [/replay requires valid ACTIVE feedback/i, '轨迹回放需要机械臂已使能并且实时反馈有效'],
         [/replay requires fresh control feedback/i, '轨迹回放的实际反馈已过期，请检查通信与控制周期'],
         [/robot is not aligned with (?:the )?selected trajectory endpoint/i, '当前姿态或速度尚未满足轨迹起步条件；请查看关节目标与偏差，按现有引导安全起步'],
@@ -236,6 +245,8 @@
         };
         if(referenceMessages[clean])return referenceMessages[clean][lang==='en'?1:0];
         if(lang==='en')return input;
+        const startJoint = clean.match(/(?:robot is not aligned with the selected trajectory endpoint|replay start following tolerance exceeded) at (\S+)/i);
+        if (startJoint) return startJoint[1] + ' 尚未对齐起点，请检查位置偏差和速度后再回放';
         // Leave fully localized backend diagnostics intact.
         if (!/[A-Za-z]{3,}/.test(clean)) return clean;
         const actionMatch = clean.match(/^([a-z_]+) failed:\s*/i);

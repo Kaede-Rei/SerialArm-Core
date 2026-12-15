@@ -216,6 +216,12 @@ async function verify(){
     state.teachSelectedId='';state.telemetry.teach_replay=phase('','general');bindReplaySource(state.telemetry.teach_replay,'general');
     render();await tick();
     assert(teachViewContext().execution==='general'&&teachControls(state.telemetry.teach_replay).canSave,'Unsaved ordinary teaching can prepare and save');
+    const motion=state.telemetry.motion;
+    state.telemetry.motion={state:'running'};refreshTeachEndpointState();
+    assert($('teach-play').disabled && $('teach-start-reason').textContent.includes('等待机械臂稳定到位'),'A pending point move cannot start replay');
+    state.telemetry.motion=motion;
+    const reason=normalizeDialogError(new Error('replay requires a settled point motion or explicit hold'),'replay');
+    assert(reason.summary.includes('尚未确认到位') && reason.raw.includes('point motion'),'Specific localized admission error retains original diagnostics');
     const current=teachViewContext(),plan=await prepareTeachPlan(current);
     state.telemetryReceivedAt=Date.now();
     assert(replayMayStart(), 'Fresh unsaved playback available '+replayStartProblem());

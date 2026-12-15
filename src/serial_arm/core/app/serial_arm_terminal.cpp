@@ -2900,12 +2900,28 @@ private:
             std::lock_guard<std::mutex> lock(mutex_);
             const auto now=Robot::Clock::now();
             const auto stamp=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(now.time_since_epoch()).count());
-            if(robot_.get_control_path()!=prepared.control_path || robot_.get_impedance_mode()!=prepared.initial_mode ||
-               prepared.source!=teach_record_ || (teach_replay_phase_!=2 && teach_replay_phase_!=4) ||
-               robot_.get_state()!=RobotState::ACTIVE || !last_output_ || !feedback_time_ns_ ||
-               stamp<feedback_time_ns_ || (stamp-feedback_time_ns_)*1e-9>session->arrival.feedback_timeout_s ||
-               runtime_.source()!=MotionSource::NONE)
-                throw std::runtime_error("replay requires the reviewed record, fresh ACTIVE feedback and free command ownership");
+            if(robot_.get_control_path()!=prepared.control_path || robot_.get_impedance_mode()!=prepared.initial_mode)
+                throw std::runtime_error("replay control mode has changed");
+            if(prepared.source!=teach_record_ || (teach_replay_phase_!=2 && teach_replay_phase_!=4))
+                throw std::runtime_error("replay source or session has changed");
+            if(robot_.get_state()!=RobotState::ACTIVE)
+                throw std::runtime_error("replay requires valid ACTIVE feedback");
+            if(!last_output_ || !feedback_time_ns_ || stamp<feedback_time_ns_ ||
+               (stamp-feedback_time_ns_)*1e-9>session->arrival.feedback_timeout_s)
+                throw std::runtime_error("replay requires fresh control feedback");
+
+            // A completed move_to keeps refreshing its stationary reference.
+            // Only that hold can hand over, atomically, after all checks below.
+            if(runtime_.source()==MotionSource::STREAM) {
+                const auto& motion=motion_.status();
+                if(!stream_.enabled || stream_.park_mode || !stream_.completion_reported ||
+                   motion.state!="completed" || !motion.reference_complete || !motion.target_reached ||
+                   motion.target!=stream_.target_pos || stream_.ref_pos!=stream_.target_pos ||
+                   !std::all_of(stream_.ref_vel.begin(),stream_.ref_vel.end(),[](double v){return v==0.;}))
+                    throw std::runtime_error("replay requires a settled point motion or explicit hold");
+            } else if(runtime_.source()!=MotionSource::NONE) {
+                throw std::runtime_error("another motion owns command output during replay start");
+            }
             const auto& timing=last_output_->actuator_state.feedback_timing_valid;
             if(timing.size()!=types.size() || std::find(timing.begin(),timing.end(),0)!=timing.end())
                 throw std::runtime_error("replay start requires valid timing on every axis");
