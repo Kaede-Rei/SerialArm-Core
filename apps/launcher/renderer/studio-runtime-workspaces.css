@@ -107,6 +107,10 @@
 #page .teach-replay-panel .teach-title { display:flex; align-items:center; gap:6px 10px; flex-wrap:wrap; }
 #page .teach-replay-panel .teach-title h3 { font-size:18px; font-weight:600; line-height:1.4; }
 #page .teach-replay-panel .teach-title .result-badge { font-size:12px; }
+#page .teach-replay-panel .teach-title .result-badge:empty,
+#page #teach-live-playback:not([hidden]) ~ .teach-plan-card .teach-timeline,
+#page .teach-joint-preview[hidden] { display:none; }
+#page #teach-live-playback { font-size:14px; font-variant-numeric:tabular-nums; color:var(--accent-text); }
 #page .teach-replay-panel .teach-run { gap:8px; }
 #page .teach-replay-panel .teach-run:empty,#page .teach-run:not(:has(button:not([hidden]))) { display:none; }
 #page .teach-replay-panel .teach-run .button { min-height:38px; }

@@ -7588,6 +7588,19 @@ function refreshReplaySelection(context, status) {
     }
     if (context !== 'teach') return;
     const controls = teachControls(status), current=activeTrajectoryRecord();
+    const live=$('teach-live-playback');
+    if (live) {
+        if (live.hidden===controls.playing) {
+            live.hidden=!controls.playing;
+            refreshTeachViewControls();
+        }
+        if (controls.playing) {
+            const elapsed=Number.isFinite(status.wall_s) ? busyText('已运行 ','Elapsed ')+status.wall_s.toFixed(1)+' s' : '';
+            const passes=status.plan?.total_passes;
+            const progress=busyText('已完成单程 ','Passes completed ')+Number(status.completed || 0)+(passes ? ' / '+passes : '');
+            setReplayText('teach-live-playback', [elapsed,progress].filter(Boolean).join('　'));
+        }
+    }
     for(const node of document.querySelectorAll('[data-teach-source], [data-teach-path], [data-teach-method], [data-visit-action], [data-visit-stop], [data-visit-dwell], #teach-pose-choice, #teach-visit-add, #teach-composition-copy, #teach-composition-save')) {
         const index=Number(node.closest('[data-visit-index]')?.dataset.visitIndex);
         const fixedStop=node.hasAttribute('data-visit-stop') && (!current?.visits || teachFixedStop(current,index));
@@ -7828,7 +7841,7 @@ function refreshTeachEndpointState() {
     const canAlign=active && !controls.busy && selected.compatible!==false && offTarget && workbenchTargetFeedbackReady();
     setReplayDisabled(align,!canAlign);
     const canLoad=!!selected?.id && !selected.draft && selected.compatible!==false && !teachRecordLoaded(selected,status);
-    for (const [node,visible] of [[play,active && !replayPendingReason()],[back,canReturn],[align,canAlign && !canReturn],[load,canLoad]]) {
+    for (const [node,visible] of [[play,active && !replayPendingReason()],[back,canReturn],[align,canAlign && !canReturn],[load,canLoad && !controls.playing && !controls.recording]]) {
         if (node && node.hidden===visible) node.hidden=!visible;
     }
     setReplayDisabled(load,!canLoad||!workbenchConnected()||modelCalibrationActive()||controls.busy);
@@ -8146,21 +8159,24 @@ function refreshTeachViewControls() {
     const play = $('teach-view-play'), repeat = $('teach-view-repeat'), source = $('teach-view-source');
     const unclocked = teachViewSource==='recorded' && selected?.input_type==='waypoints';
     const blocked=teachViewRoute()==='replay' && teachViewSource==='generated' && (!!replayInputProblem() || !!teachPreviewError?.limit);
-    const previewUnavailable=blocked || !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection;
+    const running=teachViewRoute()==='replay' && (state.telemetry?.teach_replay || state.teachRuntime)?.phase==='playing';
+    const previewUnavailable=running || blocked || !modelCanPreview(selected) || unclocked || !!state.teachPreviewDirection;
     if (play) { play.checked=teachClock.playing; play.disabled=previewUnavailable; }
     setReplayDisabled($('teach-preview-toggle'),previewUnavailable);
     setReplayText('teach-preview-label',teachClock.playing ? busyText('暂停预览','Pause preview') : busyText('模型预览','Preview model'));
-    setReplayDisabled($('teach-preview-time'),blocked || !!selected?.draft && selected.compatible===false);
+    setReplayDisabled($('teach-preview-time'),running || blocked || !!selected?.draft && selected.compatible===false);
     if (repeat) { repeat.checked = teachClock.repeat; repeat.disabled = previewUnavailable; }
     if (source) {
         const geometry = teachViewRoute()==='geometry-repeat', previous = source.value;
-        setReplayDisabled(source,!selected);
+        setReplayDisabled(source,running || !selected);
         source.value = geometry && teachViewSource==='generated' && state.geometryPreviewKind==='withdraw' ? 'withdraw' : teachViewSource;
         setReplayDisabled(source.options[0],selected?.unsaved);
         const locked = geometry && !(selected && state.geometryContactReady && replaySourceMatches('contact_first', selected));
         for (const option of [...source.options].slice(1)) setReplayDisabled(option, locked || selected?.compatible === false);
         if (source.value !== previous) window.serialArmStudio?.enhanceSelects();
     }
+    const values=$('teach-preview-values');
+    if (values && values.hidden!==running) values.hidden=running;
     if ($('teach-preview-toggle')) $('teach-preview-toggle').setAttribute('aria-pressed',String(teachClock.playing));
     if ($('teach-preview-time')) $('teach-preview-time').value = state.teachPreviewFraction;
     if ($('teach-view-details')) $('teach-view-details').hidden = !(teachViewSource==='generated' && state.teachPosePreview?.plan);
@@ -8337,6 +8353,7 @@ function syncTeachPreviewSelection(resume = teachClock.playing, reselect = false
     state.teachPreviewDirection = null; state.teachPreviewFraction = 0; teachViewError('');
     if (route !== 'replay' || record?.compatible === false) teachViewSource = 'recorded';
     if (record?.unsaved || (route==='replay' && record?.algorithm && record.compatible!==false)) teachViewSource='generated';
+    if (route==='replay' && (state.telemetry?.teach_replay || state.teachRuntime)?.phase==='playing') return;
     if (record && (!record.unsaved || (route==='replay' && record.compatible!==false))) queueMicrotask(() => {
         if (teachPreviewSelection !== selection) return;
         teachClock.seek(0, resume && previous?.route === route && modelCanPreview(record) && workspacePreviewVisible());
@@ -8503,7 +8520,9 @@ function teachRateControlsHtml(selected,busy) {
 function refreshTeachPhase(status) {
     const selected=activeTrajectoryRecord(), tx=busyText;
     const phase=({playing:tx('正在回放','Playing'),recording:tx('正在录制','Recording'),failed:tx('任务失败','Failed')})[status?.phase];
-    setReplayText('teach-replay-phase',replayPendingReason() || phase || (selected?.draft?tx('草稿','Draft'):selected?.unsaved?tx('未保存','Unsaved'):selected?teachRecordLoaded(selected,status)?tx('已载入','Loaded'):tx('已保存','Saved'):tx('等待示教','Ready to teach')));
+    const badge=selected?.draft ? tx('草稿','Draft') : selected?.unsaved ? tx('未保存','Unsaved')
+        : !selected ? '' : teachRecordLoaded(selected,status) ? tx('已载入','Loaded') : tx('已保存','Saved');
+    setReplayText('teach-replay-phase',replayPendingReason() || (status?.phase==='recording' ? '' : phase || badge));
     if(status?.phase==='recording') setReplayText('teach-caption',Number(status.duration_s||0).toFixed(3)+' s　·　'+(status.samples||0)+' '+tx('点','samples'));
 }
 function teachReplayPanelHtml() {
@@ -8544,6 +8563,7 @@ function teachReplayPanelHtml() {
               ['teach-stop',tx('停止并保持','Stop and hold'),!canStop,'danger',!playing&&!canStop]])}
           </div>
         </div>
+        <output id="teach-live-playback" hidden></output>
         <p id="teach-start-reason" class="hint" role="status"></p>
         <p class="hint" id="teach-replay-error">${esc(status.error?teachReplayShortError(status.error):'')}</p>
         ${composition?teachCompositionHtml(selected,busy):''}
@@ -8560,7 +8580,7 @@ function teachReplayPanelHtml() {
           ${teachTimelineHtml()}
         </div>
       </section>
-      <details class="studio-teach-playback" id="teach-execution" ${playing?'open':''} ${!selected||recording?'hidden':''}>
+      <details class="studio-teach-playback" id="teach-execution" ${!selected||recording?'hidden':''}>
         <summary>${tx('回放设置与起点检查','Playback settings and start check')}</summary>
         <div class="workspace-actions">${replaySelectionHtml('teach',busy)}
             ${actions([['teach-load',tx('载入所选轨迹','Load selected trajectory'),!online||busy||!saved||selected.compatible===false||modelCalibrationActive()]])}

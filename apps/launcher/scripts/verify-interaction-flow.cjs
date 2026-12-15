@@ -208,11 +208,15 @@ async function verify(){
     assert(teachControls(status).canSave,'Legacy teaching recordings retain save support');
     state.teachTrajectories[0].input_type='timed';
     status.phase='playing';renderedPage='';shell();await tick();
+    status.wall_s=1.25;status.completed=1;status.plan={total_passes:2};refreshReplayActions();
+    assert(!$('teach-stop').hidden&&$('teach-play').hidden&&$('teach-live-playback').textContent.includes('1 / 2'),'Live playback shows stop and actual pass count');
+    assert($('teach-preview-toggle').disabled&&$('teach-preview-time').disabled&&$('teach-view-source').disabled,'Real playback cannot be confused with scrubbing the model');
     const controls=[...document.querySelectorAll('[data-teach-select],#teach-import,#teach-delete,#teach-event-edit,#teach-timing-mode,[data-teach-arrival]')];
     const camera=$('workbench-viewport'),refresh=$('teach-refresh');refresh.focus({preventScroll:true});
     assert(controls.length===9&&controls.every(node=>node.disabled),'Playback locks all trajectory editors');
     for(const end of ['ready','failed']){
       status.phase=end;updateWorkbenchLive();
+      assert($('teach-live-playback').hidden&&!$('teach-preview-time').disabled,'Normal preview returns after playback');
       assert(controls.every(node=>node.isConnected&&!node.disabled)&&$('teach-rate').disabled,'Local recovery after '+end+' preserves strict timing');
       assert(refresh===document.activeElement&&camera===$('workbench-viewport'),'Local recovery keeps focus and viewport');
       status.phase='recording';updateWorkbenchLive();assert(controls.every(node=>node.disabled),'Recording locks all trajectory editors');
