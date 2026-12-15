@@ -70,12 +70,8 @@
 .gain-stage-setup > .gain-settings {
   flex:0 1 640px; min-width:0; gap:12px;
 }
-.gain-stage-setup > .calibration-empty-guidance {
-  flex:1 1 290px; min-width:0; max-width:385px; align-self:flex-start; margin:0;
-}
 .gain-stage-setup .gain-reference-notice { margin:0; }
 .gain-stage-setup .gain-time-summary { gap:8px 18px; }
-.task-stage-panel:has(> .gain-probe-status:not([hidden])) > .task-progress-empty { display:none; }
 .task-record-heading { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding-bottom:14px; border-bottom:1px solid var(--line); }
 .task-record-heading h3 { flex:1; margin:0; font-size:16px; overflow-wrap:anywhere; }
 .teach-replay-panel .teach-trajectory-list { display:flex; flex-direction:column; gap:6px; }
@@ -104,6 +100,40 @@
 .calibration-tool-history .calibration-tool-record { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:10px; text-align:left; padding:13px 14px; min-height:48px; }
 .calibration-tool-history .calibration-tool-record > b { overflow-wrap:anywhere; }
 .calibration-tool-history .calibration-tool-record > small { color:var(--muted); }
-.studio-measurements { margin:0; max-width:640px; }
-.studio-measurements > div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-bottom:.5px solid var(--line); }
-.studio-measurements dd { margin:0; }
+/* Keep measurements readable while the model pane is docked. */
+.gain-calibration-page .gain-results-head + .gain-result-outcome { margin-block:12px 4px; }
+.gain-calibration-page .gain-result-outcome p { margin-block:5px 0; }
+.gain-calibration-page .gain-trial-log { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 12px; }
+.gain-calibration-page .gain-trial-log .workspace-actions { margin:0; gap:10px; font-variant-numeric:tabular-nums; }
+.gain-calibration-page .gain-trial-log > details { grid-column:1/-1; min-width:0; }
+.gain-calibration-page .gain-trial-log > details > summary { padding-block:4px; max-width:100%; overflow-wrap:anywhere; }
+.gain-calibration-page .gain-purpose-checks dd { overflow-wrap:anywhere; }
+.gain-calibration-page :is(.gain-adoption,.gain-result-actions:not([hidden])) {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0;
+}
+.gain-calibration-page :is(.gain-adoption,.gain-result-actions) > :is(h4,p,.workspace-actions) { margin:0; }
+.gain-calibration-page :is(.gain-adoption,.gain-result-actions) > h4 { font-size:15px; font-weight:550; }
+.gain-calibration-page .gain-result-actions { border-block-start:1px solid var(--line); padding-block-start:18px; margin-block-start:4px; }
+.gain-calibration-page .gain-choice {
+  display:grid; min-width:0; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px;
+  align-items:center; padding-block:12px; border-block-start:1px solid var(--line);
+}
+.gain-choice label { display:flex; gap:10px; align-items:center; width:fit-content; min-height:32px; cursor:pointer; }
+.gain-choice label input { margin:0; }
+.gain-choice small { grid-column:1/-1; }
+.gain-choice .gain-difference { min-width:0; }
+.gain-choice .gain-difference > summary {
+  margin-inline-start:auto; padding:7px 8px; width:fit-content; color:var(--brand-foreground);
+  cursor:pointer; font-size:13px; border-radius:6px;
+}
+.gain-choice .gain-difference > summary:hover { background:var(--hover); }
+.gain-choice .gain-difference[open] { grid-column:1/-1; }
+.gain-choice .gain-difference[open] > summary { margin-inline-start:0; }
+.gain-choice .table-scroll { margin-block:10px; max-inline-size:100%; overflow:auto; overscroll-behavior-inline:contain; }
+.gain-choice .workspace-table :is(td,th) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.gain-choice .workspace-table td:nth-child(even) { color:var(--muted); }
+@container task-stage-host (max-width:510px) {
+  .gain-calibration-page .gain-trial-log { grid-template-columns:minmax(0,1fr); row-gap:8px; }
+  .gain-calibration-page .gain-trial-log .workspace-actions { justify-content:flex-start; }
+  .gain-calibration-page .gain-purpose-summary { align-items:flex-start; flex-direction:column; gap:10px; }
+}

@@ -21,8 +21,8 @@ const studioTaskStages = {
         ['data','已有数据','Saved data'],['fit','辨识设置','Fit settings'],['result','审核与导出','Review & export'],
     ],
     gain: [
-        ['setup','条件与设置','Conditions & setup'],['run','整定执行','Tuning run'],
-        ['measurement','用途测量','Use-specific measurements'],['result','结果与应用','Results & application'],
+        ['setup','轨迹与设置','Path & settings'],['measurement','实测表现','Measurements'],
+        ['trials','试验记录','Trial log'],['result','参数应用','Apply gains'],
     ],
     response: [
         ['setup','设置','Setup'],['capture','退让与释放记录','Yield & release recording'],
@@ -223,21 +223,22 @@ function bindStudioCalibrationRecords(root) {
     history.querySelectorAll('[data-tool-select],[data-tool-load]').forEach(button=>button.addEventListener('click',()=>studioTaskViewState.set(identity,false)));
     setView(studioTaskViewState.get(identity)??false);
 }
-function studioGainMeasurementsHtml(candidate) {
-    return `<dl class="studio-measurements">${Object.entries(gainCandidateGroups(candidate)).map(([key,value])=>{
-        const status=gainCandidatePurposeAvailable(candidate,key)?busyText('测量完成','Measured'):busyText('测量待完成','Measurement incomplete');
-        const samples=value.native_validation?.metrics?.length||value.drag_validation?.samples;
-        return `<div><dt>${esc(gainPurposeLabel(key))}</dt><dd>${esc(status)}${samples?`　${samples} ${busyText('项记录','records')}`:''}</dd></div>`;
-    }).join('')}</dl>`;
+function studioGainModelProblem(candidate,names) {
+    if(!candidate)return '';
+    if(names?.length && JSON.stringify(candidate.joint_names)!==JSON.stringify(names))
+        return busyText('关节顺序与当前机械臂不一致，请重新选择记录','The joint order differs from this robot, select a matching record');
+    const current=state.modelData?.native?.config?.urdf_fingerprint;
+    if(current && candidate.urdf_fingerprint && current!==candidate.urdf_fingerprint)
+        return busyText('模型不匹配，请选择这台机械臂的标定记录','The model differs, select a matching calibration record');
+    return '';
 }
 function studioGainDraftChanges(candidate = state.calibrationToolSelected.gain?.gain_candidate) {
     const editor=state.profileEditor,purposes=selectedGainPurposes(candidate),names=editor?.core?.model?.joint_names || editor?.joint_names || [];
     if(!editor)throw Error(busyText('请先加载当前机械臂的参数','Load the current robot configuration first'));
     if(!gainCandidateDeployable(candidate,purposes))throw Error(busyText('请选择已完成测量的增益用途','Select measured gain uses'));
     if(purposes.some(key=>!['rigid','compliant','drag'].includes(key)))throw Error(busyText('请选择刚性、柔性或拖拽用途','Select rigid, compliant or drag gains'));
-    if(JSON.stringify(candidate.joint_names)!==JSON.stringify(names))throw Error(busyText('候选关节顺序与当前机械臂不一致','Candidate joint order differs from the current robot'));
-    const currentFingerprint=state.modelData?.native?.config?.urdf_fingerprint;
-    if(currentFingerprint&&candidate.urdf_fingerprint&&currentFingerprint!==candidate.urdf_fingerprint)throw Error(busyText('模型不匹配，请选择这台机械臂的标定记录','The candidate belongs to a different model; choose its matching robot'));
+    const problem=studioGainModelProblem(candidate,names);
+    if(problem || !names.length)throw Error(problem || busyText('当前配置缺少关节列表','The configuration has no joints'));
     const changes=[],groups=gainCandidateGroups(candidate);
     const add=(path,value)=>{if(typeof value==='number')validateProfileConstraint(path,value);changes.push({path,value});};
     for(const purpose of purposes){
@@ -269,11 +270,22 @@ async function studioAdoptGainDraft({review = true} = {}) {
 }
 function bindStudioGainDraft(root) {
     const actions=root.querySelector('.gain-export-actions');if(!actions||actions.querySelector('[data-gain-adopt-draft]'))return;
-    const button=document.createElement('button');button.type='button';button.className='button primary';button.dataset.gainAdoptDraft='true';button.textContent=busyText('采用所选用途到草稿','Adopt selected uses into draft');actions.prepend(button);
-    const hint=document.createElement('p');hint.className='hint gain-draft-scope';hint.textContent=busyText('采用后进入参数改动审阅；保存默认值与临时应用到会话分别操作','Adoption opens parameter review; saving defaults and applying to this session are separate actions');actions.after(hint);
-    const refresh=()=>{try{studioGainDraftChanges();button.disabled=false;button.title='';}catch(error){button.disabled=true;button.title=error.message;}};
+    const button=document.createElement('button');button.type='button';button.className='button primary';button.dataset.gainAdoptDraft='true';button.textContent=busyText('写入参数草稿','Adopt selected uses into draft');actions.prepend(button);
+    const hint=document.createElement('p');hint.className='hint gain-draft-scope';hint.setAttribute('role','status');
+    actions.after(hint);
+    const refresh=()=>{
+        try {
+            studioGainDraftChanges();
+            button.disabled=false;button.title='';
+            hint.textContent=busyText('写入后可以核对改动，确认保存后才会更改默认参数','Review changes before saving them as defaults');
+        } catch(error) {
+            button.disabled=true;button.title=error.message;hint.textContent=error.message;
+        }
+    };
     button.onclick=()=>operation(()=>studioAdoptGainDraft());
-    root.querySelectorAll('[data-gain-candidate-purpose]').forEach(input=>input.addEventListener('change',refresh));refresh();
+    // Recompute after the purpose selection handler updates state.
+    actions.closest('[data-task-panel]').addEventListener('change',event=>{if(event.target.matches('[data-gain-candidate-purpose]'))refresh();});
+    refresh();
 }
 function bindStudioTaskDetails(root = document) {
     bindStudioTaskStages(root);

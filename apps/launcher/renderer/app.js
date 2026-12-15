@@ -6349,7 +6349,10 @@ async function refreshCalibrationCandidates(kind,directory,selectedPath) {
 }
 async function selectCalibrationToolRecord(kind,selection,candidate=null) {
     if(!selection?.directory)throw new Error(busyText('请选择有效任务','Choose a valid task'));
-    if (kind==='gain')gainSourceSelected(selection);
+    if (kind==='gain'){
+        gainSourceSelected(selection);
+        if(selection.gain_candidate)studioTaskViewState.delete(studioStageViewKey('gain',[selection.directory,'measured']));
+    }
     else state.calibrationToolSelected[kind]=selection;
     if(['gravity','dynamics'].includes(kind)) {
         await refreshCalibrationCandidates(kind,selection.directory,candidate?.path);
@@ -6382,12 +6385,14 @@ function syncCompletedGainCandidate(calibration = state.telemetry?.model_calibra
         updateGainFailureRecordEvidence(task,null,state.gainCandidateLoadError || busyText('本任务未提供可用的失败用途记录','No usable failed-use record is available for this task')); return;
     }
     state.gainCandidateLoadPending = directory;
+    state.gainCandidateLoadError = '';
     api.request('calibration_tool_load', { kind: 'gain', directory }).then(record => {
         if (record?.directory !== directory || record?.task_id !== task_id || record?.gain_candidate?.task_id !== task_id)
             throw new Error(busyText('读取的增益记录与失败任务不一致','The gain record does not match the failed task'));
         updateGainFailureRecordEvidence(task,record);
-        if (!current()) return;
+        if (!current() || selected!==state.calibrationToolSelected.gain) return;
         state.calibrationToolSelected.gain = record;
+        studioTaskViewState.delete(studioStageViewKey('gain',[directory,'measured']));
         state.gainCandidateLoadError = '';
         if (state.page === 'calibration' && state.calibrationEntry === 'gain') refreshCalibrationOrDefer();
     }).catch(error => {
@@ -6408,6 +6413,10 @@ async function temporaryCandidateAction(action, kind) {
         const preview = kind === 'gravity' ? gravityCandidatePreviewState() : null;
         const directory = preview?.directory || state.calibrationToolSelected[kind]?.directory || state.modelCalibrationDirectory;
         if (action === 'apply' && !directory) throw new Error('请选择候选任务');
+        if (action==='apply' && kind==='gain') {
+            const mismatch=studioGainModelProblem(state.calibrationToolSelected.gain?.gain_candidate,state.telemetry?.joint_names);
+            if (mismatch) throw Error(mismatch);
+        }
         if (action === 'apply' && kind === 'gravity' && !preview.canApply)
             throw new Error('重力候选未通过静态验收，或当前模型不匹配，请检查任务和机械臂状态');
         const report = kind === 'dynamics' ? (state.calibrationCandidateSelection.dynamics?.path || state.advancedReport?.report || (state.advancedReport?.candidate_urdf ? `${state.advancedReport.candidate_urdf.replace(/\/[^/]+$/, '')}/identification-report.json` : '')) : '';
@@ -7174,7 +7183,7 @@ function gainCalibrationFailure(status) {
         diagnostic_id:`gain:${status.task_id || 'unknown'}:${status.error}`, gain_evidence:evidence,
         details:{task_id:status.task_id, gain_probe_diagnostic:status.gain_probe_diagnostic || null}, advice:busyText('查看各用途的实测结果和原始记录，再决定是否调整配置或重新标定','Review the measured gain uses and their recordings before adjusting the configuration or recalibrating')};
 }
-function gainProbeStatusHtml(status = {}, prefix = 'gain-probe') {
+function gainProbeStatusHtml(status = {}, prefix = 'gain-task-probe') {
     const en=state.language === 'en',value=gainProbeStatusValues(status);
     const show=status.workflow_kind==='gain'&&(!['idle','waiting_replay_confirmation','complete'].includes(status.phase)||gainTaskConclusion(status,state.calibrationToolSelected?.gain?.gain_candidate).review);
     const advanced=[['joint','测量关节','Measured joints'],['candidate','候选轮次','Candidate trial'],['paths','已执行整轨趟数','Completed path passes'],['amplitude','局部激励幅度','Local amplitude'],['frequency','局部探测频率','Probe frequencies'],['gains','当前关节增益','Current joint gains'],['windows','已完成测量窗','Completed windows']];
@@ -7204,18 +7213,13 @@ function refreshGainProbeStatus(current, prefix) {
     }
 }
 function refreshGainPageStatus() {
-    const current = state.telemetry?.model_calibration || {};
+    if (state.page!=='calibration' || state.calibrationEntry!=='gain')return;
+    const current=gainPageStatus(state.calibrationToolSelected.gain);
     const phase = $('gain-calibration-phase');
     if (phase) setReplayText('gain-calibration-phase',gainCalibrationPhaseText(current,state.calibrationToolSelected.gain?.gain_candidate));
-    if ($('gain-probe')) refreshGainProbeStatus(current,'gain-probe');
-    if (state.page === 'calibration' && state.calibrationEntry === 'gain') {
-        const note = document.querySelector('.workbench-model-note'), html = workspaceModelNoteHtml();
-        if (note && note.innerHTML !== html) note.innerHTML = html;
-    }
+    const note = document.querySelector('.workbench-model-note'), html = workspaceModelNoteHtml();
+    if (note && note.innerHTML !== html) note.innerHTML = html;
 }
-// Existing desktop tokens and form controls carry the hierarchy: mode and target
-// first, task timing and results second, identification/candidates in details.
-// Start remains the single primary action in the existing task toolbar.
 function bindGainCandidateSelection() {
     bindGainTrialLog(document.querySelector('.gain-diagnostics'),state.calibrationToolSelected.gain?.gain_candidate);
     document.querySelectorAll('[data-gain-candidate-purpose]').forEach(input=>input.onchange=()=>{
@@ -7449,24 +7453,24 @@ function bindGainTrialLog(root, candidate) {
         if (event.target.open && event.target.matches(details)) load(event.target);
     },true);
 }
-function gainCandidateReviewHtml(candidate) {
-    const en=state.language === 'en';
-    if(!candidate)return `<div class="gain-results-empty"><h4>${en?'Calibration results':'标定结果'}</h4><p>${en?'No calibration results yet':'尚无标定结果'}</p><span>${en?'Choose a demonstrated trajectory and start calibration':'选择示教轨迹并开始标定后，在这里查看四种用途的结果'}</span></div>`;
+function gainReviewPanels(candidate) {
+    const en=state.language==='en';
     const targets=Object.entries(gainCandidateGroups(candidate)),selected=selectedGainPurposes(candidate),counts=gainCandidateResultCounts(candidate),reviewReady=gainCandidateReviewReady(candidate);
     const warnings=Array.isArray(candidate.warnings)?candidate.warnings:[];
     const empty=counts.available===0;
     const conclusion=gainTaskConclusion({},candidate);
-    const interruptedOutcome=['execution_fault','cancelled','user_cancelled','budget_exhausted'].includes(conclusion.outcome);
+
 
     const reviewNotice=reviewReady?`<p class="hint" data-gain-result-review>${en?'Review the measured motion before choosing gains':'请根据实测表现决定是否采用参数'}</p>`:`<p class="hint" data-gain-measurement-incomplete>${en?'No complete parameter set is available to apply or export yet':'尚无完整参数组可应用或导出'}</p>`;
     const executionFields=[];
-    if(candidate.review_required===true)executionFields.push([en?'Result review':'结果查看',en?'Review measured results and missing evidence by use':'逐用途查看实测结果与缺少证据']);
-    if(Number.isInteger(candidate.nonfatal_stage_warnings)&&candidate.nonfatal_stage_warnings>=0)executionFields.push([en?'Stage warnings followed by continued execution':'已继续执行的阶段警告',String(candidate.nonfatal_stage_warnings)]);
-    if(candidate.execution_policy==='continue_available_measurements_until_stop_fault_or_original_budget')executionFields.push([en?'Execution policy':'执行安排',en?'Continue executable measurements within the original budget, until an operator stop or execution fault':'在原预算内继续可执行测量，用户停止或执行故障时结束']);
+    if(candidate.review_required===true)executionFields.push([en?'Result review':'结果查看',en?'Review measured results and missing evidence by use':'分别查看各用途的实测数据和待补测项目']);
+    if(Number.isInteger(candidate.nonfatal_stage_warnings)&&candidate.nonfatal_stage_warnings>=0)executionFields.push([en?'Stage warnings followed by continued execution':'未中止标定的警告次数',String(candidate.nonfatal_stage_warnings)]);
+    if(candidate.execution_policy==='continue_available_measurements_until_stop_fault_or_original_budget')executionFields.push([en?'Execution policy':'执行安排',en?'Continue executable measurements within the original budget, until an operator stop or execution fault':'在时限内继续测量，手动停止或发生故障时结束']);
     const executionHtml=executionFields.length?`<dl class="gain-purpose-checks" data-gain-execution-summary>${executionFields.map(([label,value])=>`<div><dt>${label}</dt><dd>${esc(value)}</dd></div>`).join('')}</dl>`:'';
     const metric=(value,key)=>{const rows=value.native_validation?.metrics||[];if(key==='endpoint_peak_error_rad'&&rows.some(row=>row.endpoint_window_available!==true))return '—';const numbers=rows.map(row=>row[key]).filter(value=>typeof value==='number'&&Number.isFinite(value));return numbers.length?`${(Math.max(...numbers)*180/Math.PI).toFixed(4)}°`:'—';};
     const title=conclusion.title;
     const seenMeasurementSources=new Set();
+    const choices=[];
     const rows=targets.map(([key,value])=>{
         const available=gainCandidatePurposeAvailable(candidate,key);
         const reasonCodes=gainPurposeMeasurementWarnings(candidate,key,value,seenMeasurementSources);
@@ -7479,13 +7483,55 @@ function gainCandidateReviewHtml(candidate) {
         const canInspect=available||value.native_validation?.metrics?.length||value.drag_validation?.samples>0||value.compliant_use_verification?.axes?.length||hasLegacyDiagnostics;
         const hold=value.hold_compensation?.enabled===true?value.hold_compensation_verification:value.hold_verification;
         const directSources=new Set(),directEvidence=['disturbance_verification','hold_disturbance_verification'].map(field=>{const measurement=gainPurposeMeasurementEvidence(value,field),source=gainMeasurementSourceKey(measurement);if(source&&directSources.has(source))return '';if(source)directSources.add(source);return gainDirectDisturbanceEvidenceHtml(measurement,candidate.joint_names);}).join('');
-        const details=canInspect?`<details class="gain-purpose-details"><summary>${en?'Parameters and measurements':'参数与测量详情'}</summary>${gainCandidateParameterSourceHtml(candidate,key)}${reasonLabels.length>1?`<ul class="gain-diagnostic-warnings">${reasonLabels.map(label=>`<li>${esc(label)}</li>`).join('')}</ul>`:''}${gainCandidateParametersHtml(value,candidate.joint_names)}${directEvidence}${key==='drag'?gainDragScopeEvidenceHtml(value.drag_validation,candidate.joint_names):key==='compliant'?gainCompliantScopeEvidenceHtml(value.compliant_use_verification,candidate.joint_names):''}${value.native_validation?gainTaughtPathMetricsHtml(value,candidate.joint_names):''}${value.admittance_required?`<h5>${en?'Admittance tracking':'导纳跟踪'}</h5>${gainTaughtPathMetricsHtml({...value,native_validation:value.admittance_validation},candidate.joint_names)}`:''}${hold?`<dl class="gain-purpose-checks"><div><dt>${en?'Hold validation':'保持验证'}</dt><dd>${gainCheckStatus(hold)}</dd></div><div><dt>${en?'Final hold error':'最终保持误差'}</dt><dd>${jointDisplayValue(hold.worst_error_rad,candidate.joint_names?.[0],'position',4)}</dd></div><div><dt>${en?'Position drift':'位置漂移'}</dt><dd>${jointDisplayValue(hold.worst_drift_rad,candidate.joint_names?.[0],'position',4)}</dd></div></dl>${gainFixedReferenceEvidenceHtml(hold,candidate.joint_names)}`:''}<p class="hint">${gainQualificationScopeHtml(value.qualification_scope)}</p>${hasLegacyDiagnostics?`<details class="gain-experiment-detail"><summary>${en?'Recorded response diagnostics':'历史响应诊断'}</summary>${value.response_model?gainResponseModelsHtml(value.response_model,candidate.joint_names):''}${gainObserverAndBoundsHtml(value,candidate.joint_names)}</details>`:''}</details>`:'';
-        return `<article class="gain-purpose-result" data-gain-result="${esc(key)}"><div class="gain-purpose-summary"><div class="gain-purpose-name">${reviewReady&&available?`<input type="checkbox" data-gain-candidate-purpose="${esc(key)}" aria-label="${esc((en?'Use ':'采用')+gainPurposeLabel(key))}" ${selected.includes(key)?'checked':''}>`:''}<h5>${esc(gainPurposeLabel(key))}</h5><span class="gain-result-state ${available?'is-reference':'is-pending'}">${stateText}</span></div><div class="gain-purpose-metric">${!canInspect?`<span>${en?'No measured data':'暂无实测数据'}</span>`:key==='drag'?gainDragScopeSummaryHtml(value.drag_validation):key==='compliant'&&value.compliant_use_verification?.axes?.length?gainCompliantScopeSummaryHtml(value.compliant_use_verification):`<span>${key==='compliant'?(en?'Reference-path error (supporting data)':'参考轨迹误差（辅助）'):endpoint?(en?'Final positioning error':'最终到位误差'):(en?'Historical full-path peak':'历史全程峰值')}</span><strong>${metric(value,endpoint?'endpoint_peak_error_rad':'peak_error_rad')}</strong><small>${en?'Motion peak':'过程峰值'} ${metric(value,'peak_error_rad')}　RMS ${metric(value,'rms_error_rad')}</small>`}</div></div>${reason&&reason!=='not_started'?`<p class="gain-purpose-reason" title="${esc(reasonCodes.join(';'))}">${esc(reason)}</p>`:''}${details}</article>`;
+        if(reviewReady && available) {
+            const gains=value.gains || {};
+            const draft=state.profileEditor?.core?.control?.controller?.[key];
+            const names=candidate.joint_names || [];
+            const changes=names.map((name,i)=>{
+                const cells=['kp','kd'].map(term=>{
+                    const before=draft?.[term]?.[name], after=gains[term]?.[i];
+                    const prev=Number.isFinite(before)?jointNativeValue(before,name,term,3):'—';
+                    return `<td>${prev}</td><td>${jointNativeValue(after,name,term,3)}</td>`;
+                });
+                return `<tr><th scope="row">${esc(name)}</th>${cells.join('')}</tr>`;
+            });
+            choices.push(`<div class="gain-choice">
+                <label><input type="checkbox" data-gain-candidate-purpose="${esc(key)}" aria-label="${esc((en?'Use ':'采用')+gainPurposeLabel(key))}" ${selected.includes(key)?'checked':''}>${esc(gainPurposeLabel(key))}</label>
+                <details class="gain-difference"><summary>${busyText('对比当前草稿','Compare with draft')}</summary>
+                    <div class="table-scroll"><table class="workspace-table"><thead><tr><th>${t('joint')}</th>
+                        ${['Kp','Kd'].map(term=>`<th>${busyText('草稿','Draft')} ${term}</th><th>${busyText('本次','Measured')} ${term}</th>`).join('')}
+                    </tr></thead><tbody>${changes.join('')}</tbody></table></div>
+                </details>
+                ${key==='rigid'?`<small class="hint">${value.hold_compensation?.enabled?busyText('写入草稿时一并启用本次保持补偿','The draft will also enable the measured hold compensation'):busyText('写入草稿时一并关闭保持补偿','The draft will also disable hold compensation')}</small>`:''}
+            </div>`);
+        }
+        const details=canInspect?`<details class="gain-purpose-details"><summary>${en?'Parameters and measurements':'逐轴参数与测量详情'}</summary>${gainCandidateParameterSourceHtml(candidate,key)}${reasonLabels.length>1?`<ul class="gain-diagnostic-warnings">${reasonLabels.map(label=>`<li>${esc(label)}</li>`).join('')}</ul>`:''}${gainCandidateParametersHtml(value,candidate.joint_names)}${directEvidence}${key==='drag'?gainDragScopeEvidenceHtml(value.drag_validation,candidate.joint_names):key==='compliant'?gainCompliantScopeEvidenceHtml(value.compliant_use_verification,candidate.joint_names):''}${value.native_validation?gainTaughtPathMetricsHtml(value,candidate.joint_names):''}${value.admittance_required?`<h5>${en?'Admittance tracking':'导纳跟踪'}</h5>${gainTaughtPathMetricsHtml({...value,native_validation:value.admittance_validation},candidate.joint_names)}`:''}${hold?`<dl class="gain-purpose-checks"><div><dt>${en?'Hold validation':'保持验证'}</dt><dd>${gainCheckStatus(hold)}</dd></div><div><dt>${en?'Final hold error':'最终保持误差'}</dt><dd>${jointDisplayValue(hold.worst_error_rad,candidate.joint_names?.[0],'position',4)}</dd></div><div><dt>${en?'Position drift':'位置漂移'}</dt><dd>${jointDisplayValue(hold.worst_drift_rad,candidate.joint_names?.[0],'position',4)}</dd></div></dl>${gainFixedReferenceEvidenceHtml(hold,candidate.joint_names)}`:''}<p class="hint">${gainQualificationScopeHtml(value.qualification_scope)}</p>${hasLegacyDiagnostics?`<details class="gain-experiment-detail"><summary>${en?'Recorded response diagnostics':'历史响应诊断'}</summary>${value.response_model?gainResponseModelsHtml(value.response_model,candidate.joint_names):''}${gainObserverAndBoundsHtml(value,candidate.joint_names)}</details>`:''}</details>`:'';
+        return `<article class="gain-purpose-result" data-gain-result="${esc(key)}"><div class="gain-purpose-summary"><div class="gain-purpose-name"><h5>${esc(gainPurposeLabel(key))}</h5><span class="gain-result-state ${available?'is-reference':'is-pending'}">${stateText}</span></div><div class="gain-purpose-metric">${!canInspect?`<span>${en?'No measured data':'暂无实测数据'}</span>`:key==='drag'?gainDragScopeSummaryHtml(value.drag_validation):key==='compliant'&&value.compliant_use_verification?.axes?.length?gainCompliantScopeSummaryHtml(value.compliant_use_verification):`<span>${key==='compliant'?(en?'Reference-path error (supporting data)':'参考轨迹误差（辅助）'):endpoint?(en?'Final positioning error':'最终到位误差'):(en?'Historical full-path peak':'历史全程峰值')}</span><strong>${metric(value,endpoint?'endpoint_peak_error_rad':'peak_error_rad')}</strong><small>${en?'Motion peak':'过程峰值'} ${metric(value,'peak_error_rad')}　RMS ${metric(value,'rms_error_rad')}</small>`}</div></div>${reason&&reason!=='not_started'?`<p class="gain-purpose-reason" title="${esc(reasonCodes.join(';'))}">${esc(reason)}</p>`:''}${details}</article>`;
     }).join('');
-    const diagnosticItems=gainTrialLogHtml(candidate);
-    if(!reviewReady)return `<div class="gain-results" data-gain-measurement-incomplete><div class="gain-results-head"><h4>${en?'Measurement progress':'测量进度'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div><div class="gain-result-outcome is-warning" role="status"><strong>${title}</strong>${reviewNotice}<p>${esc(conclusion.reason)}</p></div><div class="gain-purpose-list">${rows}</div><details class="gain-details gain-diagnostics"><summary>${en?'Measurement diagnostics':'测量诊断'}</summary>${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}${diagnosticItems}</details></div>`;
     const budget=gainBudgetValues(candidate,true);
-    return `<div class="gain-results"><div class="gain-results-head"><h4>${en?'Calibration results':'标定结果'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div><div class="gain-result-outcome ${empty?'is-empty':'is-reference'}" role="status"><strong>${title}</strong><p title="${esc(conclusion.rawReason)}">${esc(conclusion.reason||(empty?(en?'No complete parameter set was measured':'尚未测得完整参数组'):(en?'Select measured uses to apply or export':'勾选用途以临时应用或导出')))}</p>${reviewNotice}</div><div class="gain-purpose-list">${rows}</div>${counts.available?`<div class="gain-export-actions workspace-actions"><button class="button" data-tool-export="gain" ${selected.length?'':'disabled'}>${en?'Export selected gains':'导出所选增益'}</button>${state.calibrationRuntimeCandidates?.gain_applied?setupActionHtml({page:'profile_setup',group:'motion',anchor:'preview-config'},en?'Save applied gains as defaults':'将已应用增益保存为默认'):''}</div>`:''}<details class="gain-details gain-diagnostics"><summary>${en?'Task details and diagnostics':'任务详情与诊断'}</summary><dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Four-use quick':'四用途快标'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}${diagnosticItems}${targets.some(([key])=>key!=='drag'&&gainCandidatePurposeAvailable(candidate,key))?`<details class="gain-experiment-detail"><summary>${en?'Optional supplementary path analysis':'补充路径分析（可选）'}</summary>${gainPathValidationHtml(candidate)}</details>`:''}${candidate.candidate_comparisons?.length?`<details class="gain-experiment-detail"><summary>${en?'Candidate comparisons':'候选比较'}</summary>${candidate.candidate_comparisons.map((note,index)=>note.kind==='motion_establishment'?`<details class="gain-experiment-detail"><summary>${en?'Motion establishment':'起动测量决策'} ${index+1}</summary>${gainMotionEstablishmentHtml(note,candidate.joint_names,candidate.experiments)}</details>`:'').join('')}<details class="gain-experiment-detail" data-gain-comparisons><summary>${en?'Original comparison records':'原始比较记录'}</summary></details></details>`:''}</details></div>`;
+    const measurement=`<div class="gain-results" ${reviewReady?'':'data-gain-measurement-incomplete'}>
+        <div class="gain-results-head"><h4>${en?'Measured results':'各用途实测表现'}</h4><span>${en?'Actual duration':'实际用时'} ${gainTimeText(candidate.actual_elapsed_s)}</span></div>
+        <div class="gain-result-outcome ${!reviewReady?'is-warning':empty?'is-empty':'is-reference'}" role="status">
+            <strong>${esc(title)}</strong>
+            ${conclusion.reason?`<p title="${esc(conclusion.rawReason)}">${esc(conclusion.reason)}</p>`:''}
+            ${reviewNotice}
+        </div>
+        <div class="gain-purpose-list">${rows}</div>
+    </div>`;
+    const log=gainTrialLogHtml(candidate);
+    const trials=`<div class="gain-results"><section class="gain-diagnostics">
+        ${log || `<p class="hint">${busyText('这份任务没有逐次试验记录','This task has no individual trials')}</p>`}
+        <h4>${busyText('任务用时与结束原因','Timing and outcome')}</h4>
+        <dl class="gain-purpose-checks"><div><dt>${en?'Task':'任务编号'}</dt><dd>${esc(candidate.task_id||'—')}</dd></div>${conclusion.rawReason&&conclusion.rawReason!=='reference_analysis_available'?`<div><dt>${en?'Recorded end reason':'原始结束原因'}</dt><dd title="${esc(conclusion.rawReason)}">${esc(gainWarningLabel(conclusion.rawReason))}</dd></div>`:''}<div><dt>${en?'Mode':'标定模式'}</dt><dd>${candidate.gain_tuning_mode==='fine'?(en?'Single-use fine':'单用途精调'):candidate.gain_tuning_mode==='quick'?(en?'Quick calibration':'快速标定'):(en?'Not recorded':'历史记录未注明')}</dd></div><div><dt>${en?'Original recording T':'原始录制时长 T'}</dt><dd>${gainTimeText(budget.original>0?budget.original:null)}</dd></div><div><dt>${en?'Target duration':'目标用时'}</dt><dd>${gainTimeText(budget.target>0?budget.target:null)}</dd></div><div><dt>${en?'Maximum duration':'最长用时'}</dt><dd>${gainTimeText(budget.maximum>0?budget.maximum:null)}</dd></div><div><dt>${en?'Actual duration':'实际用时'}</dt><dd>${gainTimeText(candidate.actual_elapsed_s)}</dd></div></dl>${executionHtml}${gainModelInitializationHtml(candidate.model_initialization,candidate.joint_names)}${warnings.length?`<ul class="gain-diagnostic-warnings">${warnings.map(value=>`<li title="${esc(value)}">${esc(gainWarningLabel(value))}</li>`).join('')}</ul>`:''}
+        ${targets.some(([key])=>key!=='drag'&&gainCandidatePurposeAvailable(candidate,key))?`<details class="gain-experiment-detail"><summary>${en?'Optional supplementary path analysis':'补充路径分析'}</summary>${gainPathValidationHtml(candidate)}</details>`:''}${candidate.candidate_comparisons?.length?`<details class="gain-experiment-detail"><summary>${en?'Candidate comparisons':'候选比较'}</summary>${candidate.candidate_comparisons.map((note,index)=>note.kind==='motion_establishment'?`<details class="gain-experiment-detail"><summary>${en?'Motion establishment':'起动测量决策'} ${index+1}</summary>${gainMotionEstablishmentHtml(note,candidate.joint_names,candidate.experiments)}</details>`:'').join('')}<details class="gain-experiment-detail" data-gain-comparisons><summary>${en?'Original comparison records':'原始比较记录'}</summary></details></details>`:''}
+    </section></div>`;
+    const result=choices.length ? `<div class="gain-adoption">
+        <h4>${busyText('选择要采用的增益','Select gains')}</h4>
+        <p class="hint">${busyText('只列出测量完整的用途，勾选后可核对参数、写入草稿或导出','Only measured groups are listed, compare the values before updating the draft or exporting')}</p>
+        <div class="gain-choices">${choices.join('')}</div>
+        ${counts.available?`<div class="gain-export-actions workspace-actions"><button class="button" data-tool-export="gain" ${selected.length?'':'disabled'}>${en?'Export selected gains':'导出所选增益'}</button>${state.calibrationRuntimeCandidates?.gain_applied?setupActionHtml({page:'profile_setup',group:'motion',anchor:'preview-config'},en?'Save applied gains as defaults':'将已应用增益保存为默认'):''}</div>`:''}
+    </div>`:'';
+    return {measurement,trials,result};
 }
 
 function gainPathValidationHtml(candidate) {
@@ -7542,59 +7588,68 @@ function calibrationCapturePanelHtml() {
     </section>${calibrationToolHistoryHtml('teaching')}`;
 }
 
-function calibrationStandalonePanelHtml(kind) {
-    const en = state.language === 'en';
-    const status = (workbenchConnected() ? state.telemetry?.model_calibration : null) || {};
-    const phase = status.phase || 'idle';
-    const live = workbenchConnected();
-    const robotActive = state.telemetry?.robot_state === 'ACTIVE';
-    const selected = state.calibrationToolSelected[kind];
-    const waiting = live && phase === 'waiting_replay_confirmation';
-    const active = live && !!status.phase && modelCalibrationActive(status);
-    if (gainNeedsSource(status,selected))return gainSourcePanelHtml();
+function gainPageStatus(selected) {
+    const status=workbenchConnected()?state.telemetry?.model_calibration:null;
+    if(status?.phase && (modelCalibrationActive(status) || status.phase==='waiting_replay_confirmation'))return status;
+    if(status?.workflow_kind==='gain' && (!selected || status.task_id===selected.task_id ||
+        status.directory && status.directory===state.gainCandidateLoadPending || status.directory && status.directory===state.gainCandidateLoadAttempted && state.gainCandidateLoadError && !selected.gain_candidate))return status;
+    if(!selected?.gain_candidate)return {phase:'idle'};
+    if(selected.result?.phase && selected.result.task_id===selected.gain_candidate.task_id)return selected.result;
+    return {phase:'complete',task_id:selected.gain_candidate.task_id,termination:selected.gain_candidate.termination};
+}
+function gainCalibrationPanelHtml() {
+    const tx=busyText, en=state.language==='en';
+    const live=workbenchConnected(), robotActive=state.telemetry?.robot_state==='ACTIVE';
+    const selected=state.calibrationToolSelected.gain, status=gainPageStatus(selected), phase=status.phase;
+    const waiting=live && phase==='waiting_replay_confirmation', active=live && !!phase && modelCalibrationActive(status);
+    if(gainNeedsSource(status,selected))return gainSourcePanelHtml();
+    const gainCandidate=active || waiting?null:selected?.gain_candidate;
     const buttons = [];
-    if (kind === 'gain' && waiting)
+    if (waiting)
         buttons.push(`<button id="model-calibration-replay-confirm" class="button primary" ${status.source_task_id && !calibrationAlignment(status).aligned ? 'disabled' : ''}>${en ? 'Confirm automatic calibration' : '开始标定'}</button>`);
-    if (kind === 'gain' && selected?.directory && selected.trajectory?.valid!==false && !active && !waiting)
+    if (selected?.directory && selected.trajectory?.valid!==false && !active && !waiting)
         buttons.push(`<button id="calibration-tool-import" class="button${selected.gain_candidate?'':' primary'}" ${live && robotActive ? '' : 'disabled'}>${en ? 'Import path' : '导入轨迹'}</button>`);
-    if (kind === 'gain' && live && status.workflow_kind === 'gain' && status.directory && ['complete', 'failed', 'cancelled'].includes(phase))
-        buttons.push(`<button id="calibration-gain-load-live" class="button">${en ? 'Review this gain task' : '查看本次增益候选'}</button>`);
-    if ((active || waiting) && kind === 'gain')
+    if (live && !gainCandidate && status.workflow_kind==='gain' && status.directory && ['complete', 'failed', 'cancelled'].includes(phase))
+        buttons.push(`<button id="calibration-gain-load-live" class="button">${en ? 'Review this gain task' : '重新读取标定结果'}</button>`);
+    if (active || waiting)
         buttons.push(`<button id="model-calibration-cancel" class="button danger">${en ? 'Cancel current task' : '取消当前任务'}</button>`);
-    const gainCandidate = (selected?.gain_candidate || null);
-    const isInactive = state.telemetry?.robot_state === 'INACTIVE';
-    const gainValidated = gainCandidateDeployable(selected?.gain_candidate,selectedGainPurposes(selected?.gain_candidate));
-    const gainApplied = !!state.calibrationRuntimeCandidates?.gain_applied;
-    const gainCanApply = gainValidated && isInactive && workbenchConnected() && !gainApplied;
-    let gainActionHint = '';
-    if (kind === 'gain') {
-        buttons.push(`<button id="calibration-gain-temp-apply" class="button" ${gainCanApply ? '' : 'disabled'} title="${esc(!workbenchConnected() ? (en ? 'Connect the workspace first' : '请先连接工作台') : !gainValidated ? (en ? 'Select measured gain uses first' : '请先勾选已完成测量的用途') : gainApplied ? (en ? 'Restore the existing temporary candidate first' : '请先撤销当前临时增益') : !isInactive ? (en ? 'Disable the robot first' : '请先使机械臂失能') : '')}">${en ? 'Temporarily apply selected gains' : '临时应用所选增益'}</button>`);
-        buttons.push(`<button id="calibration-gain-temp-restore" class="button" ${gainApplied && isInactive ? '' : 'disabled'}>${en ? 'Undo temporary gains' : '撤销增益临时应用'}</button>`);
-        if (gainValidated && workbenchConnected() && !isInactive) {
-            gainActionHint = en ? 'Applying gains requires an INACTIVE robot. Confirm the workspace is clear, then disable it' : '临时应用要求机械臂处于 INACTIVE 状态，请确认机械臂已被安全支撑及周围环境无障碍后先失能';
-        } else if (!gainValidated && !gainCandidate && status.workflow_kind === 'gain' && status.phase === 'complete') {
-            gainActionHint = state.gainCandidateLoadPending ? (en ? 'Loading measured candidate' : '正在读取已测候选') :
-                (state.gainCandidateLoadError || (en ? 'Please review this completed task to load its candidate' : '正在读取候选记录，必要时点击查看本次增益候选'));
-        } else if (gainValidated && gainApplied) {
-            gainActionHint = en ? 'A temporary gain candidate is already active. Disable the robot before restoring it' : '临时增益已应用，恢复原参数前请先使机械臂失能';
-        }
-    }
-    if(kind==='gain') {
-        const taskActions=buttons.filter(html=>!html.includes('id="calibration-gain-temp-'));
-        const resultActions=buttons.filter(html=>html.includes('id="calibration-gain-temp-'));
-        const showSource=selected && !waiting && !active && !gainCandidate && !gainApplied;
-        const setupStatus=showSource?{phase:'idle',gain_budget_source_duration_s:selected.metadata?.gain_budget_source_duration_s || selected.trajectory?.duration_s}:status;
-        if(!showSource && !waiting && !active && !gainApplied)taskActions.push(gainChangeButtonHtml());
-        const task=studioTaskStagesHtml('gain',selected?.directory||status.directory||status.task_id,{
-            setup:`<div class="gain-stage-setup">${gainCalibrationOptionsHtml(setupStatus,gainCandidate,active)}${calibrationTaskGuidance('gain')}</div>`,
-            run:`${gainProbeStatusHtml(status)}<p class="hint task-progress-empty">${busyText('开始整定后在此查看运行进度','Start tuning to view its progress')}</p>`,
-            measurement: gainCandidate ? studioGainMeasurementsHtml(gainCandidate) : `<p class="hint">${busyText('等待用途测量结果','Waiting for use-specific measurements')}</p>`,
-            result:`${gainCandidateReviewHtml(gainCandidate)}<div class="workspace-actions gain-result-actions" ${gainCandidateReviewReady(gainCandidate)||gainApplied?'':'hidden'}>${resultActions.join('')}</div><p id="calibration-gain-action-hint" class="hint" ${gainActionHint?'':'hidden'}>${esc(gainActionHint)}</p>${studioFilePathHtml(status.directory,t('taskDirectory'))}`,
-        },gainCandidate?'result':active?'run':'setup');
-        return `<section class="workspace-section calibration-standalone-card gain-calibration-page"><div class="gain-page-heading"><h3>${en?'Automatic gain calibration':'执行器增益自动标定'}</h3><span ${showSource?'':'id="gain-calibration-phase"'} class="result-badge neutral">${showSource?busyText('待导入','Ready to import'):esc(gainCalibrationPhaseText(status,gainCandidate))}</span></div>
-            ${gainSourceBarHtml(selected,taskActions.join(''),showSource,status)}
-            ${task}</section>${calibrationToolHistoryHtml(kind)}`;
-    }
+    const applied=!!state.calibrationRuntimeCandidates?.gain_applied;
+    const preparing=selected && !waiting && !active && !gainCandidate && !applied;
+    if(!preparing && !waiting && !active && !applied)buttons.push(gainChangeButtonHtml());
+    const loadError=!gainCandidate && status.directory && [state.gainCandidateLoadPending,state.gainCandidateLoadAttempted].includes(status.directory)?state.gainCandidateLoadError:'';
+    const source=gainSourceBarHtml(selected,buttons.join(''),preparing,status)+
+        (loadError?`<p class="workspace-error" role="alert">${esc(loadError)}</p>`:'');
+    const setupStatus=selected && !waiting && !active?{phase:'idle',gain_budget_source_duration_s:selected.metadata?.gain_budget_source_duration_s || selected.trajectory?.duration_s}:status;
+    const panels=gainCandidate?gainReviewPanels(gainCandidate):{};
+    const empty=title=>calibrationStep(title,
+        active?tx('标定结束后在这里查看本次数据','This view will update after the run'):
+        waiting?tx('核对回放起点，确认后开始标定','Check the starting pose before confirming calibration'):
+        tx('请在轨迹与设置中准备标定，或从任务记录中选择已完成的任务','Prepare a trajectory or open a completed task from task records'),
+        calibrationNext('setup',tx('查看轨迹与设置','Path & settings')));
+    const adoption=panels.result || (gainCandidate?calibrationStep(
+        tx('当前没有可采用的参数','No parameters available'),
+        tx('实测表现中列出了每种用途还需要补测的项目','Check the measurements for incomplete tests'),
+        calibrationNext('measurement',tx('查看实测表现','View measurements'))):empty(tx('还没有可用参数','No gains yet')));
+    const temporary=`<section class="gain-result-actions" ${panels.result || applied?'':'hidden'}>
+        <h4>${tx('仅用于当前连接','Current session only')}</h4>
+        <div class="workspace-actions">
+            <button id="calibration-gain-temp-apply" class="button" disabled>${tx('临时应用所选增益','Apply selected gains temporarily')}</button>
+            <button id="calibration-gain-temp-restore" class="button" disabled>${tx('撤销临时增益','Restore gains')}</button>
+        </div>
+        <p id="calibration-gain-action-hint" class="hint" hidden></p></section>`;
+    const record=selected?.directory || status.directory || status.task_id;
+    const task=studioTaskStagesHtml('gain',gainCandidate?[record,'measured']:record,{
+        setup:`${waiting || active?'':source}<div class="gain-stage-setup">${gainCalibrationOptionsHtml(setupStatus,gainCandidate,active)}</div>`,
+        measurement:panels.measurement?`${panels.measurement}
+            <div class="workspace-actions">${calibrationNext('trials',tx('查看试验记录','View trial log'))}
+                ${panels.result?calibrationNext('result',tx('选择增益','Select gains'),true):''}</div>`:empty(tx('还没有实测数据','No measurements yet')),
+        trials:panels.trials?panels.trials+studioFilePathHtml(selected?.directory,t('taskDirectory')):empty(tx('还没有试验记录','No trials yet')),
+        result:adoption+temporary,
+    },gainCandidate?'measurement':'setup');
+    return `<section class="workspace-section calibration-standalone-card gain-calibration-page">
+        <div class="gain-page-heading"><h3>${tx('执行器增益自动标定','Automatic gain calibration')}</h3>
+        <span ${preparing?'':'id="gain-calibration-phase"'} class="result-badge neutral">${preparing?tx('待导入','Ready to import'):esc(gainCalibrationPhaseText(status,gainCandidate))}</span></div>
+        ${active || waiting?source:''}${task}</section>${calibrationToolHistoryHtml('gain')}`;
 }
 function refreshGainApplyControls() {
     if (state.page !== 'calibration' || state.calibrationEntry !== 'gain') return;
@@ -7605,50 +7660,30 @@ function refreshGainApplyControls() {
     const en = state.language === 'en';
     const connected = workbenchConnected();
     const inactive = state.telemetry?.robot_state === 'INACTIVE';
-    const candidate = state.calibrationToolSelected.gain?.gain_candidate;
+    const current=gainPageStatus(state.calibrationToolSelected.gain);
+    const candidate=modelCalibrationActive(current)||current.phase==='waiting_replay_confirmation'?null:state.calibrationToolSelected.gain?.gain_candidate;
     const selected = selectedGainPurposes(candidate);
     const validated = gainCandidateDeployable(candidate,selected);
     const applied = !!state.calibrationRuntimeCandidates?.gain_applied;
-    const status = state.telemetry?.model_calibration || {};
     const actionRow=document.querySelector('.gain-result-actions');
-    if(actionRow)actionRow.hidden=!gainCandidateReviewReady(candidate)&&!applied;
-    apply.disabled = !(connected && inactive && validated && !applied);
+    if(actionRow)actionRow.hidden=!document.querySelector('.gain-adoption')&&!applied;
+    const mismatch=studioGainModelProblem(candidate,state.telemetry?.joint_names);
+    apply.disabled = !(connected && inactive && validated && !applied && !mismatch);
     restore.disabled = !(connected && inactive && applied);
     const reason = !connected ? (en ? 'Connect the workspace first' : '请先连接工作台')
-        : !validated ? (en ? 'Select at least one measured gain use' : '请至少勾选一种已完成测量的增益用途')
+        : mismatch ? mismatch : !validated ? (en ? 'Select at least one measured gain use' : '请至少勾选一种已完成测量的增益用途')
             : applied ? (en ? 'Restore the existing temporary candidate first' : '请先撤销当前临时增益')
                 : !inactive ? (en ? 'Disable the robot first' : '请先使机械臂失能') : '';
     apply.title = reason;
-    const message = connected && validated && !inactive
-        ? (en ? 'Applying gains requires an INACTIVE robot. Confirm the workspace is clear, then disable it' : '临时应用要求机械臂处于 INACTIVE 状态，请确认机械臂已被安全支撑及周围环境无障碍后先失能')
-        : !validated && !candidate && status.workflow_kind === 'gain' && status.phase === 'complete'
-            ? (state.gainCandidateLoadPending ? (en ? 'Loading measured candidate' : '正在读取已测候选')
-                : state.gainCandidateLoadError || (en ? 'Please review this completed task to load its candidate' : '正在读取候选记录，必要时点击查看本次增益候选'))
-            : validated && applied ? (en ? 'A temporary gain candidate is already active. Disable the robot before restoring it' : '临时增益已应用，恢复原参数前请先使机械臂失能') : '';
+    const message = (applied || validated && !mismatch) && connected && !inactive ?
+        busyText('请先支撑机械臂，确认周围无障碍后再失能，之后可临时应用或撤销增益','Support the arm, check clearance and disable before applying or restoring gains'):
+        applied?busyText('临时增益正在使用，撤销后恢复原参数','Temporary gains are active, restore to return to the previous settings'):
+        reason || busyText('临时应用只影响本次连接，默认参数保持不变','Temporary gains affect this session only');
     if (hint.textContent !== message) hint.textContent = message;
     hint.hidden = !message;
     document.querySelectorAll('[data-tool-export="gain"]').forEach(button => { button.disabled = !validated; button.title = validated ? '' : busyText('请先勾选已完成测量的用途','Select measured gain uses first'); });
     const confirm = $('model-calibration-replay-confirm');
     if (confirm && gainCalibrationHasLinearAxes()) { confirm.disabled = true; confirm.title = busyText('当前增益自动探测仅支持转动关节','Automatic gain probes currently support rotary joints only'); }
-}
-function calibrationTaskLoaded(kind) {
-    if (kind === 'dynamics') return !!(state.modelCalibrationOffline?.metadata && state.modelCalibrationDirectory);
-    if (kind === 'gravity' && state.modelCalibrationOffline?.metadata && state.modelCalibrationDirectory) return true;
-    if (state.calibrationToolSelected[kind]?.directory) return true;
-    const live = state.telemetry?.model_calibration || {};
-    return workbenchConnected() && live.workflow_kind === kind && !!live.directory;
-}
-function calibrationTaskGuidance(kind) {
-    const en = state.language === 'en';
-    if (calibrationTaskLoaded(kind)) return '';
-    const current=workbenchConnected()?state.telemetry?.model_calibration:null;
-    if(kind==='gain'&&current?.workflow_kind==='gain'&&(current.task_id||modelCalibrationActive(current)))return '';
-    const labels = {
-        gain: en ? 'Choose a calibration recording in Browse task records, then import its trajectory here' : '在「浏览任务记录」中选择示教采集任务，再导入轨迹',
-        gravity: en ? 'No gravity task loaded. Connect and activate the robot to demonstrate a trajectory, or load an existing gravity task to inspect and export results' : '尚未加载重力标定任务，可连接并使能机械臂开始示教，或加载已有标定任务查看和导出结果',
-        dynamics: en ? 'No saved task loaded. Load completed gravity data first, then assess the data before choosing an identification target' : '尚未加载任务，请先加载已完成的标定记录，检查数据质量后再选择辨识目标',
-    };
-    return `<div class="calibration-empty-guidance" role="status">${labels[kind] || ''}</div>`;
 }
 function wireCalibrationQuickControls() {
     document.querySelectorAll('[data-workbench-action]').forEach(button => button.onclick = () => {
@@ -7775,7 +7810,7 @@ function calibrationPanelHtml(includeControls = true) {
             entry === 'observation' ? observationCalibrationPanelHtml() :
             entry === 'response' ? responseCalibrationPanelHtml() :
             entry === 'teaching' ? calibrationCapturePanelHtml() :
-                entry === 'gain' ? calibrationStandalonePanelHtml('gain') :
+                entry === 'gain' ? gainCalibrationPanelHtml() :
                     entry === 'gravity' ? modelCalibrationPanelHtml() + calibrationToolHistoryHtml('gravity') :
                         idimPanelHtml() + calibrationToolHistoryHtml('dynamics')}
     </div></div>`;
@@ -10857,13 +10892,13 @@ async function reviewCalibrationTaskCandidate() {
         dismissCalibrationTaskReview();
         state.calibrationEntry='gain';
         await selectCalibrationToolRecord('gain',record);
-        const results=document.querySelector('.gain-results'),scroll=results?.closest('.content');
+        const results=document.querySelector('.gain-calibration-page .task-stage-host'),scroll=results?.closest('.content');
         results?.scrollIntoView({block:'start'});
         if(results&&scroll){
             const top=Math.max(scroll.getBoundingClientRect().top,document.querySelector('.workspace-operation-panel')?.getBoundingClientRect().bottom||0)+16;
             scroll.scrollTop-=Math.max(0,top-results.getBoundingClientRect().top);
         }
-        (document.querySelector('[data-gain-candidate-purpose]')||$('calibration-gain-temp-restore'))?.focus({preventScroll:true});
+        results?.querySelector('[data-task-stage=measurement]')?.focus({preventScroll:true});
     });
 }
 function restoreCalibrationTaskPreview() {
@@ -12633,9 +12668,9 @@ function bindPage() {
             const directory = state.telemetry?.model_calibration?.directory;
             if (!directory) throw new Error('当前任务尚无有效目录');
             const record = await api.request('calibration_tool_load', { kind: 'gain', directory });
-            state.calibrationToolSelected.gain = record; render();
+            await selectCalibrationToolRecord('gain',record);
         });
-            bindGainCalibrationOptions();
+        bindGainCalibrationOptions();
         bindGainCandidateSelection();
         if ($('gain-path-purpose')) $('gain-path-purpose').onchange = () => { state.gainTrajectoryPurpose = $('gain-path-purpose').value; refreshCalibrationOrDefer(); };
         if ($('gain-path-validate')) $('gain-path-validate').onclick = () => blockingOperation(busyText('正在分析记录路径','Analyzing the recorded path'),validateGainPathRecording);

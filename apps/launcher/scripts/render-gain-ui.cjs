@@ -10,10 +10,17 @@ const argument=(name,fallback)=>{const index=args.indexOf(name);return index<0?f
 const fixture=path.resolve(argument('--fixture','/tmp/serialarm-gain-ui'));
 const output=path.resolve(argument('--out',path.join(fixture,'screenshots')));
 const auditPath=argument('--clip-audit','');
-const scenes=argument('--scenes','idle,running,failed,empty-result,available').split(',');
+const scenes=argument('--scenes','selected,idle,running,failed,empty-result,available').split(',');
 const themes=argument('--themes','light').split(',');
 function contrastSamples(){
- const parse=value=>{const parts=value.match(/[\d.]+/g)?.map(Number)||[];return parts.length>=3?[...parts.slice(0,3),parts[3]??1]:[0,0,0,0];};
+ // Chromium serializes color-mix as color(srgb ...), with channels in [0, 1].
+ const swatch=document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+ const parse=value=>{
+   swatch.clearRect(0,0,1,1);
+   swatch.fillStyle=value;swatch.fillRect(0,0,1,1);
+   const [r,g,b,a]=swatch.getImageData(0,0,1,1).data;
+   return [r,g,b,a/255];
+ };
  const blend=(front,back)=>front.slice(0,3).map((channel,index)=>channel*front[3]+back[index]*(1-front[3]));
  const luminance=rgb=>rgb.map(value=>{const channel=value/255;return channel<=.04045?channel/12.92:((channel+.055)/1.055)**2.4;}).reduce((value,channel,index)=>value+channel*[.2126,.7152,.0722][index],0);
  const paletteProbe=document.createElement('i');paletteProbe.hidden=true;paletteProbe.style.color='var(--primary-on,var(--brand-ink))';document.body.append(paletteProbe);
@@ -62,7 +69,7 @@ app.whenReady().then(async()=>{
    const contrast=await win.webContents.executeJavaScript(`(${contrastSamples})()`);
    if(contrast.some(sample=>sample.ratio<4.5))throw Error('Text contrast below 4.5: '+JSON.stringify({scene,width,contrast}));
    if(contrast.some(sample=>sample.label.endsWith('primary')&&sample.color!==sample.expectedColor))throw Error('Primary button text must use the theme brand ink: '+JSON.stringify({scene,width,contrast}));
-   if(scene==='empty-result'&&!contrast.some(sample=>sample.label==='import_primary'))throw Error('Import button was not measured');
+   if(scene==='selected'&&!contrast.some(sample=>sample.label==='import_primary'))throw Error('Import button was not measured');
    const item={scene,width,file,...captured,dom,contrast};
    if(auditPath){
      const audit=fs.readFileSync(auditPath,'utf8');const runAudit=()=>win.webContents.executeJavaScript(`(${audit})({root:'.fixture-shell',viewport:false})`);

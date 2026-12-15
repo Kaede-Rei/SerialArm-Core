@@ -84,8 +84,7 @@ assert(settling.kind==='replay' && settling.title.includes('终点到位超时')
 assert(settling.summary.includes('1.7704°') && settling.summary.includes('°/s') && settling.advice.includes('速度达标') && settling.raw.includes(timeout));
 const context = vm.createContext({state:{language:'zh-CN',gainMode:'all',gainTuningMode:'quick',gainFinePurpose:'rigid'},
   esc:String, icon:()=>'', document:{addEventListener(){}}, busyText:(zh)=>zh, capabilityNumber:String, gainCalibrationHasLinearAxes:()=>false,
-  gainProbeStatusHtml:()=>'',calibrationTaskLoaded:()=>true,
-  gainCandidateReviewHtml:()=>'',gainTaskWarningsHtml:()=>'',gainModelInitializationHtml:()=>''});
+  gainProbeStatusHtml:()=>'',gainTaskWarningsHtml:()=>'',gainModelInitializationHtml:()=>''});
 vm.runInContext(fs.readFileSync(path.join(root,'renderer/studio-integration.js'),'utf8'),context);
 for (const name of ['gainTimeText','gainBudgetValues','gainBudgetHtml','gainCalibrationOptionsHtml','gainCandidateGroups','gainCandidatePurposeAvailable','gainCandidateReviewReady','gainCandidateDeployable']) vm.runInContext(extract(name),context);
 const html = vm.runInContext('gainCalibrationOptionsHtml({gain_budget_source_duration_s:25},null,false)',context);
@@ -139,7 +138,9 @@ Object.assign(context,{t:key=>key,localizedError:String,gainProbeMessageLabel:St
   gainPathValidationHtml:()=>'',gainTaughtPathMetricsHtml:()=>'',gainObserverAndBoundsHtml:()=>'',
   gainQualificationScopeHtml:()=>'',selectedGainPurposes:()=>['rigid'],setupActionHtml:()=>'',gainCalibrationPhaseText:()=>'任务已结束'});
 context.state.calibrationRuntimeCandidates={};
-for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainTrialRecords','gainTrialLabel','gainTrialLogHtml','gainCandidateReviewHtml'])vm.runInContext(extract(name),context);
+for (const name of ['jointDisplaySpec','jointNativeUnits','jointNativeValue','busyText','canonicalGainPurpose','gainPurposeLabel','capabilityNumber','gainProbePhaseLabel','gainProbeStageLabel','gainProbeMessageLabel','gainProbeDiagnostic','gainProbeStatusValues','gainProbeGhostSource','gainCheckStatus','gainCompliantScopeSummaryHtml','gainPurposeDirectionEvidenceHtml','gainEvidenceRecordHtml','gainCompliantScopeEvidenceHtml','gainDirectDisturbanceScope','gainMeasurementSourceKey','gainPurposeMeasurementEvidence','gainPurposeMeasurementWarnings','gainDirectDisturbanceEvidenceHtml','gainDragScopes','gainDragScopeSummaryHtml','gainDragScopeEvidenceHtml','gainCalibrationQualityWarning','gainTaskConclusion','gainMeasurementPhaseLabel','gainMeasurementReasonLabel','gainWarningLabel','gainCandidateAvailabilityLabel','gainCandidateResultCounts','gainCandidateParameterSourceHtml','gainCandidateParametersHtml','gainModelInitializationHtml','gainResponseModelsHtml','gainMotionEstablishmentHtml','gainFixedReferenceEvidenceHtml','gainExperimentHtml','gainTaughtPathMetricsHtml','gainTrialRecords','gainTrialLabel','gainTrialLogHtml','gainReviewPanels'])vm.runInContext(extract(name),context);
+// The content assertions below cover a record across all three review tabs.
+vm.runInContext('function combinedGainReview(candidate) {return Object.values(gainReviewPanels(candidate)).join("")}',context);
 assert(vm.runInContext("gainProbeMessageLabel('bounded_endpoint_transition')",context).includes('最新实测位置平滑过渡'));
 assert(vm.runInContext("gainProbeStageLabel('trajectory_discovery')",context).includes('沿示教路径建立响应'));
 for(const message of ['taught_path_original_speed_discovery','taught_path_feedback_bounded_discovery','taught_path_candidate_window','taught_path_discovery_complete']) {
@@ -517,7 +518,7 @@ context.oneSidedParameters={kind:'short_experiment_parameters',kp:[3,4],kd:[.3,.
 const oneSidedParameters=vm.runInContext("gainExperimentHtml(oneSidedParameters,['J1','J2'])",context);
 assert(oneSidedParameters.includes('独立输入前的无载基线 s')&&oneSidedParameters.includes('0.25')&&oneSidedParameters.includes('仅正向')&&oneSidedParameters.includes('双向')&&oneSidedParameters.includes('验证范围不补成双向实测')&&!oneSidedParameters.includes('验收通过'),'Planned one-sided torque and its actual unloaded baseline are distinct from measured bidirectional qualification');
 context.candidate={...warning,warnings:['servo_tracking:disturbance_stiffness_or_recovery_not_met'],experiments:[context.parameters,context.experiment]};
-const reviewed=vm.runInContext('gainCandidateReviewHtml(candidate)',context);
+const reviewed=vm.runInContext('combinedGainReview(candidate)',context);
 assert(reviewed.includes('独立扰动刚度或释放恢复未达指标') && !reviewed.includes('NaN'));
 for(const phase of ['native-noise','native-training','native-identification','native-measurement-return','native-frozen','native-fallback-trajectory','native-local-correction','native-disturbance','rigid_tracking-hold','rigid_tracking-hold-disturbance','compliant_tracking-training','compliant_tracking-fallback-trajectory','compliant_tracking-disturbance','compliant-identification','compliant-frozen','compliant-local-correction','compliant_drag','servo_tracking']){
   context.measurementWarning=`measurement_warning:${phase}:gain_endpoint_transition_feedback_wait_timeout`;
@@ -536,14 +537,14 @@ const measurementWarningRecord=vm.runInContext("gainExperimentHtml(measurementWa
 assert(measurementWarningRecord.includes('data-gain-measurement-warning')&&measurementWarningRecord.includes('共享原生跟踪增益整定')&&measurementWarningRecord.includes('按最新实测位置保持')&&measurementWarningRecord.includes('流程已继续安排可执行测量')&&measurementWarningRecord.includes('j1: 3')&&measurementWarningRecord.includes('title="gain_endpoint_transition_feedback_wait_timeout"'));
 assert(!measurementWarningRecord.includes('workspace-error')&&!measurementWarningRecord.includes('已达标'),'A continued incomplete stage has neutral evidence and no manufactured qualification');
 context.warningReview={...warning,task_id:'warning-review',review_required:true,nonfatal_stage_warnings:1,execution_policy:'continue_available_measurements_until_stop_fault_or_original_budget',termination:{kind:'measured_not_qualified',reason:'measurement_warning:native-training:gain_endpoint_transition_feedback_wait_timeout',fault_interrupted:false},warnings:['measurement_warning:native-training:gain_endpoint_transition_feedback_wait_timeout'],experiments:[context.measurementWarningRecord]};
-const warningReview=vm.runInContext('gainCandidateReviewHtml(warningReview)',context);
-assert(warningReview.includes('data-gain-result-review')&&warningReview.includes('data-gain-execution-summary')&&warningReview.includes('已继续执行的阶段警告')&&warningReview.includes('在原预算内继续可执行测量')&&warningReview.includes('阶段测量记录')&&!warningReview.includes('continue_available_measurements_until_stop_fault_or_original_budget'));
+const warningReview=vm.runInContext('combinedGainReview(warningReview)',context);
+assert(warningReview.includes('data-gain-result-review')&&warningReview.includes('data-gain-execution-summary')&&warningReview.includes('未中止标定的警告次数')&&warningReview.includes('在时限内继续测量')&&warningReview.includes('阶段测量记录')&&!warningReview.includes('continue_available_measurements_until_stop_fault_or_original_budget'));
 assert(vm.runInContext('gainCandidateDeployable(warningReview)',context),'review_required is a result-view hint, not a new approval or application gate');
 context.exitFaultReview={...warning,validated:true,task_id:'late-exit-fault',termination:{kind:'execution_fault',reason:'recording exit failed',fault_interrupted:true}};
-const exitFaultReview=vm.runInContext('gainCandidateReviewHtml(exitFaultReview)',context);
+const exitFaultReview=vm.runInContext('combinedGainReview(exitFaultReview)',context);
 assert(exitFaultReview.includes('标定执行已中断')&&!exitFaultReview.includes('gain-result-outcome is-pass')&&exitFaultReview.includes('data-gain-candidate-purpose="rigid"'),'A late execution fault stays visible while retaining an earlier complete parameter set');
 context.exitFaultReview.termination={kind:'budget_exhausted',reason:'time_budget_reached'};
-assert(!vm.runInContext('gainTaskConclusion({},exitFaultReview).success',context)&&vm.runInContext('gainCandidateReviewHtml(exitFaultReview)',context).includes('标定已到时限'),'A task that reached its hard budget cannot inherit a passed task headline from retained measured parameters');
+assert(!vm.runInContext('gainTaskConclusion({},exitFaultReview).success',context)&&vm.runInContext('combinedGainReview(exitFaultReview)',context).includes('标定已到时限'),'A task that reached its hard budget cannot inherit a passed task headline from retained measured parameters');
 context.warningReview.native_validation={...tracking,completed:false};assert(!vm.runInContext('gainCandidateDeployable(warningReview)',context),'The review hint never makes incomplete measurements applicable');
 context.summaryStatus={workflow_kind:'gain',phase:'complete',task_id:'warning-review',termination:{kind:'insufficient_measurement',reason:'measurement_warning:native-training:gain_endpoint_transition_feedback_wait_timeout'}};
 const warningConclusion=vm.runInContext('gainTaskConclusion(summaryStatus)',context);
@@ -551,7 +552,7 @@ assert(warningConclusion.title.includes('待补测')&&warningConclusion.reason.i
 context.summaryStatus.phase='gain_adaptation';context.summaryStatus.error=context.summaryStatus.termination.reason;context.summaryStatus.termination.kind='running';
 assert(vm.runInContext('gainProbeStatusValues(summaryStatus).error',context)==='','A continued stage warning does not populate the red live execution-error field');
 context.partialPassed={...context.warningReview,category:'all',targets:{rigid:{...warning,validated:true},compliant:{error:'not_started'},drag:{error:'not_started'}}};
-const partialPassed=vm.runInContext('gainCandidateReviewHtml(partialPassed)',context);
+const partialPassed=vm.runInContext('combinedGainReview(partialPassed)',context);
 assert(partialPassed.includes('gain-result-outcome is-reference')&&!partialPassed.includes('gain-result-outcome is-pass'),'One passed available use does not color the whole task as passed while other uses remain unmeasured');
 assert(partialPassed.includes('部分用途待补测') && partialPassed.includes('data-gain-candidate-purpose="rigid"') && partialPassed.includes('data-tool-export="gain"'));
 assert(vm.runInContext("gainCandidateDeployable(partialPassed,['rigid'])",context),'One completely measured use remains applicable while other four-use measurements are incomplete');
@@ -560,7 +561,7 @@ context.incompleteReview={...warning,measurement_complete:false,review_ready:fal
 assert(vm.runInContext('gainCandidateDeployable(incompleteReview)',context),'Modern aggregate qualification flags cannot hide a complete measured parameter set');
 assert(vm.runInContext('gainTaskConclusion({phase:"complete"},incompleteReview).review',context));
 assert(!context.incompleteReview.validated,'Making complete parameters available does not promote missing disturbance qualification to validated');
-const incompleteScopeHtml=vm.runInContext('gainCandidateReviewHtml(incompleteReview)',context);
+const incompleteScopeHtml=vm.runInContext('combinedGainReview(incompleteReview)',context);
 assert(incompleteScopeHtml.includes('抗扰响应待补测')&&incompleteScopeHtml.includes('data-gain-candidate-purpose="rigid"'),'Missing independent disturbance remains a visible warning beside applicable measured gains');
 context.incompleteReview.task_id='retained-parameters';
 assert(vm.runInContext('gainTaskConclusion({phase:"complete",task_id:"retained-parameters",termination:{kind:"insufficient_measurement"}},incompleteReview).title',context).includes('参数已测量'),'A final missing-purpose-evidence outcome does not imply that complete parameter measurements vanished');
@@ -571,7 +572,7 @@ assert(!vm.runInContext('gainCandidateDeployable(incompleteReview)',context),'Ac
 context.incompleteReview={...warning,validated:true,validation_scope:'legacy_local_probes',measurement_complete:false};
 assert(!vm.runInContext('gainCandidateDeployable(incompleteReview)',context),'Historical local-probe aggregate completion flags keep their original contract');
 context.candidate.candidate_comparisons=[context.motion];context.candidate.experiments.push(...context.measuredMotion);
-const compared=vm.runInContext('gainCandidateReviewHtml(candidate)',context);
+const compared=vm.runInContext('combinedGainReview(candidate)',context);
 assert(compared.includes('起动测量决策 1')&&compared.includes('参考驱动计划峰值 N·m')&&compared.includes('原始比较记录'),'Historical motion decisions are readable alongside the original comparison data');
 context.frequencyCandidate={...warning,joint_names:['J1','J2','J3'],gains:{kp:[3,4,5],kd:[.2,.3,.4]},native_validation:{...tracking,metrics:Array.from({length:3},()=>({...tracking.metrics[0]}))},experiments:[context.partialFrf],candidate_comparisons:[context.frf]};
 vm.runInContext(`function expandedTrials(candidate) {
@@ -588,7 +589,7 @@ assert.equal((vm.runInContext('expandedTrials(frequencyCandidate)',context).matc
 context.endpointCandidate={...warning,native_validation:{...tracking,acceptance_scope:'final_stationary_target_window_v1',metrics:[{...tracking.metrics[0],peak_error_rad:.3,rms_error_rad:.1,endpoint_window_available:true,endpoint_passed:true,endpoint_peak_error_rad:.0008,endpoint_measurement_samples:80}]}};
 const endpointTable=vm.runInContext('gainTaughtPathMetricsHtml(endpointCandidate,["j1"])',context);
 assert(endpointTable.includes('最终到位误差')&&endpointTable.includes('过程峰值（辅助）')&&endpointTable.includes('data-gain-acceptance-scope="endpoint"')&&endpointTable.includes('已测量')&&!/达标|验收通过/.test(endpointTable),'Endpoint result and dynamic metrics are displayed separately');
-const endpointSummary=vm.runInContext('gainCandidateReviewHtml(endpointCandidate)',context);
+const endpointSummary=vm.runInContext('combinedGainReview(endpointCandidate)',context);
 assert(endpointSummary.includes('最终到位误差')&&endpointSummary.includes('0.0458°')&&endpointSummary.includes('过程峰值'),'The purpose summary uses actual endpoint error, keeping large dynamic error visible');
 context.endpointCandidate.native_validation.metrics[0].endpoint_window_available=false;
 assert(vm.runInContext('gainTaughtPathMetricsHtml(endpointCandidate,["j1"])',context).includes('未测量'),'Missing stationary-window evidence is not backfilled from tail means');
@@ -601,7 +602,7 @@ context.referenceOnly={...warning,task_id:'reference-only',reference_only:true,a
 const originalReferenceRecord=JSON.stringify(context.referenceOnly);
 for(const language of ['zh-CN','en']){
  context.state.language=language;
- const referenceHtml=vm.runInContext('gainCandidateReviewHtml(referenceOnly)',context);
+ const referenceHtml=vm.runInContext('combinedGainReview(referenceOnly)',context);
  assert(!/达标|验收通过|Target met|Target not met|Outside reference limits|>Passed</.test(referenceHtml));
  assert(referenceHtml.includes(language==='en'?'Review the measured motion':'请根据实测表现')&&referenceHtml.includes('4.5837°')&&referenceHtml.includes('data-gain-candidate-purpose="rigid"'),'Reference-only results keep measured values and temporary-application availability');
 }
@@ -618,7 +619,7 @@ for(const language of ['zh-CN','en']){
  const conclusion=vm.runInContext('gainTaskConclusion(completedReferenceStatus,referenceOnly)',context);
  assert(conclusion.success&&conclusion.reason===expected&&conclusion.rawReason==='reference_analysis_available','Completed reference analyses have a readable normal summary and retain their original technical code');
  assert.equal(vm.runInContext('gainProbeStatusValues(completedReferenceStatus).message',context),expected,'The live measurement summary uses the same completion text as the saved review');
- const review=vm.runInContext('gainCandidateReviewHtml(referenceOnly)',context);
+ const review=vm.runInContext('combinedGainReview(referenceOnly)',context);
  assert(review.includes(expected)&&!review.includes('操作未完成')&&!/Target met|验收通过/.test(review),'A completed reference-only review does not invent a failure or a pass verdict');
  for(const failure of [
   {phase:'failed',error:'feedback unavailable'},
@@ -840,23 +841,23 @@ const sharedMissing={method:'isolated_smooth_torque_pulse',model_identified:fals
 Object.assign(context.sharedSourceCandidate.targets.rigid,{disturbance_verification:{...sharedMissing},hold_disturbance_verification:{...sharedMissing},warnings:['disturbance_measurement_incomplete','hold_disturbance_measurement_incomplete']});
 Object.assign(context.sharedSourceCandidate.targets.rigid,{disturbance_verification:{...sharedMissing},warnings:['disturbance_measurement_incomplete']});
 const sharedOriginal=JSON.stringify(context.sharedSourceCandidate);
-const sharedHtml=vm.runInContext('gainCandidateReviewHtml(sharedSourceCandidate)',context),sharedText=sharedHtml.replace(/<[^>]+>/g,' ');
+const sharedHtml=vm.runInContext('combinedGainReview(sharedSourceCandidate)',context),sharedText=sharedHtml.replace(/<[^>]+>/g,' ');
 assert.equal((sharedText.match(/抗扰响应待补测/g)||[]).length,1,'One missing shared acquisition is described once across disturbance, hold and reused servo scopes');
 assert(!sharedText.includes('保持扰动测量未完成'),'A hold alias of the same missing record is not shown as a second missing experiment');
 assert.equal(JSON.stringify(context.sharedSourceCandidate),sharedOriginal,'Warning deduplication never rewrites the shared historical source objects');
 context.sharedSourceCandidate.targets.rigid.hold_disturbance_verification={shared_with:'disturbance_verification',record_path:'alias-view.csv'};
-assert(!vm.runInContext('gainCandidateReviewHtml(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'An explicit same-purpose shared_with reference deduplicates its source even when the alias path differs');
+assert(!vm.runInContext('combinedGainReview(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'An explicit same-purpose shared_with reference deduplicates its source even when the alias path differs');
 context.sharedSourceCandidate.targets.rigid.hold_disturbance_verification={...sharedMissing};
 context.sharedSourceCandidate.targets.rigid.hold_disturbance_verification.record_path='distinct-hold.csv';
-assert(vm.runInContext('gainCandidateReviewHtml(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'Different source records retain separate missing-scope explanations');
+assert(vm.runInContext('combinedGainReview(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'Different source records retain separate missing-scope explanations');
 context.sharedSourceCandidate.targets.rigid.hold_disturbance_verification={...sharedMissing,record_path:'alias.csv',shared_source:'shared-purpose.csv'};
 context.sharedSourceCandidate.targets.rigid.disturbance_verification.shared_source='shared-purpose.csv';
-assert(!vm.runInContext('gainCandidateReviewHtml(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'An explicit shared source is honored even when aliases use different record paths');
+assert(!vm.runInContext('combinedGainReview(sharedSourceCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'An explicit shared source is honored even when aliases use different record paths');
 context.completedDirectCandidate={...context.referenceOnly,disturbance_verification:context.directPulse,hold_disturbance_verification:context.directPulse};
-assert(!vm.runInContext('gainCandidateReviewHtml(completedDirectCandidate)',context).replace(/<[^>]+>/g,' ').includes('独立扰动测量不足'),'New complete direct measurements are not downgraded by legacy model availability=false');
+assert(!vm.runInContext('combinedGainReview(completedDirectCandidate)',context).replace(/<[^>]+>/g,' ').includes('独立扰动测量不足'),'New complete direct measurements are not downgraded by legacy model availability=false');
 context.completedDirectCandidate.hold_disturbance_verification={shared_with:'disturbance_verification',method:'isolated_smooth_torque_pulse',available:false,record_path:context.directPulse.record_path};
-assert(!vm.runInContext('gainCandidateReviewHtml(completedDirectCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'The explicit hold alias reuses complete direct evidence without copying or fabricating it');
-assert.equal((vm.runInContext('gainCandidateReviewHtml(completedDirectCandidate)',context).match(/data-gain-direct-disturbance/g)||[]).length,1,'A same-record hold alias renders its actual acquisition once');
+assert(!vm.runInContext('combinedGainReview(completedDirectCandidate)',context).replace(/<[^>]+>/g,' ').includes('保持扰动测量未完成'),'The explicit hold alias reuses complete direct evidence without copying or fabricating it');
+assert.equal((vm.runInContext('combinedGainReview(completedDirectCandidate)',context).match(/data-gain-direct-disturbance/g)||[]).length,1,'A same-record hold alias renders its actual acquisition once');
 const purposePulseCodes=['purpose_input_prior_not_measured','purpose_input_prior_insufficient_known_samples','measured_known_input_and_low_speed_PD_scale_prior','purpose_pulse_actual_command_or_feedback_timing_invalid','purpose_pulse_resolved_response_opposes_known_input','purpose_pulse_response_below_measured_resolution','purpose_pulse_retry_requires_complete_unlimited_known_input','purpose_pulse_resolved_response_no_input_increase','purpose_pulse_retry_requires_measured_positive_input','purpose_pulse_current_domain_ceiling_no_resolved_response','measured_unresolved_response_bounded_input_increase','purpose_pulse_not_planned','purpose_pulse_model_or_capability_missing','purpose_pulse_invalid_measured_input','purpose_pulse_stiffness_mode_mismatch','purpose_pulse_measured_domain_or_budget_missing','purpose_pulse_demonstrated_room_below_resolution','purpose_pulse_no_representable_input','purpose_pulse_window_does_not_fit_remaining_budget','single_axis_model_noise_and_measured_room_bounded_pulse','purpose_pulse_not_measured','purpose_pulse_plan_or_samples_missing','purpose_pulse_fresh_feedback_missing','purpose_pulse_baseline_plateau_or_release_missing','purpose_pulse_actual_input_unknown','purpose_pulse_actual_input_does_not_match_command_plan','purpose_pulse_input_or_response_limited','purpose_pulse_requires_known_constant_restoring_gains','purpose_pulse_reference_not_fixed','purpose_pulse_input_measurement_incomplete','purpose_pulse_plateau_not_settled','purpose_pulse_yield_below_resolution_or_opposite_direction','purpose_pulse_yield_above_declared_local_envelope','purpose_pulse_unloaded_recovery_incomplete','purpose_pulse_resolved_plateau_yield_and_stable_recovery'];
 for(const language of ['zh-CN','en']){
  context.state.language=language;
