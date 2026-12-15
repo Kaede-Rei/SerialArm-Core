@@ -233,6 +233,8 @@ async function verify(){
     state.telemetryReceivedAt=Date.now();refreshReplayActions();
     assert(!$('teach-play').hidden&&!$('teach-play').disabled&&$('teach-preview-toggle').textContent==='模型预览','Unsaved recording has distinct model and execution buttons');
     assert(teachViewContext().execution==='general'&&teachControls(state.telemetry.teach_replay).canSave,'Unsaved ordinary teaching can prepare and save');
+    assert(!$('teach-view-play')&&$('teach-view-repeat').closest('label').textContent.includes('循环预览'),'Only the timeline plays a model preview');
+    assert($('teach-preview-values').closest('.teach-view-tools')&&!document.querySelector('.teach-record-preview #teach-preview-values'),'Preview readings stay with the model');
     let savedName='';
     teachNameDialog('保存示教轨迹','',async name=>{savedName=name;});
     const input=$('teach-name-input'),save=$('teach-name-okay');
