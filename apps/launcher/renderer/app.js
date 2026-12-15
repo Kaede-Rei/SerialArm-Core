@@ -7741,7 +7741,7 @@ function replayEndpointState(direction = state.teachDirection) {
     });
     return {plan,available,fresh,rows,aligned:available&&fresh&&rows.every(row=>row.aligned)};
 }
-function replayEndpointHtml(direction = state.teachDirection) {
+function replayEndpointHtml(direction = state.teachDirection, confirming=false) {
     const endpoint=replayEndpointState(direction), en=state.language==='en';
     if(!endpoint.available)return '<p class="hint">'+busyText('选择轨迹后显示起终点和逐轴对齐情况','Select a trajectory to inspect its endpoints and joint alignment')+'</p>';
     const summary=endpoint.plan.passes===1?busyText('本次执行 1 个单程','This playback executes one pass'):
@@ -7749,7 +7749,7 @@ function replayEndpointHtml(direction = state.teachDirection) {
     return '<p class="hint teach-plan-summary">'+summary+'</p><div class="table-scroll"><table class="workspace-table"><thead><tr>'+
         ['关节','计划起点','完成后终点','实际位置','起点偏差','位置门槛','当前速度 / 门槛'].map((label,index)=>'<th>'+esc(en?['Joint','Start','Final endpoint','Measured','Start error','Position band','Speed / limit'][index]:label)+'</th>').join('')+
         '</tr></thead><tbody>'+endpoint.rows.map(row=>'<tr><td>'+esc(row.name)+'</td><td>'+jointDisplayValue(row.start,row.name)+'</td><td>'+jointDisplayValue(row.end,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.actual:null,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.error:null,row.name)+'</td><td>±'+jointDisplayValue(row.positionLimit,row.name)+'</td><td>'+jointDisplayValue(endpoint.fresh?row.velocity:null,row.name,'velocity')+' / '+jointDisplayValue(row.speedLimit,row.name,'velocity')+'</td></tr>').join('')+
-        '</tbody></table></div><p class="hint">'+(endpoint.aligned?busyText('已对齐所选起点','Aligned with the selected starting endpoint'):endpoint.fresh?busyText('尚未对齐起点，请先填入端点草稿并在控制页预览移动','Starting endpoint is not aligned; fill the target draft, then preview and move in Control'):busyText('连接工作台并取得新鲜反馈后检查对齐','Connect the workspace and obtain fresh feedback to check alignment'))+'</p>';
+        '</tbody></table></div>'+(confirming ? '' : '<p class="hint">'+(endpoint.aligned?busyText('已对齐所选起点','Aligned with the selected starting endpoint'):endpoint.fresh?busyText('尚未对齐起点，请先填入端点草稿并在控制页预览移动','Starting endpoint is not aligned; fill the target draft, then preview and move in Control'):busyText('连接工作台并取得新鲜反馈后检查对齐','Connect the workspace and obtain fresh feedback to check alignment'))+'</p>');
 }
 function teachRecordLoaded(record,status) {
     return record?.id===state.teachLoadedId && replaySourceMatches('general',record) && replayTrajectoryAvailable(status);
@@ -7836,7 +7836,7 @@ function refreshTeachEndpointState() {
         : startProblem===teachPreviewError?.title || startProblem===problem ? '' : startProblem;
     const next=!startProblem && canLoad ? busyText('回放前将载入所选轨迹并打开确认窗口','Load the selected trajectory and review before starting') : '';
     setReplayText('teach-start-reason',active || replayPendingReason() ? hint || next : '');
-    setReplayDisabled($('teach-confirm-start'),!$('teach-released')?.checked||!teachReviewedPlan||!replayMayStart(state.teachPreviewDirection || state.teachDirection));
+    refreshTeachConfirmation();
 }
 function fillReplayEndpointDraft() {
     if(state.teachTrajectories.find(item=>item.id===state.teachSelectedId)?.compatible===false)
@@ -8635,6 +8635,15 @@ function teachNameDialog(title, initial, handler, {rename=false, action=''}={}) 
     showWorkspaceDialog(dialog);
     if (initial) input.select();
 }
+function refreshTeachConfirmation() {
+    const start=$('teach-confirm-start'), message=$('teach-confirm-state');
+    if (!start || !message || !$('confirm-dialog')?.open) return;
+    const problem=replayStartProblem(state.teachPreviewDirection || state.teachDirection) ||
+        (!teachReviewedPlan ? busyText('计划已过期，请重新确认','Plan expired, review it again') : '');
+    setReplayText('teach-confirm-state',problem || busyText('已对齐所选起点','Aligned at the start'));
+    message.classList.toggle('workspace-error',!!problem);
+    setReplayDisabled(start,!$('teach-released').checked || !!problem);
+}
 async function teachSafetyConfirm(direction) {
     if (graphicsAvailabilityProblem(true)) return;
     const dialog=$('confirm-dialog');if(!dialog||dialog.open)return;
@@ -8675,18 +8684,30 @@ async function teachSafetyConfirm(direction) {
     const labels={return:busyText('沿记录路径返回起点','Return along recorded path'),reverse:busyText('倒放轨迹','Reverse playback'),
         cycle:busyText('完整往返循环','Complete round-trip playback'),forward:busyText('正放轨迹','Forward playback')};
     const interrupted=(state.telemetry?.teach_replay || state.teachRuntime)?.fault_interrupted===true;
-    dialog.innerHTML='<h3>'+esc(labels[direction] || labels.forward)+'</h3>'+
-        (interrupted?'<p class="parameter-guidance">'+busyText('这是故障中断后保留的轨迹，请核对本次路径与起点','This trajectory was retained after a fault; review its path and starting endpoint')+'</p>':'')+
-        (previous?.record_id===context.id && previous.plan_id!==reviewed.plan_id ? '<p class="parameter-guidance">'+busyText('计划已重新生成，请核对变更','Plan regenerated; review the changes')+' · '+esc(previous.plan_id)+' → '+esc(reviewed.plan_id)+' · '+esc(previous.duration_s)+' → '+esc(reviewed.duration_s)+' s</p>' : '')+
-        (teachTraceNotice?'<p class="parameter-guidance">'+esc(teachTraceNotice)+'</p>':'')+
-        '<p>'+busyText('当前设备计划','Connected plan')+' '+esc(reviewed.plan_id)+' · '+esc(reviewed.duration_s)+' s</p>'+
-        (context.record.algorithm?'<p>'+esc(teachPathSummary(context.record))+'</p>':'')+
-        '<p>'+esc(context.record.name)+'　'+esc(labels[direction])+'　'+esc(reviewed.options.cycles)+busyText(' 次',' time(s)')+
-        '　'+busyText('速度 ','Speed ')+esc(reviewed.options.rate)+'×　'+busyText('计划驻留 ','Planned dwell ')+esc(reviewed.dwell_s ?? 0)+' s</p>'+
-        replayEndpointHtml(direction)+'<p>'+busyText('检查整条路径、负载、线缆和周围空间后确认执行','Check the complete path, payload, cables and workspace before starting')+'</p>'+
-        '<p>'+busyText('回放策略 / 增益用途','Playback strategy / gain use')+'　'+esc(gainPurposeLabel(replaySelection('teach').mode))+'</p>'+
-        '<label class="confirmation"><input type="checkbox" id="teach-released"> '+busyText('已确认空间安全，人员离开运动范围且手已松开','The workspace is clear, people are outside the motion area and the robot is released')+'</label>'+
-        '<div class="actions"><button class="button" id="teach-confirm-cancel">'+t('cancel')+'</button><button class="button danger" id="teach-confirm-start" disabled>'+busyText('开始执行','Start playback')+'</button></div>';
+    const tx=busyText, simulation=state.telemetry?.write_enabled===false;
+    const seconds=value=>Number.isFinite(value) ? value.toFixed(3)+' s' : '—';
+    const changed=previous?.record_id===context.id && previous.plan_id!==reviewed.plan_id;
+    dialog.innerHTML=`<h3>${simulation?tx('确认模拟回放','Review simulated playback'):tx('确认真机回放','Review robot playback')}</h3>
+        <div class="teach-confirm-plan">
+            <strong>${esc(context.record.name)}</strong><span>${esc(labels[direction] || labels.forward)}</span>
+            <span>${tx('速度 ','Speed ')}${Number(reviewed.options.rate).toFixed(2)}×</span>
+            <span>${tx('预计用时 ','Planned time ')}${seconds(reviewed.duration_s)}</span>
+            <span>${tx('驻留 ','Dwell ')}${seconds(reviewed.dwell_s ?? 0)}</span>
+            <span>${tx('交互模式 ','Mode ')}${esc(gainPurposeLabel(reviewed.options.mode))}</span>
+        </div>
+        <p class="teach-confirm-id">${tx('计划编号 ','Plan ID ')}${esc(reviewed.plan_id)}${context.record.algorithm?'　'+esc(teachPathSummary(context.record)):''}</p>
+        ${interrupted ? `<p class="parameter-guidance">${tx('上次回放因故障中断，请核对本次路径与起点','Last playback stopped on a fault, check the path and start')}</p>`:''}
+        ${changed ? `<p class="parameter-guidance">${tx('计划已更新，上次计划为 ','Plan updated, previous plan ')}${esc(previous.plan_id)}　${seconds(previous.duration_s)}</p>`:''}
+        ${teachTraceNotice ? `<p class="parameter-guidance">${esc(teachTraceNotice)}</p>` : ''}
+        <div class="teach-confirm-endpoints">
+            ${replayEndpointHtml(direction,true)}
+            <p id="teach-confirm-state" role="status"></p>
+        </div>
+        <label class="confirmation"><input type="checkbox" id="teach-released"><span>${tx('已检查整条路径、负载、线缆和周围空间，已松开机械臂，人员均已离开运动范围','I checked the full path, payload, cables and workspace, released the arm and confirmed everyone is clear')}</span></label>
+        <div class="actions">
+            <button class="button" id="teach-confirm-cancel">${t('cancel')}</button>
+            <button class="button ${simulation?'primary':'danger'}" id="teach-confirm-start" disabled>${simulation?tx('开始模拟','Start simulation'):tx('开始真机回放','Start robot playback')}</button>
+        </div>`;
     showWorkspaceDialog(dialog);
     dialog.addEventListener('close',()=>{
         state.teachPreviewDirection=null;
@@ -8700,7 +8721,8 @@ async function teachSafetyConfirm(direction) {
         }
     },{once:true});
     $('teach-confirm-cancel').onclick=()=>dialog.close();
-    $('teach-released').onchange=()=>{ $('teach-confirm-start').disabled=!$('teach-released').checked||!replayMayStart(direction); };
+    $('teach-released').onchange=refreshTeachConfirmation;
+    refreshTeachConfirmation();
     $('teach-confirm-start').onclick=()=>{
         if(!$('teach-released').checked || !replayMayStart(direction) || !reviewCurrent(context, reviewed))return;
         submitted=true;dialog.close();

@@ -448,6 +448,19 @@
   #page .teach-replay-panel .teach-arrival-settings .row { grid-template-columns:minmax(0,1fr); }
 }
 #page .teach-arrival-settings[open] > .hint { overflow-wrap:anywhere; }
+.studio-dialog:has(#teach-confirm-start) { width:min(880px,calc(100vw - 40px)); font-variant-numeric:tabular-nums; }
+.studio-dialog .teach-confirm-plan { display:flex; flex-wrap:wrap; gap:6px 20px; align-items:baseline; font-size:14px; }
+.studio-dialog .teach-confirm-plan strong { min-width:0; overflow-wrap:anywhere; font-size:16px; }
+.studio-dialog .teach-confirm-id { margin:6px 0 14px; overflow-wrap:anywhere; font-size:12px; }
+.studio-dialog .teach-confirm-endpoints { border-block:.5px solid var(--line); padding-block:10px; }
+.studio-dialog .teach-confirm-endpoints p { margin:0; font-size:13px; }
+.studio-dialog .teach-confirm-endpoints .table-scroll { margin:6px 0; overflow:auto; }
+.studio-dialog .teach-confirm-endpoints :is(th,td) { font-size:13px; padding:7px 9px; white-space:nowrap; text-align:end; }
+.studio-dialog .teach-confirm-endpoints :is(th,td):first-child { text-align:start; }
+.studio-dialog .teach-confirm-endpoints #teach-confirm-state { color:var(--success); }
+.studio-dialog .teach-confirm-endpoints #teach-confirm-state.workspace-error { color:var(--error-foreground); }
+.studio-dialog:has(#teach-confirm-start) .confirmation { margin:16px 0; font-size:14px; color:var(--text); }
+.studio-dialog:has(#teach-confirm-start) .actions { margin:0; padding:0; border:0; }
 .studio-dialog:has(.teach-name-form) { width:min(440px,calc(100vw - 40px)); scrollbar-gutter:auto; }
 .studio-dialog .teach-name-form { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
 .studio-dialog .teach-name-form label { font-size:14px; font-weight:500; }

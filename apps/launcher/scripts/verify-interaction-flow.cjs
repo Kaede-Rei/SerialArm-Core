@@ -269,6 +269,11 @@ async function verify(){
     $('teach-play').click();await tick();
     assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('速度 '+plan.options.rate+'×'),'Ordinary confirmation displays the reviewed speed '+JSON.stringify([$('confirm-dialog').open,plan.options.rate,replayStartProblem(),$('confirm-dialog').innerText.slice(0,160)]));
     state.telemetryReceivedAt=Date.now();
+    const table=$('confirm-dialog').querySelector('.table-scroll');
+    assert(table.scrollWidth<=table.clientWidth+1,'Review shows all endpoint columns at desktop width');
+    state.telemetryReceivedAt=Date.now()-500;refreshTeachEndpointState();
+    assert($('teach-confirm-state').textContent.includes('反馈') && $('teach-confirm-start').disabled,'Stale feedback in the review visibly blocks execution');
+    state.telemetryReceivedAt=Date.now();
     $('teach-released').click();
     assert(!$('teach-confirm-start').disabled,'Current review and fresh telemetry enable confirmed execution '+replayStartProblem());
     state.telemetryReceivedAt=Date.now();
