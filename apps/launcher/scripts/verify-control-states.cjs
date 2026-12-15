@@ -32,12 +32,49 @@ app.whenReady().then(async () => {
     const press = async selector => { const point = await move(selector, false); win.webContents.sendInputEvent({ type: 'mouseDown', button: 'left', clickCount: 1, ...point }); await pause(160); return point; };
     const release = async point => { win.webContents.sendInputEvent({ type: 'mouseMove', x: 0, y: 0 }); win.webContents.sendInputEvent({ type: 'mouseUp', button: 'left', clickCount: 1, x: 0, y: 0 }); await js('getSelection()?.removeAllRanges()'); await settle(); };
     const geometry = () => js(`(()=>{const box=n=>{const r=n.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width};},title=document.querySelector('#profile-guide-title'),status=document.querySelector('.profile-guide-count'),settings=document.querySelector('.profile-settings');return {width:innerWidth,height:innerHeight,rootWidth:document.documentElement.scrollWidth,bodyOverflow:document.querySelector('.studio-page-body').scrollWidth>document.querySelector('.studio-page-body').clientWidth+1,settings:box(settings),editor:box(document.querySelector('.setup-main')),model:box(document.querySelector('.profile-model-fields')),head:box(document.querySelector('.profile-page-head .page-heading')),title:box(title),status:box(status),tools:[...document.querySelectorAll('.profile-disclosure-trigger')].map(n=>({id:n.id,...box(n)})),first:box(document.querySelector('.setup-main input:not(:disabled):not([type=checkbox]),.setup-main select:not(:disabled)')),grids:[...document.querySelectorAll('.setup-main .parameter-fields')].filter(n=>n.getBoundingClientRect().width).map(n=>getComputedStyle(n).gridTemplateColumns.split(' ').length),paths:[...document.querySelectorAll('.parameter-field-wide')].filter(n=>n.parentElement.matches('.parameter-fields')).map(n=>({field:box(n),grid:box(n.parentElement)}))};})()`);
+    const navigationSurface = () => js(`(() => {
+        const shell = document.querySelector('[data-layout-shell]');
+        const nav = getComputedStyle(document.querySelector('#studio-navigation'));
+        const context = document.createElement('canvas').getContext('2d');
+        const opacity = style => {
+            context.clearRect(0, 0, 1, 1);
+            context.fillStyle = style.backgroundColor;
+            context.fillRect(0, 0, 1, 1);
+            return context.getImageData(0, 0, 1, 1).data[3] / 255;
+        };
+        return {
+            mode: shell.dataset.layoutNav, moving: shell.dataset.layoutNavMoving,
+            bar: opacity(getComputedStyle(document.querySelector('#bar'))), sidebar: opacity(nav),
+            edge: parseFloat(nav.borderInlineEndWidth) > 0 || nav.boxShadow !== 'none',
+            solid: matchMedia('(prefers-reduced-transparency: reduce), (prefers-contrast: more)').matches
+        };
+    })()`);
     const luminance = rgb => rgb.reduce((sum, value, i) => {
         const c = value / 255;
         return sum + [0.2126, 0.7152, 0.0722][i] * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
     }, 0);
     for (const [width, height, theme, language] of [[1300, 900, 'light', 'zh-CN'], [1000, 720, 'light', 'zh-CN'], [2400, 1100, 'light', 'en'], [1300, 900, 'dark', 'en'], [1000, 720, 'dark', 'en'], [2400, 1100, 'dark', 'zh-CN']]) {
         win.setContentSize(width, height); await set('parameters-model', theme, language);
+        if (theme === 'dark') {
+            const chrome = await navigationSurface();
+            check(chrome.mode === (width === 1000 ? 'rail' : 'expanded'), 'Dark navigation mode at ' + width);
+            if (chrome.solid) {
+                check(chrome.bar === 1 && chrome.sidebar === 1, 'Accessibility settings keep opaque navigation');
+            } else {
+                check(chrome.bar <= .25, 'Dark title bar lets the page gradient show through at ' + width);
+                check(chrome.sidebar === 0 && !chrome.edge, 'No seam around docked dark navigation at ' + width);
+            }
+            if (chrome.mode === 'rail') {
+                const toggle = () => js(`document.querySelector('.studio-nav-toggle').click()`);
+                await toggle(); await settle();
+                const drawer = await navigationSurface();
+                check(drawer.mode === 'drawer' && drawer.sidebar === 1, 'Overlay drawer shields the content behind it');
+                await toggle();
+                const closing = await navigationSurface();
+                check(!closing.moving || closing.sidebar === 1, 'Drawer stays opaque while sliding over content');
+                await settle();
+            }
+        }
         const count = await style('.button.primary [data-profile-change-count]');
         const ink = luminance(count.colorRgb), fill = luminance(count.backgroundRgb);
         check((Math.max(ink, fill) + 0.05) / (Math.min(ink, fill) + 0.05) >= 4.5, 'Review count contrast ' + theme);
