@@ -29,6 +29,9 @@ def classify(record):
     directory = Path(record['directory'])
     result = record.get('result') or {}
     kinds = set()
+    # Converted paths are references for native gain import, never measured calibration results.
+    if (record.get('metadata') or {}).get('source_type') == 'revalidated_teaching_reference':
+        return {'gain'} if record.get('trajectory', {}).get('valid') else set()
     if record.get('trajectory', {}).get('valid'):
         kinds.update(KINDS[:3])  # gain / gravity can reuse a demonstrated path
     if (directory / 'gain-candidate.json').is_file():

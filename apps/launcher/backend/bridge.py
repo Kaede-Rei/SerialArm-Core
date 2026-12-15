@@ -1110,6 +1110,15 @@ def main():
                     result=native.request('candidate_overrides',{},timeout=8)
                 elif method == 'calibration_candidate_status':
                     result = native.request('candidate_overrides', {}, timeout=8)
+                elif method in ('gain_source_inventory', 'gain_source_create'):
+                    import gain_sources
+                    requested = params.get('config', {})
+                    info = (check_profile(active_workbench_config, requested, active_workbench_fingerprint)
+                            if active_workbench_config else inspector.inspect(config_values(requested)))
+                    if method == 'gain_source_inventory':
+                        result = gain_sources.inventory(trajectories, info)
+                    else:
+                        result = gain_sources.create_task(trajectories, info, params)
                 elif method in ('calibration_tool_records','calibration_tool_records_page'):
                     from workflow_registry import scan, scan_page
                     offline_config = params.get('config') or active_workbench_config or {}
