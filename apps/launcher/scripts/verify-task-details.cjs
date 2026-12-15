@@ -197,6 +197,24 @@ app.whenReady().then(async()=>{
  const ids=[...document.querySelectorAll('#page [id]')].map(node=>node.id);assert(new Set(ids).size===ids.length,'Trajectory details never duplicate command or field IDs');
  window.studioFixtureSetScene('calibration-result','light');
  const candidate=state.calibrationToolSelected.gain.gain_candidate;
+ {
+  const results=document.querySelector('.gain-results');
+  document.querySelector('.gain-calibration-page [data-task-stage=result]').click();
+  results.querySelectorAll('details').forEach(item=>{item.open=true;});
+  await settle();
+  const spacing=(a,b)=>b.getBoundingClientRect().top-a.getBoundingClientRect().bottom;
+  const measurements=[...results.querySelectorAll('.gain-purpose-details > .table-scroll + [data-gain-direct-disturbance]')];
+  assert(measurements.length>0&&measurements.every(item=>spacing(item.previousElementSibling,item)>=12),'Per-axis gain tables leave room before direct measurements');
+  const steps=[...results.querySelectorAll('.calibration-step')].filter(item=>item.offsetHeight);
+  const interiors=steps.flatMap(item=>{
+   const children=[...item.children].filter(child=>child.offsetHeight);
+   return children.slice(1).map((child,i)=>spacing(children[i],child));
+  });
+  assert(interiors.length>0&&interiors.every(gap=>gap>=8&&gap<=20),'Nested measurement content uses one consistent gap without stacking margins');
+  const summaries=[...results.querySelectorAll('.gain-diagnostics > .gain-purpose-checks + *')];
+  assert(summaries.length>0&&summaries.every(item=>spacing(item.previousElementSibling,item)>=12),'Diagnostic measurements and disclosure borders stay separate');
+  assert(results.scrollWidth<=results.clientWidth+1,'Expanded measurement tables scroll locally without widening the results');
+ }
  candidate.urdf_fingerprint=state.modelData.native.config.urdf_fingerprint;
  const purposes=Object.keys(gainCandidateGroups(candidate)).filter(key=>['rigid','compliant','drag'].includes(key)&&gainCandidatePurposeAvailable(candidate,key));
  assert(purposes.length>0,'The real fixture has measured gain uses for draft adoption');
