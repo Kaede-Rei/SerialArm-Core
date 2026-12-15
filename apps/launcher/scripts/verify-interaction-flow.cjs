@@ -103,6 +103,49 @@ async function verify(){
  state.telemetry.robot_state='ACTIVE';state.telemetry.control_path='CSP';state.telemetry.calibration={kind:'none',phase:'idle'};state.telemetry.gravity_verification={active:false,phase:'idle'};
  state.readiness.modes_by_path.CSP.COMPLIANT='unconfigured';assert(controlOperationProblem('park')==='','CSP rigid-only setup can park without MDK');
  state.readiness.modes_by_path.MIT={RIGID:'configured',COMPLIANT:'unconfigured'};state.telemetry.control_path='MIT';assert(controlOperationProblem('park')==='','MIT parking uses rigid tracking and does not require compliant gains');state.telemetry.control_path='CSP';
+ // Cover the connected ACTIVE entry, including stale confirmations and the
+ // real renderer command path. The fixture accepts only these two commands.
+ {
+  const prior={telemetry:state.telemetry,page:state.page,entry:state.calibrationEntry,request:api.request};
+  const commands=[],settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+  try {
+   state.page='calibration';state.calibrationEntry='gravity_verify';
+   state.telemetry={...prior.telemetry,control_path:'MIT',write_enabled:true};
+   api.request=async(method,p)=>{
+    if(method!=='workbench_request')return prior.request(method,p);
+    commands.push(p.method);
+    if(p.method==='park')return {...state.telemetry,robot_state:'INACTIVE'};
+    if(p.method==='gravity_verify_begin')return {...state.telemetry,gravity_verification:{active:true,phase:'prepared'}};
+    throw Error('Unexpected command: '+p.method);
+   };
+   renderedPage='';shell();
+   const park=()=>$('gravity-verify-prepare-park'),begin=()=>$('gravity-verify-begin'),hint=()=>$('gravity-verify-prompt').textContent;
+   assert(!park().hidden&&!park().disabled&&begin().hidden&&begin().disabled&&hint().includes('停放并失能'),'ACTIVE shows an actionable parking step with its reason');
+   park().click();
+   assert($('confirm-dialog').open&&$('confirm-dialog').textContent.includes('停放位')&&!commands.length,'Parking needs a separate motion confirmation');
+   $('safety-dismiss').click();await settle();
+   assert(!commands.length,'Dismissal sends no commands');
+   park().click();state.telemetry.robot_state='INACTIVE';updateWorkbenchLive();
+   $('safety-accept').click();await settle();
+   assert(!commands.length&&!begin().hidden&&!begin().disabled&&hint().includes('已失能'),'No command switches under an open parking dialog');
+   begin().click();state.telemetry.robot_state='ACTIVE';updateWorkbenchLive();
+   $('safety-accept').click();await settle();
+   assert(!commands.length&&!park().hidden&&begin().hidden,'A changed robot state cancels preparation');
+   const policy=state.readiness.configuration_summary.parking_by_path.MIT;
+   policy.enabled=false;updateWorkbenchLive();
+   assert(park().disabled&&hint().includes('未配置或未允许停放'),'Unavailable parking explains the prerequisite without forcing disable');
+   policy.enabled=true;state.telemetry.robot_state='FAULT';updateWorkbenchLive();
+   assert(park().hidden&&begin().disabled&&hint().includes('故障'),'Fault state explains the blocked entry');
+   state.telemetry.robot_state='ACTIVE';updateWorkbenchLive();
+   park().click();$('safety-accept').click();await settle();
+   assert(commands.join()==='park'&&park().hidden&&!begin().hidden&&!begin().disabled&&hint().includes('已失能'),'Parking waits for INACTIVE without chaining a verification or activation');
+   begin().click();$('safety-accept').click();await settle();
+   assert(commands.join()==='park,gravity_verify_begin'&&!$('gravity-verify-activate').hidden&&begin().hidden,'Explicit preparation leads to the separate activation step');
+  }finally{
+   api.request=prior.request;state.telemetry=prior.telemetry;state.page=prior.page;state.calibrationEntry=prior.entry;
+   renderedPage='';shell();
+  }
+ }
  state.telemetry.robot_state='FAULT';state.telemetry.fault={code:'SAFETY_VIOLATION',safety_code:'POSITION_LIMIT',joint_name:names[0]};acceptTelemetrySnapshot(state.telemetry);state.session={state:'exited'};state.lastSessionExit={error:'native session closed'};
  assert(retainedFaultHtml().includes('POSITION_LIMIT')&&retainedFaultHtml().includes('会话退出原因'),'robot fault reason is retained separately from process exit');
  // Three-phase evidence, persisted disclosures, scoped review reopening and

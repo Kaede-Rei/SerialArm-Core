@@ -4682,17 +4682,50 @@ function verificationScales() {
         throw Error(busyText('请为每个关节填写 0 至 2 之间的补偿比例','Enter a scale from 0 to 2 for each joint'));
     return values;
 }
-function gravityVerificationActions(x) {
-    const v=x.gravity_verification || {}, active=!!v.active, phase=v.phase || 'idle', connected=workbenchConnected();
-    const inactive=x.robot_state==='INACTIVE', enabled=x.robot_state==='ACTIVE', csp=referenceBehavior()==='CSP';
+function gravityVerificationStep(x) {
+    const tx=busyText, v=x.gravity_verification || {}, csp=referenceBehavior()==='CSP';
+    if (v.active) {
+        const prompt=v.phase==='stopped'?tx('已失能，请恢复验证前的设置','Disabled, restore the original settings'):
+            x.robot_state==='INACTIVE'?tx('确认机械支撑和急停可用后再使能','Check support and the emergency stop before activation'):
+            csp?tx('保持刚性控制，采样时以不超过 10% 的速度定位','Keep rigid control, positioning at up to 10% during sampling'):
+            v.phase==='dragging'?tx('在不同位置记录至少 3 个稳定姿态','Record at least three distinct stable poses'):
+            tx('待补偿平滑到位后再进入受控拖拽','Wait for compensation to settle before entering controlled drag');
+        return {prompt};
+    }
     const ready=state.readiness?.operation_readiness?.gravity_verification;
-    const allowed=ready?.ready ?? readinessConnectionState().basic_calibration_ready;
+    const connection=readinessConnectionState();
+    const park=workbenchConnected() && x.robot_state==='ACTIVE';
+    const blocked=prompt=>({prompt,park,blocked:true});
+    if (!workbenchConnected()) return blocked(tx('连接工作台后可开始验证','Connect the workspace to start verification'));
+    if (workbenchRecoveryRequired()) return blocked(tx('控制会话无响应，请先恢复连接','Recover the unresponsive session first'));
+    if (x.robot_state==='FAULT') return blocked(tx('请先处理机械臂故障，再准备验证','Resolve the robot fault before verification'));
+    if ((x.write_enabled ?? connection.write_enabled)===false)
+        return blocked(tx('重力验证需要真机连接，当前为离线模拟','Gravity verification requires a hardware connection'));
+    if (state.modelReloadPending) return blocked(tx('配置已更新，请断开并重新连接','Configuration changed, disconnect and reconnect'));
+    if (!(ready?.ready ?? connection.basic_calibration_ready))
+        return blocked(ready?.reason || tx('请先检查基础控制、模型和采样参数','Check basic control, model and sampling settings'));
+    if (activeTemporaryOverrides().length)
+        return blocked(tx('请先撤销临时标定参数，再准备验证','Restore temporary calibration candidates before verification'));
+    if ((x.model_calibration?.phase && modelCalibrationActive(x.model_calibration)) || ['recording','playing'].includes(x.teach_replay?.phase))
+        return blocked(tx('请先结束当前任务，再准备验证','Finish the current task before verification'));
+    if (park) {
+        const reason=controlOperationProblem('park');
+        if (reason) return blocked(tx('验证需从失能状态开始，','Start verification with the robot disabled, ')+reason);
+        return {park,prompt:tx('机械臂已使能，先停放并失能，再准备验证','The robot is active, park and disable it before verification')};
+    }
+    if (x.robot_state!=='INACTIVE')return blocked(tx('正在等待机械臂状态','Waiting for the robot state'));
+    return {prompt:tx('机械臂已失能，请确认机械支撑和急停可用后再准备验证','Robot disabled, check support and the emergency stop before verification')};
+}
+function gravityVerificationActions(x,step=gravityVerificationStep(x)) {
+    const v=x.gravity_verification || {}, active=!!v.active, phase=v.phase || 'idle';
+    const inactive=x.robot_state==='INACTIVE', enabled=x.robot_state==='ACTIVE', csp=referenceBehavior()==='CSP';
     const drag=active && phase==='dragging' && x.impedance_mode==='DRAG';
     const sampling=active && ['sampling','dragging'].includes(phase);
     const tx=busyText;
     // Show only the next step and the exits valid for this phase. Keep IDs stable for live feedback.
     return {
-        begin:[!active,connected && inactive && allowed,phase==='completed'?tx('重新验证','Verify again'):tx('准备验证','Prepare verification')],
+        'prepare-park':[!!step.park,!step.blocked && !!step.park,t('parkRobot')],
+        begin:[!active && !step.park,!active && inactive && !step.blocked,phase==='completed'?tx('重新验证','Verify again'):tx('准备验证','Prepare verification')],
         activate:[active && phase==='prepared' && inactive,true,csp?tx('使能刚性保持','Activate rigid hold'):tx('使能并建立补偿','Activate and build compensation')],
         'enter-drag':[active && phase==='prepared' && enabled,csp || v.ramp_settled,csp?tx('开始刚性模型采样','Start rigid model sampling'):tx('进入受控拖拽','Enter controlled drag')],
         sample:[sampling,gravityCanSample(x,csp),tx('记录稳定姿态','Record stable pose')],
@@ -4705,27 +4738,23 @@ function gravityVerificationActions(x) {
 }
 function gravityVerificationPanelHtml() {
     const x=state.telemetry || {},v=x.gravity_verification || {},phase=v.phase || 'idle',csp=referenceBehavior()==='CSP';
-    const ready=state.readiness?.operation_readiness?.gravity_verification, tx=busyText;
-    const actions=gravityVerificationActions(x), {names,baseline,values}=gravityScaleDraft();
+    const step=gravityVerificationStep(x), tx=busyText;
+    const actions=gravityVerificationActions(x,step), {names,baseline,values}=gravityScaleDraft();
     const button=key=>{
         const [show,enabled,text]=actions[key];
         const primary=key==='begin'?phase!=='completed':!['park','cancel','apply'].includes(key);
         return `<button type="button" id="gravity-verify-${key}" class="button${primary?' primary':''}" ${show?'':'hidden'} ${enabled?'':'disabled'}>${text}</button>`;
     };
-    const prompt=!workbenchConnected()?tx('连接工作台后可开始验证','Connect the workspace to start verification'):
-        !v.active && ready?.ready===false ? ready.reason :
-        csp?tx('准备可靠支撑，保持刚性控制，采样时以不超过 10% 的速度定位','Provide support and keep rigid control, positioning at up to 10% during sampling'):
-        tx('准备机械支撑与急停，待补偿平滑到位后再进入受控拖拽','Prepare support and an emergency stop, then wait for compensation to settle before dragging');
     return `<section class="workspace-section gravity-verification">
         <div class="workspace-section-head"><h3>${tx('姿态验证','Pose verification')}</h3>
             <span id="gravity-verify-phase" class="readiness-chip">${esc(gravityVerificationPhaseText(phase,v))}</span></div>
-        <p class="hint">${esc(prompt)}</p>
+        <p id="gravity-verify-prompt" class="hint" role="status">${esc(step.prompt)}</p>
         <div class="gravity-sample-progress">
             <span id="gravity-verify-samples">${tx('已记录姿态','Recorded poses')} ${Number(v.sample_count || 0)} / 3</span>
             <progress id="gravity-verify-progress" max="3" value="${Number(v.sample_count || 0)}" aria-labelledby="gravity-verify-samples"></progress>
         </div>
         <p class="parameter-guidance" id="gravity-verify-review" role="status">${esc(gravitySampleHint(v))}</p>
-        <div class="workspace-actions">${['evidence','begin','activate','enter-drag','sample','park','finish','cancel'].map(button).join('')}</div>
+        <div class="workspace-actions">${['evidence','prepare-park','begin','activate','enter-drag','sample','park','finish','cancel'].map(button).join('')}</div>
         ${csp ? v.active?controlPanelHtml():'' : `<section class="gravity-scale-editor">
             <div class="workspace-section-head"><h3>${tx('重力补偿比例','Gravity compensation scales')}</h3>
                 <button class="button" type="button" id="gravity-save-scales" ${names.length?'':'disabled'}>${tx('应用到参数配置','Save to configuration')}</button></div>
@@ -10582,9 +10611,14 @@ function updateWorkbenchLive() {
         });
         const progress=$('gravity-verify-progress');
         if(progress)progress.value=Number(proof.sample_count || 0);
-        for (const [key,[show,enabled]] of Object.entries(gravityVerificationActions(x))) {
+        const step=gravityVerificationStep(x), prompt=$('gravity-verify-prompt');
+        if(prompt && prompt.textContent!==step.prompt)prompt.textContent=step.prompt;
+        for (const [key,[show,enabled,text]] of Object.entries(gravityVerificationActions(x,step))) {
             const button=$('gravity-verify-'+key);
-            if (button) {button.hidden=!show;button.disabled=!enabled;}
+            if (button) {
+                button.hidden=!show;button.disabled=!enabled;
+                if (button.textContent!==text)button.textContent=text;
+            }
         }
     }
     refreshWorkbenchStatus(); updateWorkbenchControlState(); refreshCalibrationQuickControls(); refreshCalibrationActionControls(); refreshGainApplyControls(); updateWorkbenchModel();
@@ -12307,11 +12341,32 @@ function bindPage() {
             render();
             return snapshot;
         };
+        // Parking and preparing are separate operator decisions. A live state
+        // change while the dialog is open must never switch the command.
+        const confirmGravityStep=async park=>{
+            const context=profileRequestContext(), epoch=state.workbenchEpoch, tx=busyText;
+            const valid=()=>{
+                const x=state.telemetry || {}, step=gravityVerificationStep(x);
+                return state.page==='calibration' && state.calibrationEntry==='gravity_verify' &&
+                    profileContextCurrent(context) && state.workbenchEpoch===epoch &&
+                    !x.gravity_verification?.active && !step.blocked && !!step.park===park;
+            };
+            if (!valid())return;
+            const approved=park ? await safetyConfirmation(t('parkRobot'),
+                tx('机械臂将按当前策略移动到停放位并失能，请确认运动空间、机械支撑和急停','The arm will move to its parking pose and disable, check clearance, support and the emergency stop'),
+                `<p>${esc(parkingStrategyLabel(workbenchParkingReadiness().strategy))} · ${tx('停放完成后需另行准备验证','Verification is prepared separately after parking')}</p>`) :
+                await safetyConfirmation(tx('开始重力模型验证','Start gravity verification'),
+                    tx('确认机械臂有可靠支撑，已核对安全配置和重力方向，急停可用','Check mechanical support, safety settings, gravity direction and the emergency stop'));
+            if(!approved || !valid())return;
+            if(!park)return gravityAction('gravity_verify_begin');
+            const result=await workbenchCommand('park');
+            if(epoch!==state.workbenchEpoch || !profileContextCurrent(context) || !result)return;
+            const snapshot=result.robot_state?result:await workbenchRequest('status');
+            if(epoch===state.workbenchEpoch && profileContextCurrent(context))applyWorkbenchSnapshot(snapshot);
+        };
         const gravityHandlers = {
-            'gravity-verify-begin': async () => {
-                if (!await safetyConfirmation('开始重力模型验证', '开始前确认机械臂有可靠支撑，Safety 配置及重力方向已核对，急停可用')) return;
-                return gravityAction('gravity_verify_begin');
-            },
+            'gravity-verify-prepare-park': () => confirmGravityStep(true),
+            'gravity-verify-begin': () => confirmGravityStep(false),
             'gravity-verify-activate': () => gravityAction('activate'),
             'gravity-verify-enter-drag': async () => {
                 if (!await safetyConfirmation(referenceBehavior()==='CSP'?busyText('开始刚性模型采样','Start rigid model sampling'):busyText('拖拽定位','Position by dragging'),referenceBehavior()==='CSP'?busyText('保持刚性控制；随后用不超过 10% 的目标定位到不同稳定姿态','Keep rigid control, then use target moves capped at 10% to reach stable poses'):busyText('机械臂会响应外力，请确认已安排机械支撑且人员远离运动空间','The robot will yield to external effort; prepare support and clear the motion area'))) return;
@@ -12326,7 +12381,7 @@ function bindPage() {
             'gravity-verify-finish': () => gravityAction('gravity_verify_finish'),
             'gravity-verify-cancel': () => gravityAction('gravity_verify_cancel'),
         };
-        Object.entries(gravityHandlers).forEach(([id, handler]) => { if ($(id)) $(id).onclick = () => blockingOperation('正在确认重力验证状态', handler); });
+        Object.entries(gravityHandlers).forEach(([id, handler]) => { if ($(id)) $(id).onclick = () => blockingOperation(id==='gravity-verify-prepare-park'?actionBusyMessage('park'):busyText('正在确认重力验证状态','Checking gravity verification'),handler); });
         if ($('gravity-verify-evidence')) $('gravity-verify-evidence').onclick = () => showReadinessReview('gravity_verification', { fromVerification: true });
         if ($('gravity-save-scales')) $('gravity-save-scales').onclick=()=>operation(saveVerificationScales);
         const scaleInputs=[...document.querySelectorAll('[data-verify-scale-index]')];
