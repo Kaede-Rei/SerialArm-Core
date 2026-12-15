@@ -10463,7 +10463,9 @@ async function mountWorkbenchView() {
             if (control) reference.record.lastPaint = null;
             updateWorkbenchModel();
             if(state.page==='hardware'&&state.studioHardwareObject?.startsWith('joint:'))view.select(state.studioHardwareObject.slice(6));else if(state.page==='profile_setup'&&state.studioContextJoint)view.select(state.studioContextJoint);
-            view.resume(); view.renderOnce();
+            view.resume();
+            if (calibrationTaskPreview?.node.contains(host)) calibrationTaskPreview.restoreCamera = view.fitTaskPreview();
+            view.renderOnce();
             updateWorkbenchModel(); updateModelCalibrationComparison(); updateStartGhost(true);
         } catch (error) {
             if (current()) failModelPreview(record, error, view, phase);
@@ -10731,7 +10733,8 @@ async function reviewCalibrationTaskCandidate() {
 }
 function restoreCalibrationTaskPreview() {
     if (!calibrationTaskPreview) return;
-    const {node, marker} = calibrationTaskPreview; calibrationTaskPreview = null;
+    const {node, marker, restoreCamera} = calibrationTaskPreview; calibrationTaskPreview = null;
+    restoreCamera?.();
     if (marker.isConnected) marker.replaceWith(node);
     else node.remove();
     const slot = $('model-calibration-task-preview'); if (slot) slot.hidden = true;
@@ -10748,6 +10751,8 @@ function setCalibrationTaskModalState(show, previewTask = false) {
             const marker = document.createComment('calibration preview original position');
             node.before(marker); calibrationTaskPreview = {node, marker};
             slot.hidden = false; slot.append(node); modelView?.resize?.();
+            if (modelView && !modelView.paused && node.contains(modelView.container))
+                calibrationTaskPreview.restoreCamera = modelView.fitTaskPreview();
         }
     }
     if (['workbench','geometry','calibration'].includes(state.page)) syncWorkspacePreviewVisibility();

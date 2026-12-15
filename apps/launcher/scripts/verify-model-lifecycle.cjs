@@ -241,7 +241,31 @@ async function verifyLifecycle(workbenchModelOnly=false){
  {
   if(!preview().open)await togglePreview();
   const overlay=document.getElementById('model-calibration-overlay'),slot=document.getElementById('model-calibration-task-preview');
-  overlay.hidden=false;setCalibrationTaskModalState(true,true);await settle();
+  const openTask=async()=>{overlay.hidden=false;setCalibrationTaskModalState(true,true);await settle();};
+  const closeTask=async()=>{overlay.hidden=true;setCalibrationTaskModalState(false);await settle();};
+  const matchesCamera=frame=>modelView.camera.position.toArray().every((v,i)=>Math.abs(v-frame.camera.position[i])<1e-7)&&
+   modelView.controls.target.toArray().every((v,i)=>Math.abs(v-frame.target[i])<1e-7);
+  modelView.restoreViewState(modelView.defaultViewState);
+  const dockView=modelView.captureViewState();
+  await openTask();
+  const automatic=modelView.captureViewState();
+  modelView.resetView({immediate:true});
+  check(matchesCamera(automatic),'The initial task frame fits the model to its current viewport');
+  await closeTask();
+  check(matchesCamera(dockView),'An untouched task camera returns to its original dock framing');
+  modelView.setCameraView('right',null,{immediate:true});
+  const adjusted=modelView.captureViewState();
+  await openTask();
+  check(matchesCamera(adjusted),'Opening the task preserves a manually adjusted dock camera');
+  await closeTask();
+  modelView.restoreViewState(dockView);
+  await openTask();
+  modelView.setCameraView('top',null,{immediate:true});
+  const taskCamera=modelView.captureViewState();
+  setCalibrationTaskModalState(true,true);
+  await closeTask();
+  check(matchesCamera(taskCamera),'Live updates and task closure respect manual camera changes');
+  await openTask();
   const camera=slot.querySelector('#refCamera'),view=camera?.querySelector('[data-ref=view]');
   check(slot.contains(firstCanvas)&&view&&getComputedStyle(view).display==='flex'&&view.offsetHeight>=30&&view.querySelector('svg').getBoundingClientRect().width===16,'Running task retains the styled camera controls with its canvas',
    {canvas:slot.contains(firstCanvas),view:!!view,style:view&&getComputedStyle(view).display,height:view?.offsetHeight,task:state.calibrationEntry});
@@ -257,7 +281,7 @@ async function verifyLifecycle(workbenchModelOnly=false){
   camera.querySelector('[data-ref=layers]').click();await settle();
   const layers=camera.querySelector('[data-menu=layers]');
   check(layers.matches(':popover-open')&&layers.querySelector('[data-ref-layer]').offsetWidth>0,'Layer controls remain available inside the task');
-  layers.hidePopover();overlay.hidden=true;setCalibrationTaskModalState(false);await settle();
+  layers.hidePopover();await closeTask();
   check(preview().contains(camera)&&preview().contains(firstCanvas)&&!camera.closest('[inert]'),'Closing a task restores the interactive camera and its canvas');
  }
  state.session={state:'idle'};state.telemetry=null;await goto('model');check(!modelView.linkGroups.get(hiddenLink).visible,'Returning to model restores its hidden link');value=pose(state.modelData.native);

@@ -1175,6 +1175,24 @@ export class SerialArmModelView {
     this.requestRender();
   }
 
+  // The dock and the short task preview share a camera. Only refit an untouched
+  // default view, and leave user changes made in either host alone.
+  fitTaskPreview() {
+    const matches = frame => {
+      if (!frame || this.disposed || this.orbiting || this.cameraTransition.active || this.smoothZoom.active) return false;
+      const same = (a,b) => a.every((v,i) => Math.abs(v - b[i]) < 1e-7);
+      return same(this.camera.position.toArray(), frame.camera.position) &&
+        same(this.controls.target.toArray(), frame.target) && this.camera.zoom === frame.camera.zoom;
+    };
+    if (!matches(this.defaultViewState)) return;
+    const {camera, target, minDistance, maxDistance} = this.captureViewState();
+    this.resetView({immediate:true});
+    const fitted = this.captureViewState();
+    return () => {
+      if (matches(fitted)) this.restoreViewState({...this.captureViewState(), camera, target, minDistance, maxDistance});
+    };
+  }
+
   resetView({immediate = false} = {}) {
     if (this.disposed || !this.running) return;
     this.root.updateMatrixWorld(true);
