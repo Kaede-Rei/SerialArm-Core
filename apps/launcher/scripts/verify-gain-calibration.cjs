@@ -61,8 +61,9 @@ function extract(name) {
 const alertContext=vm.createContext({state:{language:'zh-CN'},busyText:zh=>zh,t:()=> '错误',localizedError:raw=>translateError(raw),
   reportedCalibrationErrors:new Set(),lastRuntimeFaultKey:'',lastTeachReplayErrorKey:'',alerts:[],gainCalibrationQualityWarning:()=>false,
   gainCalibrationFailure:status=>({code:'GAIN_CALIBRATION_FAILED',message:status.error}),jointDisplaySpec:()=>({factor:180/Math.PI,unit:'°',velocityUnit:'°/s',effortUnit:'N·m'})});
-for(const name of ['normalizeDialogError','describeRuntimeFault','checkRuntimeAlerts'])vm.runInContext(extract(name),alertContext);
+for(const name of ['normalizeDialogError','describeRuntimeFault','replayArrivalFailure','checkRuntimeAlerts'])vm.runInContext(extract(name),alertContext);
 alertContext.showPriorityError=(raw,kind)=>alertContext.alerts.push(alertContext.normalizeDialogError(raw,kind));
+alertContext.jointDisplayValue=(value,joint,kind)=> (value*180/Math.PI).toFixed(4)+(kind==='position'?'°':'°/s');
 const responseFault={robot_state:'FAULT',fault:{code:'CALIBRATION_RESPONSE_UNSTABLE'},model_calibration:{task_id:'response-stop',workflow_kind:'gain',phase:'failed',fault_interrupted:true,error:'model calibration stopped by safety fault'},teach_replay:{phase:'failed',error:'model calibration stopped by safety fault'}};
 alertContext.snapshot=responseFault;
 vm.runInContext('checkRuntimeAlerts(snapshot);checkRuntimeAlerts(snapshot)',alertContext);
@@ -75,6 +76,12 @@ assert.equal(alertContext.alerts.length,2,'An unrelated replay error remains vis
 alertContext.snapshot={robot_state:'ACTIVE'};vm.runInContext('checkRuntimeAlerts(snapshot)',alertContext);
 alertContext.snapshot={...responseFault,fault:{code:'SAFETY_FAILED',safety_code:'CMD_TIMEOUT'}};vm.runInContext('checkRuntimeAlerts(snapshot)',alertContext);
 assert.equal(alertContext.alerts.at(-1).title,'机械臂安全故障','Actual Safety errors keep the existing fault presentation');
+const timeout='replay_arrival_timeout axis=0 position_error=0.030899 position_limit=0.0174533 speed=0.00244236 speed_limit=0.01 wait_s=3 endpoint=1 position_failures=3';
+alertContext.snapshot={robot_state:'ACTIVE',teach_replay:{phase:'failed',error:timeout}};
+vm.runInContext('checkRuntimeAlerts(snapshot);checkRuntimeAlerts(snapshot)',alertContext);
+const settling=alertContext.alerts.at(-1);
+assert(settling.kind==='replay' && settling.title.includes('终点到位超时') && settling.summary.includes('3 个关节位置超差'));
+assert(settling.summary.includes('1.7704°') && settling.summary.includes('°/s') && settling.advice.includes('速度达标') && settling.raw.includes(timeout));
 const context = vm.createContext({state:{language:'zh-CN',gainMode:'all',gainTuningMode:'quick',gainFinePurpose:'rigid'},
   esc:String, icon:()=>'', document:{addEventListener(){}}, busyText:(zh)=>zh, capabilityNumber:String, gainCalibrationHasLinearAxes:()=>false,
   gainProbeStatusHtml:()=>'',calibrationTaskLoaded:()=>true,
